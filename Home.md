@@ -17,8 +17,8 @@ and approved before the next begins.
 | 1 | Software Requirements Specification | [SRS](SRS) | ✅ Approved (`7424909`) |
 | 2 | System Design Specification | [SDS](SDS) | ✅ Approved (`26ce913`) |
 | 3 | Software Design Description | [SDD](SDD) | ✅ Approved (`9ee11d5`) |
-| 4 | Test Plan | [Test-Plan](Test-Plan) | 📝 Draft |
-| 5 | Implementation | (code in main repo) | ⏳ Pending Phase 4 approval |
+| 4 | Test Plan | [Test-Plan](Test-Plan) | ✅ Approved (wiki `2127a35`) |
+| 5 | Implementation | (code in main repo) | 🟢 Phase 5 gate open |
 | 6 | Test Execution | (results in main repo) | ⏳ |
 | 7 | Validation & Traceability | (matrix in main repo) | ⏳ |
 

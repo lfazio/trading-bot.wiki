@@ -2,7 +2,7 @@
 
 **Project:** trading-bot
 **Lifecycle phase:** Phase 4 — Test Plan
-**Status:** Draft (awaiting review/approval before Implementation)
+**Status:** Approved — Phase 5 (Implementation) gate is open
 **Approved revisions under verification:**
 - SRS @ 7424909 (108 requirements)
 - SDS @ 26ce913 (37 design requirements)
@@ -541,10 +541,15 @@ them:
 
 ## 6. Approval
 
-This document is **DRAFT**. The Phase 4 → Phase 5 (Implementation) gate is
-not opened until the operator reviews and approves this test plan and the
-traceability tool reports `reached TP: 100%`.
+This document is **APPROVED**. The Phase 4 → Phase 5 (Implementation) gate
+is open. Per REQ_NF_LIF_002, any change to a test case or test-plan-level
+requirement after this point restarts the lifecycle from this phase; new
+TCs and `REQ_TP_*` are appended (never renumbered) and re-approved.
 
-| Date       | Reviewer       | Revision (git SHA) | Outcome   |
-|------------|----------------|--------------------|-----------|
-| _pending_  | _pending_      | _pending_          | _pending_ |
+The SHA below references the **wiki repo commit** (`Documentations/`
+submodule) that contains the approved test plan. Reproduce the exact
+text with `cd Documentations && git show <sha>:Test-Plan.md`.
+
+| Date       | Reviewer       | Revision (wiki SHA) | Outcome   |
+|------------|----------------|---------------------|-----------|
+| 2026-04-30 | Laurent Fazio  | 2127a35             | Approved  |

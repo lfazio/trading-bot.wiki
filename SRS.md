@@ -22,7 +22,8 @@ phases.
 
 ### 1.2 Scope
 The system covers: configurable starting capital → phase-driven scaling; broker
-abstraction (XTB as reference adapter); EU dividend/swing stock investing;
+abstraction (an in-process `LocalBrokerAdapter` as reference; live-broker
+adapters deferred until a broker is selected); EU dividend/swing stock investing;
 tactical trading; phase-gated turbo (CFD) usage; structured-products overlay
 (≤ 10%); deterministic backtesting; bounded meta-optimization; and a global
 kill-switch safety layer.
@@ -43,7 +44,7 @@ Each requirement is verified by one or more of:
 - **Turbo** — Knockout-leveraged certificate; risk = invested capital only.
 - **Knockout distance** — Distance from current price to barrier, as % of underlying.
 - **Walk-forward** — Train / validation / out-of-sample evaluation method.
-- **BrokerAdapter** — Interface abstracting any broker (XTB reference impl).
+- **BrokerAdapter** — Interface abstracting any broker. The reference implementation is `LocalBrokerAdapter` (in-process, simulates fills, fees, slippage). Live-broker adapters are deferred until a broker is selected.
 - **Injection** — External capital deposit; excluded from performance metrics.
 - **Milestone** — Configured equity threshold that may unlock controlled scaling.
 
@@ -97,8 +98,8 @@ Each requirement is verified by one or more of:
 ### 3.4 Broker Adapter & Execution — `REQ_F_BRK`
 
 - **REQ_F_BRK_001** — The execution layer SHALL define a `BrokerAdapter` interface covering: order submission, order cancellation, position retrieval, account state, leveraged-instrument support, market-data subscription. *V: I, T*
-- **REQ_F_BRK_002** — The system SHALL ship a mock `BrokerAdapter` that supports full end-to-end runs without any live broker. *V: D, T*
-- **REQ_F_BRK_003** — The system SHALL ship an XTB (XAPI) reference adapter as the first concrete implementation. *V: T*
+- **REQ_F_BRK_002** — The system SHALL ship a `LocalBrokerAdapter` — an in-process deterministic adapter that simulates fills, fees, and slippage — capable of full end-to-end runs without any live broker. It is the reference conformance baseline for any future live-broker adapter. *V: D, T*
+- **REQ_F_BRK_003** — Live-broker adapters are deferred until a broker is selected. Once selected, the corresponding adapter SHALL be added through the full lifecycle (SRS amendment → SDS → SDD → Test Plan → implementation) and SHALL pass the same `BrokerAdapter` conformance suite as `LocalBrokerAdapter`. *V: T*
 - **REQ_F_BRK_004** — The active adapter SHALL be selected by configuration (`broker.adapter`). *V: T*
 - **REQ_F_BRK_005** — Non-execution modules SHALL NOT depend on any concrete broker; only on `BrokerAdapter`. *V: I*
 
@@ -245,6 +246,7 @@ This document is **APPROVED**. The Phase 1 → Phase 2 (SDS) gate is open. Per
 lifecycle from the affected phase; new requirements are appended (never
 renumbered) and re-approved.
 
-| Date       | Reviewer       | Revision (git SHA) | Outcome  |
-|------------|----------------|--------------------|----------|
-| 2026-04-29 | Laurent Fazio  | 7424909            | Approved |
+| Date       | Reviewer       | Revision (git SHA)         | Outcome  |
+|------------|----------------|----------------------------|----------|
+| 2026-04-29 | Laurent Fazio  | 7424909 (main repo)        | Approved |
+| 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`; live broker deferred) |

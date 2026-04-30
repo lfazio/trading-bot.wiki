@@ -4,7 +4,9 @@ This wiki holds the design lifecycle documents for the
 [trading-bot](https://github.com/lfazio/trading-bot) project: a
 production-grade Python trading system optimizing **after-tax** returns
 under France CTO taxation, scaling capital through gated phases, with a
-broker-agnostic execution layer (XTB as reference adapter).
+broker-agnostic execution layer (an in-process `LocalBrokerAdapter` ships
+as the lifecycle's reference baseline; live-broker adapters are deferred
+until a broker is selected).
 
 ## Lifecycle documents
 

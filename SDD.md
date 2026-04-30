@@ -245,8 +245,9 @@ class BrokerAdapter(Protocol):
 ```
 
 A shared **conformance test suite** (`tests/adapters/conformance.py`) runs
-identical scenarios against `MockBrokerAdapter` and any concrete adapter
-(REQ_F_BRK_002, REQ_F_BRK_003) — REQ_SDS_INT_001.
+identical scenarios against `LocalBrokerAdapter` and any future concrete
+live-broker adapter once added (REQ_F_BRK_002, REQ_F_BRK_003) —
+REQ_SDS_INT_001.
 
 ### 3.2 `MarketDataProvider` — REQ_SDS_INT_002
 ```python
@@ -1154,7 +1155,7 @@ specified, and the test plan SHALL verify each.
 
 ### 13.10 Testability & fixtures — `REQ_SDD_TST`
 
-- **REQ_SDD_TST_001** — A shared `BrokerAdapter` conformance test suite (`tests/adapters/conformance.py`) SHALL parameterize over every concrete adapter; the `MockBrokerAdapter` and `XTBAdapter` SHALL pass identical scenarios. *Derives from: REQ_F_BRK_002, REQ_F_BRK_003, REQ_SDS_INT_001.* *V: T*
+- **REQ_SDD_TST_001** — A shared `BrokerAdapter` conformance test suite (`tests/adapters/conformance.py`) SHALL parameterize over every concrete adapter; `LocalBrokerAdapter` SHALL pass it as the lifecycle's reference baseline, and any future live-broker adapter SHALL pass the identical scenarios before being shipped. *Derives from: REQ_F_BRK_002, REQ_F_BRK_003, REQ_SDS_INT_001.* *V: T*
 - **REQ_SDD_TST_002** — `MockMarketDataProvider` SHALL produce identical bar series for identical (seed, symbol, timeframe, range) tuples; this SHALL be verified by a property test. *Derives from: REQ_NF_DET_001, REQ_SDS_INT_002.* *V: T*
 - **REQ_SDD_TST_003** — Tax-engine tests SHALL include boundary cases: zero gain, exact gate threshold (`5 × fees`), one cent above and below threshold, and round-half-up tie-breakers. *Derives from: REQ_F_TAX_003, REQ_SDD_ALG_001.* *V: T*
 - **REQ_SDD_TST_004** — Phase-engine tests SHALL include a hysteresis-flapping fixture that traverses each boundary in both directions; no boundary SHALL produce more than one transition per traversal. *Derives from: REQ_F_CAP_005, REQ_SDD_ALG_002.* *V: T*
@@ -1164,7 +1165,7 @@ specified, and the test plan SHALL verify each.
 ### 13.11 Naming & conventions — `REQ_SDD_NAM`
 
 - **REQ_SDD_NAM_001** — Type names SHALL be `PascalCase`; function and variable names SHALL be `snake_case`; constants SHALL be `UPPER_SNAKE_CASE`. Linter (`ruff`) configured to enforce. *Derives from: REQ_NF_TRC_001.* *V: T*
-- **REQ_SDD_NAM_002** — Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`); abstract / protocol equivalents SHALL be the unsuffixed name (`BrokerAdapter` is the protocol). *Derives from: REQ_SDS_INT_001.* *V: I*
+- **REQ_SDD_NAM_002** — Concrete adapter classes SHALL end in `Adapter` (e.g., `LocalBrokerAdapter`); abstract / protocol equivalents SHALL be the unsuffixed name (`BrokerAdapter` is the protocol). *Derives from: REQ_SDS_INT_001.* *V: I*
 - **REQ_SDD_NAM_003** — Configuration record types SHALL end in `Config` (e.g., `ScreenerConfig`, `RiskConfig`); the loaded root object SHALL be the singleton `Config`. *Derives from: REQ_SDS_INT_004, REQ_SDD_API_004.* *V: I*
 - **REQ_SDD_NAM_004** — Result-returning function names SHALL describe the outcome (`trade_passes_gate`, `must_halt`, `decompose`); functions returning `Result` SHALL NOT be named with side-effect verbs. *Derives from: REQ_SDD_ERR_001.* *V: I*
 
@@ -1256,6 +1257,7 @@ open. Per REQ_NF_LIF_002, any change to a detailed-design decision after
 this point restarts the lifecycle from this phase; new SDD-level
 requirements are appended (never renumbered) and re-approved.
 
-| Date       | Reviewer       | Revision (git SHA) | Outcome   |
-|------------|----------------|--------------------|-----------|
-| 2026-04-29 | Laurent Fazio  | 9ee11d5            | Approved  |
+| Date       | Reviewer       | Revision (git SHA)         | Outcome  |
+|------------|----------------|----------------------------|----------|
+| 2026-04-29 | Laurent Fazio  | 9ee11d5 (main repo)        | Approved |
+| 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; `LocalBrokerAdapter` is the only concrete adapter shipped) |

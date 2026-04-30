@@ -30,7 +30,7 @@ class internals, or APIs at the function level — those are deferred to Phase 3
   This is what makes determinism (REQ_NF_DET_001) and reproducibility
   (REQ_NF_REP_001) achievable.
 - **Broker- and data-source-agnostic core.** Only the execution and data
-  adapter modules know about XTB or any other concrete provider
+  adapter modules know about any concrete broker / data provider
   (REQ_F_BRK_001, REQ_F_BRK_005).
 - **Safety as a first-class layer.** The kill switch sits *above* execution and
   cannot be bypassed; no other module may call execution without first checking
@@ -133,8 +133,10 @@ algorithms are deferred to the SDD.
 - **Purpose:** abstract every broker operation; isolate broker-specific code.
 - **Interface (`BrokerAdapter`):** `submit(order)`, `cancel(order_id)`,
   `positions()`, `account_state()`, `instrument(symbol)`, `subscribe(symbols)`.
-- **Implementations:** `MockBrokerAdapter` (must support full end-to-end runs;
-  REQ_F_BRK_002), `XTBAdapter` (XAPI; REQ_F_BRK_003).
+- **Implementations:** `LocalBrokerAdapter` — in-process deterministic broker
+  that simulates fills, fees, and slippage; the only concrete adapter shipped
+  in the lifecycle and the conformance baseline for any future live-broker
+  adapter (REQ_F_BRK_002). Live-broker adapters are deferred (REQ_F_BRK_003).
 - **Selection:** `config.broker.adapter` chooses the active implementation
   (REQ_F_BRK_004).
 - **No upstream module** (L3+) imports a concrete broker; only `BrokerAdapter`
@@ -640,6 +642,7 @@ REQ_NF_LIF_002, any change to a design decision after this point restarts the
 lifecycle from this phase; new SDS-level requirements are appended (never
 renumbered) and re-approved.
 
-| Date       | Reviewer       | Revision (git SHA) | Outcome  |
-|------------|----------------|--------------------|----------|
-| 2026-04-29 | Laurent Fazio  | 26ce913            | Approved |
+| Date       | Reviewer       | Revision (git SHA)         | Outcome  |
+|------------|----------------|----------------------------|----------|
+| 2026-04-29 | Laurent Fazio  | 26ce913 (main repo)        | Approved |
+| 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`) |

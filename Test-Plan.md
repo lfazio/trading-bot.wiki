@@ -182,12 +182,16 @@ Each TC entry has the form:
 
 - **TC_SCR_001** — Filter rejects below yield_min, accepts at boundary, rejects above yield_max.
   *Verifies:* REQ_F_SCR_001. *Method:* T (parametrized). *Tier:* unit.
-- **TC_SCR_002** — Filter rejects payout ≥ payout_max, FCF ≤ 0, D/E ≥ de_max, history < 5y.
+- **TC_SCR_002** — Filter rejects payout ≥ payout_max, FCF ≤ 0, debt_equity ≥ debt_equity_max, history < 5y.
   *Verifies:* REQ_F_SCR_001. *Method:* T. *Tier:* unit.
 - **TC_SCR_003** — Output is sorted by score descending; carries (stability, yield_quality, valuation) components.
-  *Verifies:* REQ_F_SCR_002. *Method:* T. *Tier:* unit.
-- **TC_SCR_004** — Filter evaluation order is yield → payout → FCF → D/E → history (cheapest first).
-  *Verifies:* REQ_SDD_ALG_018. *Method:* T (instrumented mock). *Tier:* unit.
+  *Verifies:* REQ_F_SCR_002, REQ_SDD_DAT_009. *Method:* T. *Tier:* unit.
+- **TC_SCR_004** — Filter evaluation order is yield → payout → FCF → debt_equity → history (cheapest first), observable via the `FILTER_RULES` public tuple ordering.
+  *Verifies:* REQ_SDD_ALG_018, REQ_SDD_ALG_021. *Method:* T. *Tier:* unit.
+- **TC_SCR_005** — `screen()` drops candidates whose `data.fundamentals(stock)` returns `Err` without panicking; the output sort is stable (ties preserve universe order).
+  *Verifies:* REQ_SDD_ALG_022. *Method:* T. *Tier:* unit.
+- **TC_SCR_006** — Score helpers (`stability_score`, `yield_quality_score`, `valuation_score`) return `Decimal` clamped to `[0, 1]` and follow the documented formulas across zero / saturation / mid-range / above-max inputs.
+  *Verifies:* REQ_SDD_ALG_023. *Method:* T (parametrized per helper). *Tier:* unit.
 
 ### 3.5 Strategies — `TC_STR_*`
 
@@ -558,3 +562,4 @@ text with `cd Documentations && git show <sha>:Test-Plan.md`.
 | 2026-04-30 | Laurent Fazio  | 2127a35                    | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (TC_BRK_001 + REQ_TP_STR_004 updated: XTBAdapter removed; `LocalBrokerAdapter` is the conformance baseline) |
 | 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (added `TC_TYP_004` covering the new SDD `REQ_SDD_TYP_004` — `AllocationBucket` 5-value `StrEnum`) |
+| 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (TC_SCR_002 / TC_SCR_003 / TC_SCR_004 reworded to match the implemented field name `debt_equity_max` and the public `FILTER_RULES` ordering; new TC_SCR_005 (Err-from-provider drop + stable sort) and TC_SCR_006 (clamped score-helper formulas) covering `REQ_SDD_ALG_022` / `REQ_SDD_ALG_023` / `REQ_SDD_DAT_009`) |

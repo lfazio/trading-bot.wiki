@@ -414,35 +414,98 @@ class ScreenerConfig:
     yield_min: Decimal = Decimal("0.03")
     yield_max: Decimal = Decimal("0.07")
     payout_max: Decimal = Decimal("0.70")
-    de_max: Decimal = Decimal("1.5")
+    debt_equity_max: Decimal = Decimal("1.5")
     min_history_years: int = 5
     weights: tuple[Decimal, Decimal, Decimal] = (Decimal("0.5"),
                                                  Decimal("0.3"),
                                                  Decimal("0.2"))
+    stability_full_years: int = 20         # ramp saturates here
 
-def screen(universe: list[Stock], data: MarketDataProvider,
+@frozen
+class ScoreBreakdown:                      # REQ_SDD_DAT_009
+    stability: Decimal                     # in [0, 1]
+    yield_quality: Decimal                 # in [0, 1]
+    valuation: Decimal                     # in [0, 1]
+
+@frozen
+class ScoredStock:                         # REQ_SDD_DAT_009
+    stock: Stock
+    score: Decimal                         # weighted total in [0, 1]
+    breakdown: ScoreBreakdown              # per-component, kept for diagnostics
+
+@frozen
+class FilterRule:                          # REQ_SDD_ALG_021
+    name: str
+    predicate: Callable[[Fundamentals, ScreenerConfig], bool]
+
+# Public, immutable; rule order pinned to REQ_SDD_ALG_018.
+FILTER_RULES: tuple[FilterRule, ...] = (
+    FilterRule("yield",          _yield_in_band),
+    FilterRule("payout",         _payout_below_max),
+    FilterRule("free_cash_flow", _free_cash_flow_positive),
+    FilterRule("debt_equity",    _debt_equity_below_max),
+    FilterRule("history",        _history_at_least),
+)
+
+def screen(universe: Sequence[Stock], data: MarketDataProvider,
            cfg: ScreenerConfig) -> list[ScoredStock]:
     out: list[ScoredStock] = []
     for s in universe:
-        f = data.fundamentals(s)
-        if not _passes(f, cfg): continue
-        out.append(ScoredStock(s, _score(f, cfg)))
-    return sorted(out, key=lambda x: -x.score)
+        match data.fundamentals(s):        # REQ_SDD_ALG_022
+            case Err(_): continue          # unknown -> drop, do not panic
+            case Ok(f):
+                if not _passes(f, cfg): continue
+                total, breakdown = _score(f, cfg)
+                out.append(ScoredStock(s, total, breakdown))
+    out.sort(key=lambda x: x.score, reverse=True)
+    return out                             # stable sort -> ties keep universe order
 
 def _passes(f: Fundamentals, cfg: ScreenerConfig) -> bool:
-    return (cfg.yield_min <= f.yield_ <= cfg.yield_max
-            and f.payout_ratio < cfg.payout_max
-            and f.free_cash_flow.amount > 0
-            and f.debt_equity < cfg.de_max
-            and f.dividend_history_years >= cfg.min_history_years)
+    # all() over a generator gives short-circuit semantics in REQ_SDD_ALG_018 order.
+    return all(rule.predicate(f, cfg) for rule in FILTER_RULES)
 
-def _score(f: Fundamentals, cfg: ScreenerConfig) -> Decimal:
-    stab = stability_score(f)              # 0..1, std-dev of dividend growth
-    yq   = yield_quality(f)                # 0..1, sustainability
-    val  = valuation_score(f)              # 0..1, P/FCF multiple
-    w    = cfg.weights
-    return w[0]*stab + w[1]*yq + w[2]*val
+# --- Score helpers (REQ_SDD_ALG_023) -------------------------------
+# The score helpers use only fields actually present on Fundamentals
+# (yield, payout_ratio, FCF, debt/equity, dividend_history_years).
+# They are pragmatic stand-ins for the richer SDD pseudo-code hints
+# (dividend-growth std-dev, P/FCF multiple) that the data type does
+# not yet carry; the public Protocol stays stable so the next data-
+# layer enrichment can swap formulas without API churn.
+
+def stability_score(f: Fundamentals, cfg: ScreenerConfig) -> Decimal:
+    # Linear ramp on history; saturates at cfg.stability_full_years.
+    return clamp01(Decimal(f.dividend_history_years) /
+                   Decimal(cfg.stability_full_years))
+
+def yield_quality_score(f: Fundamentals, cfg: ScreenerConfig) -> Decimal:
+    # Lower payout -> safer dividend; clamped to [0, 1].
+    return clamp01(Decimal(1) - f.payout_ratio / cfg.payout_max)
+
+def valuation_score(f: Fundamentals, cfg: ScreenerConfig) -> Decimal:
+    # Lower leverage -> better valuation proxy in the absence of
+    # explicit P/E or P/FCF inputs.
+    return clamp01(Decimal(1) - f.debt_equity / cfg.debt_equity_max)
+
+def _score(f, cfg) -> tuple[Decimal, ScoreBreakdown]:
+    breakdown = ScoreBreakdown(
+        stability=stability_score(f, cfg),
+        yield_quality=yield_quality_score(f, cfg),
+        valuation=valuation_score(f, cfg),
+    )
+    w = cfg.weights
+    total = w[0]*breakdown.stability + w[1]*breakdown.yield_quality + w[2]*breakdown.valuation
+    return clamp01(total), breakdown
 ```
+
+The previous SDD revision used ``de_max`` for the debt-to-equity
+threshold and only sketched the score helpers. This revision pins
+``debt_equity_max`` (matching the ``Fundamentals.debt_equity`` field
+name), introduces ``ScoreBreakdown`` as a first-class diagnostic
+type, surfaces ``FilterRule`` / ``FILTER_RULES`` so the
+REQ_SDD_ALG_018 order is observable, and concretizes the score
+helpers with formulas that depend only on data the system actually
+has. New requirements in §13.2 / §13.3 capture each of those
+decisions.
 
 ### 4.5 `risk/` — REQ_F_RSK_001..005, REQ_SDS_MOD_009
 ```python
@@ -1184,6 +1247,9 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_ALG_018** — `Screener` SHALL evaluate filters in this order (cheapest first): yield band → payout ratio → free cash flow → debt/equity → dividend history; this is observable in test traces. *Derives from: REQ_F_SCR_001.* *V: T*
 - **REQ_SDD_ALG_019** — `Backtest` tick ordering SHALL be deterministic by `(timestamp ASC, instrument_id ASC, sequence_id ASC)`; replays with the same seed and inputs SHALL produce bit-identical orderings. *Derives from: REQ_NF_DET_001, REQ_F_BCT_001.* *V: T*
 - **REQ_SDD_ALG_020** — `PhaseConstraints.allocation_targets` SHALL sum to `1.0 ± 1e-9`; deviations SHALL fail config validation. *Derives from: REQ_F_CAP_006, REQ_F_CAP_007, REQ_F_CAP_008, REQ_F_CAP_009, REQ_F_CAP_010, REQ_F_CAP_011, REQ_SDS_MOD_001.* *V: T*
+- **REQ_SDD_ALG_021** — Screener filter rules SHALL be exposed as a public immutable `FILTER_RULES: tuple[FilterRule, ...]` whose order pins the REQ_SDD_ALG_018 evaluation sequence (`yield -> payout -> free_cash_flow -> debt_equity -> history`). The order SHALL be observable from outside without instrumenting predicate calls. *Derives from: REQ_SDD_ALG_018, REQ_F_SCR_001.* *V: T*
+- **REQ_SDD_ALG_022** — `screen(universe, data, cfg)` SHALL treat an `Err` from `data.fundamentals(stock)` as a silent drop (unknown fundamentals = the screener cannot vouch for the candidate); it SHALL NOT panic, SHALL NOT emit the candidate, and SHALL NOT propagate the `Err` upward. The output sort SHALL be stable so ties keep universe order. *Derives from: REQ_F_SCR_002, REQ_SDD_ERR_001, REQ_SDD_API_002.* *V: T*
+- **REQ_SDD_ALG_023** — Screener score helpers (`stability_score`, `yield_quality_score`, `valuation_score`) SHALL each return a `Decimal` clamped to `[0, 1]` and SHALL depend only on fields present on `Fundamentals`. The default formulas are: stability = `min(history_years / stability_full_years, 1)` (default 20-year saturation); yield_quality = `clamp(1 - payout_ratio / payout_max)`; valuation = `clamp(1 - debt_equity / debt_equity_max)`. Future data-layer enrichment MAY substitute richer formulas but SHALL keep the same Protocol surface. *Derives from: REQ_F_SCR_002.* *V: T*
 
 ### 13.13 Additional data-structure rules — `REQ_SDD_DAT` (continued)
 
@@ -1191,6 +1257,7 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_DAT_006** — `Order.quantity` and `Position.quantity` magnitude SHALL be strictly positive at construction; zero or negative magnitudes SHALL raise `ValueError`. *Derives from: REQ_F_RSK_001.* *V: T*
 - **REQ_SDD_DAT_007** — `Phase` enum values SHALL be the integers 1..6; constructors SHALL reject any other value. *Derives from: REQ_F_CAP_003.* *V: T*
 - **REQ_SDD_DAT_008** — `KillSwitchTrigger.snapshot_id` SHALL be a non-empty string referencing an existing audit-log artifact; transitions SHALL refuse to advance state without one. *Derives from: REQ_NF_AUD_001, REQ_S_KS_007.* *V: T*
+- **REQ_SDD_DAT_009** — Screener output types SHALL be: `ScoreBreakdown(stability, yield_quality, valuation)` with each component a `Decimal` in `[0, 1]`; `ScoredStock(stock, score, breakdown)` with a `Decimal` total `score` in `[0, 1]`. Both SHALL validate the `[0, 1]` range at construction. The `breakdown` field SHALL travel with every `ScoredStock` so downstream consumers can audit the score composition. *Derives from: REQ_F_SCR_002, REQ_NF_LOG_001.* *V: T*
 
 ### 13.14 Additional API contracts — `REQ_SDD_API` (continued)
 
@@ -1270,3 +1337,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-04-29 | Laurent Fazio  | 9ee11d5 (main repo)        | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; `LocalBrokerAdapter` is the only concrete adapter shipped) |
 | 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (`AllocationBucket` `StrEnum` added in §2.4 with 5 values; `PhaseConstraints.allocation_targets` retyped to `dict[AllocationBucket, Decimal]`; new `REQ_SDD_TYP_004` in §13.1 — resolves the SDS §4.2 5-bucket / SDD 4-bucket inconsistency surfaced by the Phase 5 step 5 implementation) |
+| 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (§4.4 screener pseudo-code rewritten to match the Phase 5 step 6 implementation: `de_max` -> `debt_equity_max`; `ScoreBreakdown` and `FilterRule` / `FILTER_RULES` introduced; concrete formulas pinned for `stability_score` / `yield_quality_score` / `valuation_score`; new `REQ_SDD_ALG_021` (filter rule order observable), `REQ_SDD_ALG_022` (`screen` drops Err silently; stable sort), `REQ_SDD_ALG_023` (clamped score-helper formulas using only fields present on `Fundamentals`), `REQ_SDD_DAT_009` (`ScoreBreakdown` / `ScoredStock` shape and range validation)) |

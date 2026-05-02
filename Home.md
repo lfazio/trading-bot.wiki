@@ -24,6 +24,14 @@ and approved before the next begins.
 | 6 | Test Execution | (results in main repo) | ⏳ |
 | 7 | Validation & Traceability | (matrix in main repo) | ⏳ |
 
+### Outside the lifecycle
+
+- **[Change Requests](Change-Requests)** — proposed evolutions that have
+  not yet been admitted into the SRS. Items here are tracked but
+  un-numbered until accepted, at which point they cascade through the
+  full SRS → SDS → SDD → Test-Plan re-approval sequence per
+  `REQ_NF_LIF_002`.
+
 ## Traceability
 
 234 requirements are tracked across the artifacts:

@@ -158,11 +158,18 @@ class Position:                            # REQ_SDD_DAT_002
 class Phase(IntEnum):
     ONE = 1; TWO = 2; THREE = 3; FOUR = 4; FIVE = 5; SIX = 6
 
+class AllocationBucket(StrEnum):                         # REQ_SDD_TYP_004
+    STOCK = "stock"           # core long-term equities
+    TACTICAL = "tactical"     # tactical-strategy equity exposure
+    STRUCTURED = "structured" # structured-products overlay
+    TURBO = "turbo"           # leveraged certificates
+    CASH = "cash"             # may be negative when turbos overlay
+
 @frozen
 class PhaseConstraints:
     max_positions: int
     max_trades_per_month: int
-    allocation_targets: dict[InstrumentClass, Decimal]   # sums to 1
+    allocation_targets: dict[AllocationBucket, Decimal]  # sums to 1
     turbo_exposure_max: Decimal                          # 0 disables
     risk_per_trade_band: tuple[Decimal, Decimal]         # (lo, hi)
     max_drawdown: Decimal
@@ -1081,6 +1088,7 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_TYP_001** — All monetary and percentage-of-capital quantities SHALL use `decimal.Decimal`, never `float`. *Derives from: REQ_NF_DET_001.* *V: T*
 - **REQ_SDD_TYP_002** — Domain identifiers (`OrderId`, `TradeId`, `InstrumentId`, `StrategyId`, `SnapshotId`) SHALL be `NewType` aliases over `str` to prevent cross-type assignment. *Derives from: REQ_NF_TRC_001.* *V: I*
 - **REQ_SDD_TYP_003** — Enumerations (`Currency`, `Side`, `OrderType`, `OrderStatus`, `Phase`, `MarketRegime`, `KillSwitchState`, `TriggerCategory`, `InstrumentClass`) SHALL be defined as `StrEnum` or `IntEnum`; raw strings/ints are forbidden at module boundaries. *Derives from: REQ_NF_TRC_001.* *V: I, T*
+- **REQ_SDD_TYP_004** — `AllocationBucket` SHALL be a `StrEnum` with the five values `STOCK / TACTICAL / STRUCTURED / TURBO / CASH`. It is the key type for `PhaseConstraints.allocation_targets`. The bucket is *strategy-allocation*, not instrument-class — `STOCK` and `TACTICAL` both hold equity instruments but are budgeted separately so the core long-term and tactical strategies each have an explicit capital share. *Derives from: REQ_F_CAP_006, REQ_F_CAP_007, REQ_F_CAP_008, REQ_F_CAP_009, REQ_F_CAP_010, REQ_F_CAP_011, REQ_SDD_TYP_003.* *V: I, T*
 
 ### 13.2 Algorithms — `REQ_SDD_ALG`
 
@@ -1261,3 +1269,4 @@ requirements are appended (never renumbered) and re-approved.
 |------------|----------------|----------------------------|----------|
 | 2026-04-29 | Laurent Fazio  | 9ee11d5 (main repo)        | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; `LocalBrokerAdapter` is the only concrete adapter shipped) |
+| 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (`AllocationBucket` `StrEnum` added in §2.4 with 5 values; `PhaseConstraints.allocation_targets` retyped to `dict[AllocationBucket, Decimal]`; new `REQ_SDD_TYP_004` in §13.1 — resolves the SDS §4.2 5-bucket / SDD 4-bucket inconsistency surfaced by the Phase 5 step 5 implementation) |

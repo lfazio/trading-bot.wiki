@@ -409,6 +409,8 @@ Each TC entry has the form:
   *Verifies:* REQ_SDD_TYP_002. *Method:* I (`mypy --strict`) + T (runtime sentinel). *Tier:* unit.
 - **TC_TYP_003** — Enums declared as `StrEnum` / `IntEnum`; raw strings/ints rejected at module boundaries.
   *Verifies:* REQ_SDD_TYP_003. *Method:* T (parametrized). *Tier:* unit.
+- **TC_TYP_004** — `AllocationBucket` is a 5-value `StrEnum` (`STOCK / TACTICAL / STRUCTURED / TURBO / CASH`); `PhaseConstraints.allocation_targets` accepts only those keys; YAML loader maps string keys to bucket values.
+  *Verifies:* REQ_SDD_TYP_004. *Method:* T. *Tier:* unit.
 
 ### 3.18 Module structure & conventions — `TC_IMP_*`, `TC_NAM_*`
 
@@ -555,3 +557,4 @@ text with `cd Documentations && git show <sha>:Test-Plan.md`.
 |------------|----------------|----------------------------|----------|
 | 2026-04-30 | Laurent Fazio  | 2127a35                    | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (TC_BRK_001 + REQ_TP_STR_004 updated: XTBAdapter removed; `LocalBrokerAdapter` is the conformance baseline) |
+| 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (added `TC_TYP_004` covering the new SDD `REQ_SDD_TYP_004` — `AllocationBucket` 5-value `StrEnum`) |

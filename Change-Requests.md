@@ -208,6 +208,606 @@ until the migration plan is locked.
 
 ---
 
+## CR-002 — Quant hypothesis layer
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_MTO_001 (bounded research engine — Claude
+proposes strategy candidates, Python tests them), REQ_F_MTO_002 (8-step
+pipeline), REQ_F_MTO_003 (scoring), REQ_F_MTO_004 (walk-forward gate),
+REQ_F_MTO_006 (safe self-improvement), REQ_C_CLA_001 (Claude allowed
+actions), REQ_C_CLA_002 (Claude forbidden actions — must not simulate
+results), REQ_SDS_MOD_014 (`strategy_lab/` is offline; runtime imports
+only `registry/`)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_QNT_001` through
+`REQ_F_QNT_006` plus matching `REQ_SDS_QNT_*`, `REQ_SDD_QNT_*`,
+`REQ_TP_QNT_*` cascades.
+
+### Motivation
+
+The current `strategy_lab/` design (REQ_F_MTO_001..008) is implicit
+about how Claude *arrives* at a candidate strategy: the generator
+"proposes parameter / logic / filter / regime tweaks" with no
+intermediate artifact between operator intent and the deterministic
+backtest. This CR formalizes a **hypothesis layer**:
+
+1. The operator (or a scheduled trigger) supplies a research question
+   ("does the dividend yield band shift between 4-7 % outperform 3-7 %
+   in low-vol regimes after tax?").
+2. Claude produces one or more **structured hypotheses** — explicit
+   statements with: a falsifiable claim, the dataset / window the
+   claim applies to, the success metric, and an operator-readable
+   rationale.
+3. The backtest engine consumes each hypothesis as a parameterized
+   experiment, runs deterministic simulation, and produces a
+   pass/fail result the next pipeline stage can score.
+
+This narrows the gap between qualitative reasoning (Claude's strength)
+and quantitative validation (Python's strength), and gives the
+operator an auditable trail: every accepted strategy traces back to a
+specific hypothesis with a recorded rationale and outcome.
+
+### Scope
+
+A new `strategy_lab/quant/` sub-package with:
+
+- `hypothesis.py` — `Hypothesis` frozen dataclass: id, claim,
+  falsification criterion, dataset window, metric, expected
+  direction (positive / negative / two-tailed), operator rationale.
+- `library.py` — `HypothesisLibrary` registry of accepted /
+  rejected / pending hypotheses, persisted alongside the existing
+  strategy registry.
+- Generator extension: Claude emits `Hypothesis` objects first, then
+  the existing strategy generator turns *accepted* hypotheses into
+  candidate strategies.
+- Backtest harness extension: a hypothesis-mode runner that reports
+  `HypothesisResult` (pass / fail / inconclusive with confidence
+  band) instead of just metrics.
+- Reporting: each `ImprovementReport` (REQ_F_MTO_007) gains a
+  `hypothesis_id` link so an accepted strategy can always be traced
+  back to its driving hypothesis.
+
+The quant layer is offline-only (matches the existing meta-loop
+boundary — REQ_SDS_MOD_014 / REQ_SDS_FLO_004); the runtime never
+imports `strategy_lab/quant/`.
+
+### Affected artifacts
+
+- **SRS** — new functional group `REQ_F_QNT` (hypothesis lifecycle
+  states; falsification criterion mandatory; rationale persisted;
+  acceptance gate before strategy generation; one `ImprovementReport`
+  per hypothesis cycle); a constraint refining `REQ_C_CLA_001` —
+  Claude may produce hypotheses *and* rationales, but never
+  outcomes.
+- **SDS** — `strategy_lab/quant/` module added in §3.17, slotted
+  into the 8-step pipeline (REQ_F_MTO_002) as a step-zero **propose
+  hypotheses** before the existing **generate strategy variants**.
+- **SDD** — algorithm and data-structure detail for `Hypothesis`,
+  `HypothesisResult`, `HypothesisLibrary`, the hypothesis-to-
+  candidate mapping, and confidence-band computation.
+- **Test Plan** — TC group covering hypothesis construction,
+  acceptance/rejection persistence, link integrity to
+  `ImprovementReport`, and a meta-test that every shipped strategy
+  in the registry has a non-empty `hypothesis_id`.
+- **Code modules**: `trading_system/strategy_lab/quant/{__init__,
+  hypothesis, library, runner, generator_v2}.py`; backtest harness
+  hook in `backtesting/`.
+
+### Open questions
+
+1. **Acceptance gate.** Should hypotheses run against a *paper*
+   pre-screen (cheap, ~1 s) before being admitted to the full
+   walk-forward, or is the existing risk-guard sufficient?
+2. **Library size.** The hypothesis library grows monotonically;
+   need a retention policy (e.g., compaction after N years or after
+   a rejection cluster).
+3. **Multi-hypothesis cycles.** A single ImprovementReport could
+   reference multiple hypotheses if combined into one strategy;
+   field shape: scalar id vs. tuple of ids?
+
+### Notes / discussion
+
+(2026-05-05, Laurent) Initial proposal. Closely related to CR-001
+(notifications): an accepted hypothesis-derived strategy is exactly
+the kind of event the operator would want pushed to a remote channel
+for review.
+
+---
+
+## CR-003 — News-feed secondary signal
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_STR_002 (tactical strategy — trend /
+breakout / pullback today), REQ_SDS_INT_002 (`MarketDataProvider`
+interface), REQ_F_RSK_005 (risk-engine inputs feed the kill switch on
+inconsistent outputs)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_NWS_001` through
+`REQ_F_NWS_005` plus `REQ_SDS_NWS_*`, `REQ_SDD_NWS_*`, `REQ_TP_NWS_*`.
+
+### Motivation
+
+The tactical strategy (REQ_F_STR_002) currently uses price-only
+signals: trend, breakout, pullback. A secondary low-frequency signal
+from a news feed (earnings releases, regulatory events, sector
+upgrades / downgrades) could:
+
+- **Suppress** trades into known event windows (the ~10 minutes
+  around an earnings release is a coin-flip for tactical entries).
+- **Boost** signals corroborated by news sentiment (a breakout
+  confirmed by a sector upgrade is a higher-conviction trade).
+- **Trip** a temporary degraded mode on a major macro event
+  (central-bank rate decision, geopolitical shock).
+
+The signal is *secondary* by design — it never overrides price-based
+gates, only refines them.
+
+### Scope
+
+A new `data/news/` sub-package:
+
+- `NewsItem` frozen dataclass — at, instrument id (or sector / index),
+  headline, sentiment score in `[-1, 1]`, source, weight.
+- `NewsFeedProvider` Protocol — `items(instrument, start, end)`
+  returning a deterministic list (caller-side seeded for tests).
+- `MockNewsFeedProvider` for the lifecycle's reference baseline.
+- Tactical strategy extension — a `news_filter` config block that
+  declares (a) suppression windows around named event types, (b)
+  sentiment thresholds for boost / suppress, (c) a hard "no trade
+  during event" mode.
+
+Live providers (Bloomberg, Reuters, RSS aggregators) are deferred
+behind the Protocol same as live brokers.
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_NWS` group (provider Protocol; sentiment
+  score range; deterministic for backtests; suppression overrides
+  proposals; configurable per-strategy); a refinement to REQ_F_STR_002
+  to acknowledge the optional secondary input.
+- **SDS** — new `data/news/` module in §3 layout; flow extension
+  in §5.1 trade-decision flow placing news between screener and
+  strategy.
+- **SDD** — `NewsItem` / `NewsFeedProvider` shapes; sentiment
+  aggregation algorithm; suppression-window arithmetic; failure
+  policy when news provider returns Err.
+- **Test Plan** — TC group: provider Protocol conformance, mock
+  determinism, suppression around event windows, sentiment
+  boost / suppress, fall-through when news provider unavailable
+  (must NOT block trading — news is secondary).
+- **Code modules**: `trading_system/data/news/{__init__,
+  provider, mock, types}.py`; tactical strategy hook;
+  `config/news.yaml` (10th config file).
+
+### Open questions
+
+1. **Determinism in production.** Live news feeds are inherently
+   non-deterministic; how do we reconcile that with REQ_NF_DET_001
+   (deterministic backtests)? Likely answer: news only deterministic
+   in backtest mode via canned series; live mode bypasses the
+   determinism gate.
+2. **Latency budget.** A blocking news call inside the trade
+   pipeline is unacceptable; need a poll-based cache + last-known
+   value, with a freshness threshold beyond which the signal is
+   discarded.
+3. **Sentiment sourcing.** Build a classifier in-house, or ingest a
+   pre-scored feed? In-house adds a ML-model dependency the SDD
+   currently doesn't have.
+4. **Event taxonomy.** Standard list of event types operators can
+   suppress (earnings, ECB rate decision, …) or free-form strings?
+
+### Notes / discussion
+
+(2026-05-05, Laurent) Marked secondary by design — fail-open: if
+the news provider is unavailable, trading continues unchanged.
+Loose coupling matches the broker / data-provider pattern.
+
+---
+
+## CR-004 — Web interface (monitor, summary, backtest manager)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_DSH_001 (dashboard fields), REQ_SDS_MOD_015
+(`dashboard/` is read-only; no trade-execution actions exposed),
+REQ_F_PRT_001 / REQ_F_PRT_002 (portfolio reporting), REQ_F_MTO_005
+(strategy registry — versioned, immutable for validated entries),
+REQ_F_MTO_007 (`ImprovementReport`)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_WEB_001` through
+`REQ_F_WEB_010` plus `REQ_SDS_WEB_*`, `REQ_SDD_WEB_*`, `REQ_TP_WEB_*`.
+
+### Motivation
+
+The current `dashboard/` plan (REQ_F_DSH_001 / REQ_SDS_MOD_015) is a
+read-only view layer with no defined transport. A proper web
+interface would let the operator:
+
+- **Monitor** the live trading-bot (kill-switch state, current
+  phase, open positions, mark-to-market equity, recent decisions).
+- **Read the financial summary** (after-tax equity curve, drawdown,
+  realized vs unrealized PnL, dividend stream).
+- **Run backtests** against the registry's strategies on chosen
+  windows and capital schedules.
+- **Save validated strategies** — promote a backtested candidate
+  from "experimental" to "validated" in the registry, with the
+  immutable-once-validated rule (REQ_F_MTO_005) enforced server-side.
+
+The web interface preserves the SDS principle: `dashboard/` (now
+generalized to `webui/`) does **not** expose trade-execution actions
+— only read views and *offline* backtest runs.
+
+### Scope
+
+A new `webui/` package and its companion frontend:
+
+- **Backend** (`webui/`): a small HTTP API layer exposing JSON
+  endpoints over the existing `analytics/`, `portfolio/`,
+  `strategy_lab/registry/` and `backtesting/` modules. Read-only
+  for portfolio / live state; **mutating** only for the registry's
+  validated-promotion path (gated by an `OperatorTokenVerifier`
+  reused from `safety/recovery.py`).
+- **Frontend**: TBD — likely a thin SPA (HTMX or a small React
+  bundle); transport is JSON over HTTP.
+- **Authentication**: same operator token scheme as kill-switch
+  recovery (REQ_S_KS_009) — short-lived HMAC tokens issued out of
+  band.
+- **No live-trade API**: the principle that `dashboard/` exposes no
+  execution actions (REQ_SDS_MOD_015) extends to the web interface;
+  promotion-to-validated is the *one* mutation, and it does not
+  enter the runtime trade loop.
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_WEB` group: HTTP transport, JSON contract,
+  auth, registry-promotion mutation, read-only live state, backtest
+  invocation surface, audit log of every mutation, idempotency on
+  promotion. Refinement to REQ_F_DSH_001 to either: (a) generalize
+  `dashboard/` to `webui/`, or (b) keep `dashboard/` as the
+  rendering pipeline and add `webui/` as the HTTP transport.
+- **SDS** — new module `webui/` in §3; data flow §5.X for the
+  backtest-invocation path; reuse of the operator-token verifier
+  documented.
+- **SDD** — endpoint catalog with input / output schemas; auth
+  middleware; persistence of mutation events in the existing audit
+  log; idempotency keys.
+- **Test Plan** — TC group covering: each endpoint's read shape;
+  auth-required mutation; replay-attack protection on tokens; the
+  read-only-trading invariant (no endpoint reaches `BrokerAdapter`);
+  promotion-to-validated idempotency.
+- **Code modules**: `trading_system/webui/{__init__, api, auth,
+  schemas, routes}.py`; frontend skeleton; `config/webui.yaml`
+  (binding host / port / token-ttl).
+
+### Open questions
+
+1. **Stack.** Stdlib `http.server` keeps the dependency story
+   minimal; FastAPI / Flask / Starlette gives modern ergonomics at
+   the cost of a runtime dependency. Decision deferred to the SDS
+   amendment.
+2. **Static frontend or full SPA?** HTMX + Jinja is simpler to
+   audit; React adds a build pipeline.
+3. **Multi-user support.** Single-operator MVP is fine for now;
+   role-based access lands later.
+4. **Live-state polling vs websockets.** Polling is simpler;
+   websockets give real-time KS state changes.
+5. **Backtest queueing.** Long-running backtests can't be a
+   synchronous HTTP call — need a job queue with status polling.
+
+### Notes / discussion
+
+(2026-05-05, Laurent) Initial proposal. Compose well with CR-001:
+critical events arrive on operator's phone (notifications), routine
+inspection happens in the web UI.
+
+---
+
+## CR-005 — Portfolio management (rebalancing, attribution)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping today —
+cash / positions / realized / dividends / after-tax curve),
+REQ_F_PRT_002 (Phase 6 NAV + attribution), REQ_F_PRT_003 (diversification
+mandatory), REQ_F_RSK_002 (single-asset cap), REQ_F_CAP_010
+(Phase 5 sector rotation), REQ_F_TAX_006 (tax-loss harvesting),
+REQ_F_MIL_003 (gradual scaling at milestones)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_PMG_001` through
+`REQ_F_PMG_008` plus `REQ_SDS_PMG_*`, `REQ_SDD_PMG_*`, `REQ_TP_PMG_*`.
+
+### Motivation
+
+Today's `portfolio/` is a bookkeeping module: it tracks cash, positions,
+realized gains, dividends, and the after-tax equity curve. It does
+**not** make rebalancing decisions, run sector-rotation logic, or
+expose a structured P&L attribution beyond the Phase-6 NAV
+requirement (REQ_F_PRT_002). Several SRS requirements imply portfolio-
+level decisions:
+
+- REQ_F_PRT_003 — diversification "mandatory" but enforcement is
+  currently risk-engine-side, on a per-trade basis.
+- REQ_F_CAP_010 — Phase 5 includes sector rotation as a capability.
+- REQ_F_TAX_006 — tax-loss harvesting at the portfolio level.
+
+This CR introduces an explicit **portfolio-management layer** that
+sits between `strategies/` and `risk/` and produces:
+
+1. **Rebalancing proposals** — bring exposure back to phase targets
+   when drift exceeds a configurable band.
+2. **Sector-rotation proposals** — re-weight across sectors based
+   on regime + momentum signals.
+3. **Tax-loss harvest proposals** — convert raw `HarvestSuggestion`
+   output (already present in `tax/harvest.py`) into actual
+   `TradeProposal` candidates.
+4. **Attribution decomposition** — extend the Phase-6 NAV report to
+   all phases: by strategy, by sector, by region, by class.
+
+The risk engine continues to gate every proposal; this layer just
+*generates* better proposals.
+
+### Scope
+
+A new `portfolio_manager/` package layered above `portfolio/`:
+
+- `rebalancer.py` — drift-from-target calculation; proposal
+  generation when drift > band.
+- `sector_rotator.py` — Phase 5+ sector-rotation algorithm
+  (configurable: equal-weight, momentum, risk-parity within sectors).
+- `tax_harvester_facade.py` — wraps `tax/harvest.py` to produce
+  full `TradeProposal` objects from `HarvestSuggestion`.
+- `attribution.py` — extends `analytics/` attribution with
+  per-bucket / per-sector / per-region / per-strategy decomposition.
+
+The runtime calls `portfolio_manager/` between `strategies/` and
+the tax-aware gate; the existing flow is unchanged otherwise.
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_PMG` group + refinements to REQ_F_PRT_002 /
+  REQ_F_PRT_003 / REQ_F_CAP_010 / REQ_F_TAX_006 / REQ_F_MIL_003 to
+  point at the new layer.
+- **SDS** — module `portfolio_manager/` in §3 between L4 (decision)
+  and L3 (engines); flow §5.1 picks up a new step.
+- **SDD** — algorithms for drift calculation, sector-rotation
+  weights, harvest-to-proposal conversion, attribution
+  decomposition.
+- **Test Plan** — TC group: drift detection, rebalancing within
+  band → no proposal, sector-rotation deterministic, harvest facade
+  end-to-end, attribution sums equal NAV.
+- **Code modules**: `trading_system/portfolio_manager/{__init__,
+  rebalancer, sector_rotator, tax_harvester_facade, attribution}.py`;
+  `config/portfolio_manager.yaml`.
+
+### Open questions
+
+1. **Layering with strategies.** Should the portfolio manager run
+   *after* strategies (refining their proposals) or *in parallel*
+   (its own proposals merged with strategy output)? Parallel keeps
+   independence; sequential lets strategies see the manager's
+   intent.
+2. **Trigger frequency.** Per-tick is wasteful; daily / weekly /
+   monthly cadence likely fine for rebalancing.
+3. **Attribution complexity.** Per-sector requires sector tagging
+   on every instrument — already present (`Stock.sector`) but
+   thinly populated for non-equity buckets.
+
+### Notes / discussion
+
+(2026-05-05, Laurent) Initial proposal. Scope-wise this is the
+"portfolio brain" the SDD has implied but never centralized.
+
+---
+
+## CR-006 — Multi-account management
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_BRK_001 (broker adapter — single
+account today), REQ_F_BRK_002 (`LocalBrokerAdapter` ships one
+account), REQ_F_CFL_001 (capital flow tracking — initial + injections;
+single bucket), REQ_F_PRT_001 (single portfolio), REQ_C_TAX_001
+(France CTO is the only tax model — would need to extend for PEA /
+foreign accounts), REQ_F_CAP_002 (phase resolution from
+`equity + injected_capital` — assumes one capital pool)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_ACC_001` through
+`REQ_F_ACC_010` plus `REQ_SDS_ACC_*`, `REQ_SDD_ACC_*`, `REQ_TP_ACC_*`.
+
+### Motivation
+
+The system is built around a single account: one `BrokerAdapter`
+instance, one `Portfolio`, one `CapitalFlow`, one tax regime. Real
+operators run multiple accounts in parallel:
+
+- A taxable CTO (current scope).
+- A PEA (French equity-only with a 5-year tax holiday — different
+  tax model).
+- A 401(k) / SIPP / similar retirement vehicle in another regime.
+- One account per strategy "sleeve" for clean book-keeping.
+- A test / paper account next to a live one.
+
+Each account has its own:
+
+- broker adapter instance (or even broker provider),
+- starting capital + injection schedule,
+- tax model,
+- phase classification,
+- risk limits (operator may want a more aggressive paper sleeve),
+- portfolio + equity curve.
+
+Cross-account constraints exist too: position concentration across
+accounts on the same instrument, household-level drawdown caps.
+
+### Scope
+
+Refactor + extend:
+
+- `Account` becomes a top-level container holding `BrokerAdapter`,
+  `Portfolio`, `CapitalFlow`, `PhaseEngine`, `TaxConfig`, and a
+  `RiskConfig` override.
+- `AccountRegistry` — the runtime owns a collection of accounts,
+  dispatches each tick to each account's pipeline.
+- `PortfolioGroup` — aggregates portfolio views across accounts for
+  household-level reporting and cross-account risk gates.
+- Cross-account risk gate — single-asset concentration across all
+  accounts (currently single-account by definition).
+- Tax-model dispatch — `tax/` switches from a single `TaxConfig`
+  reference to a per-account lookup.
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_ACC` group; refinements to almost every
+  existing single-account REQ to clarify the per-account boundary;
+  new household-level constraints.
+- **SDS** — module decomposition gains `accounts/`; flow §5.1 fans
+  out per account; cross-account risk gate added in §5.5.
+- **SDD** — Account / AccountRegistry / PortfolioGroup data
+  shapes; per-account tax dispatch; household-level aggregation
+  algorithms.
+- **Test Plan** — TC group: single-account legacy tests still pass
+  (backwards-compatible default with one account); two-account
+  fixture; cross-account concentration; per-account tax models;
+  household drawdown.
+- **Code modules**: `trading_system/accounts/{__init__, account,
+  registry, group, cross_account_risk}.py`; broad refactor of
+  callers from `single Portfolio` to `account.portfolio`.
+
+### Open questions
+
+1. **Refactor footprint.** Many modules currently take a single
+   `Portfolio` / `BrokerAdapter`; multi-account introduces a
+   pervasive parameter change. Need a migration plan that keeps
+   the lifecycle moving — likely an `Account` adapter that wraps
+   the existing references first, then a registry on top.
+2. **Tax-model abstraction.** Today `tax/` hardcodes France CTO via
+   `REQ_C_TAX_001`. Multi-account introduces PEA-style holidays,
+   account-type-specific exclusions (PEA: EU only), and possibly
+   foreign-source dividend rules. Big SRS amendment.
+3. **Phase per account or household?** Currently phase resolves
+   from `total_capital`; if accounts have different sleeves, do
+   they each carry their own phase, or does the household sit at
+   one phase that drives all of them?
+4. **Cross-account broker constraints.** Some real-world brokers
+   pool concentration limits across accounts; LocalBrokerAdapter
+   is single-account by design.
+5. **Operator-token scope.** One token per account or one per
+   household? Likely per-account for KS recovery, household for
+   reads.
+
+### Notes / discussion
+
+(2026-05-05, Laurent) The largest CR by surface area. Phasing the
+refactor matters: introduce `Account` first (wraps existing
+single-account state, no behavior change), then registry, then
+multi-tax, then cross-account risk.
+
+---
+
+## CR-007 — Monte Carlo simulation in backtest
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_BCT_001 (deterministic backtest engine),
+REQ_F_BCT_008 (walk-forward required), REQ_F_BCT_009 (Phase 5+
+extended walk-forward), REQ_F_MTO_004 (walk-forward gate),
+REQ_NF_DET_001 (determinism), REQ_SDD_PER_004 (>= 10k ticks/s on
+mock provider)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_MCS_001` through
+`REQ_F_MCS_006` plus `REQ_SDS_MCS_*`, `REQ_SDD_MCS_*`, `REQ_TP_MCS_*`.
+
+### Motivation
+
+The backtest engine today runs a single deterministic simulation per
+(strategy, seed, data) tuple. Walk-forward provides the time-axis
+robustness check, but the system cannot answer:
+
+- "What's the 5th-percentile equity curve over 10 000 alternate price
+  paths?"
+- "What's the kill-switch trip rate under stress-resampled returns?"
+- "How sensitive is the meta-loop's score to small parameter
+  perturbations across the candidate's confidence band?"
+
+A Monte Carlo layer would generate N simulated histories (block
+bootstrap, GBM with realized parameters, regime-stitched
+permutations, etc.) and run the deterministic backtest against each,
+yielding distributions instead of point estimates.
+
+### Scope
+
+A new `backtesting/montecarlo/` sub-package:
+
+- `paths.py` — path generators: block bootstrap (default, model-
+  free), Geometric Brownian Motion, regime-stitched, Hawkes-process
+  for jumps. All seeded for reproducibility.
+- `runner.py` — fans out N paths to the existing deterministic
+  backtest, gathers `BacktestResult` objects.
+- `aggregation.py` — distribution metrics: VaR, CVaR / expected
+  shortfall, percentile equity curves, KS-trip rate, max-drawdown
+  distribution.
+- Extension point in the meta-loop's score (REQ_F_MTO_003): an
+  optional Monte Carlo penalty term so a strategy that performs
+  well in expectation but is fragile in the tail is downgraded.
+
+**Performance**: 10 000 paths × 5-year daily backtest is heavy. The
+proposal is to keep the existing pure-Python engine for ≤ 1000 paths
+and introduce a **Rust-implemented** backend (called via PyO3 or a
+subprocess) for ≥ 1000 paths. Determinism is preserved end-to-end:
+the Rust engine takes the same seed and produces identical numerical
+output to the Python engine within a documented tolerance.
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_MCS` group: path-generator Protocol,
+  determinism per path, aggregation metrics, optional score
+  penalty, performance budget.
+- **SDS** — module `backtesting/montecarlo/`; performance contract
+  for the Rust backend (binary equivalence + measurable speed-up
+  threshold); fallback policy when the Rust binary is unavailable.
+- **SDD** — algorithms for each path generator; aggregation
+  formulas (VaR / CVaR / percentiles); Rust-Python boundary
+  contract (input schema, output schema, seed protocol).
+- **Test Plan** — TC group: each generator deterministic at fixed
+  seed; aggregation metrics correct on toy distributions; Rust
+  backend matches Python output within tolerance; performance
+  benchmark hits the SDS budget.
+- **Code modules**: `trading_system/backtesting/montecarlo/{__init__,
+  paths, runner, aggregation, rust_backend}.py`; optional
+  `rust/montecarlo/` workspace at repo root.
+
+### Open questions
+
+1. **Rust necessity.** Pure Python + numpy may be fast enough for
+   the typical 1000-path use case; Rust pays off for the 10k+ path
+   tail. Decision should be gated on a benchmark before committing
+   the Rust workspace.
+2. **Determinism across language.** Rust and Python RNGs produce
+   different bytes for the same seed; either standardize on one
+   RNG (e.g., PCG64 implemented identically on both sides) or
+   document the cross-language tolerance.
+3. **Build / packaging.** A Rust dependency complicates the
+   single-`pip install` story; consider `maturin` to ship wheels
+   per platform, with the pure-Python fallback always available.
+4. **Score-penalty integration.** Adding a CVaR term to
+   REQ_F_MTO_003 changes the meta-loop's behavior; the SRS
+   amendment must clarify whether it's additive (new term) or a
+   gate (separate hurdle).
+5. **Path-generator selection.** Block bootstrap is the most
+   conservative default; GBM is the most parametric. Operator may
+   want a per-cycle choice.
+
+### Notes / discussion
+
+(2026-05-05, Laurent) Performance gating decision is the load-
+bearing one — Rust commits the project to a non-Python toolchain.
+A staged proposal: ship the Python-only Monte Carlo first, measure,
+introduce Rust only when the benchmark proves it's the bottleneck.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

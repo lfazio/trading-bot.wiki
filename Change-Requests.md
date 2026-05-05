@@ -808,6 +808,209 @@ introduce Rust only when the benchmark proves it's the bottleneck.
 
 ---
 
+## CR-008 — Persistence layer (SQLite + ORM)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-05 by Laurent Fazio
+*Last update:* 2026-05-05
+*Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping —
+cash, positions, realized gains, dividends, after-tax equity curve),
+REQ_F_CFL_001 (capital flow tracking — every injection),
+REQ_NF_AUD_001 (full state snapshot on every KS event),
+REQ_F_MTO_005 (strategy registry — versioned, immutable for
+validated entries), REQ_NF_REP_001 (reproducibility — replay-the-
+same-strategy-twice contract), REQ_SDS_CRS_002 (KS snapshot
+artifact persisted to a tamper-evident audit log),
+REQ_SDS_CRS_003 (registry stores SHA + config hash + seed +
+metrics), REQ_NF_LOG_001 (timestamped logs for trades / KS events
+/ ImprovementReports)
+*Tentative new REQ ids (pending acceptance):* `REQ_F_PER_001`
+through `REQ_F_PER_010` plus `REQ_SDS_PER_*`, `REQ_SDD_PER_*`
+(distinct from the existing performance group — naming TBD during
+acceptance), `REQ_TP_PER_*`.
+
+### Motivation
+
+Today the system writes to disk through three independent code
+paths, each with its own format:
+
+- ``portfolio/`` keeps the equity curve in memory; restart loses it.
+- ``capital_flow/`` keeps injections in memory; restart loses them.
+- ``safety/snapshot.FileSnapshotSink`` is the only persisted artifact
+  (JSON-lines, append-only — fine for audit but unindexed).
+- ``strategy_lab/registry/`` (per the SDS) is supposed to be
+  versioned and immutable for validated entries, but the current
+  spec hand-waves the storage backend.
+
+Concrete pain points the current shape cannot address:
+
+1. **Restart amnesia.** A live deployment that's been running for
+   six months has no clean way to recover its equity curve, open
+   positions, injection ledger, or strategy-registry state from
+   disk on restart. The audit log contains *change events* but the
+   reconstruction logic doesn't exist.
+2. **Backtest result archive.** Each `BacktestResult` is currently
+   a transient object; comparing today's run against last week's
+   means re-running both. CR-007's Monte Carlo amplifies this:
+   10 000 paths × per-strategy archive becomes essential.
+3. **Web UI queries (CR-004).** The proposed web interface needs
+   indexed reads: "show me realized gains by sector, year-to-date";
+   a JSON-lines tail-and-grep is the wrong tool.
+4. **Multi-account (CR-006).** Per-account state explosion is
+   manageable in memory; recovering it on restart is not.
+5. **Reproducibility (REQ_NF_REP_001).** "Same strategy twice with
+   the same (seed, config_hash, data) tuple produces identical
+   metrics" presupposes a registry that survives restarts and is
+   queryable by tuple.
+
+A persistence layer addresses all five. The proposal is **SQLite +
+a thin ORM** — chosen because:
+
+- SQLite is in stdlib (zero ops burden, embedded, single-file).
+- Atomic writes via `BEGIN ... COMMIT` give the audit log the
+  tamper-evidence the SDS already wants (REQ_SDS_CRS_002).
+- The schema is small enough to evolve manually with Alembic-style
+  migrations.
+- A thin ORM (SQLModel or hand-written `dataclass <-> row` mappers)
+  keeps engine modules pure — only the persistence layer touches
+  SQLite.
+
+### Scope
+
+A new layer-3 module ``persistence/`` (alongside the other
+adapter-edge modules) with:
+
+- ``schema.py`` — table definitions for: ``equity_points``,
+  ``injections``, ``positions`` (open + closed), ``trades``,
+  ``dividends`` (gross + net), ``ks_events``, ``ks_snapshots``,
+  ``strategy_registry`` (validated + experimental rows),
+  ``backtest_results``, ``improvement_reports``,
+  ``hypotheses`` (CR-002), ``account_metadata`` (CR-006).
+- ``mappers.py`` — pure functions: domain dataclass <-> row dict
+  in both directions. Decimals stored as TEXT, datetimes as ISO
+  strings (no precision loss).
+- ``repositories.py`` — one repository per aggregate root
+  (``PortfolioRepository``, ``RegistryRepository``, …) exposing
+  Result-typed queries and writes.
+- ``migrations/`` — versioned schema migrations as plain SQL files
+  (no third-party migration tool to keep the dependency surface
+  thin).
+- ``snapshot_sink.py`` — `SnapshotSink` (REQ_SDS_CRS_002)
+  implementation backed by ``ks_snapshots``; replaces
+  ``FileSnapshotSink`` as the default in production while keeping
+  the file sink for archival.
+- A startup hook (``persistence.bootstrap``) that runs migrations
+  before any decisioning module initializes (REQ_SDS_CFG_002 fail-
+  fast pattern).
+- A reconstruction helper that hydrates ``Portfolio`` /
+  ``CapitalFlow`` from the persistence layer at startup, gated
+  behind a config flag so unit tests / fresh deployments still get
+  empty state.
+
+The persistence layer sits **at the edge** alongside ``data/``,
+``execution/``, and ``safety/snapshot``: engine code never imports
+SQLite directly. Repositories return ``Result[T, str]`` with the
+``persistence:`` error prefix per REQ_SDD_ERR_002.
+
+### Affected artifacts
+
+- **SRS** — new functional group ``REQ_F_PER`` covering: schema
+  versioning + migrations; durable persistence of equity curve,
+  injections, positions, trades, dividends, KS events, snapshots,
+  registry; restart recovery; backtest archive; reproducibility
+  guarantee tied to the durable registry. Refinements to
+  REQ_F_PRT_001 / REQ_F_CFL_001 / REQ_NF_AUD_001 / REQ_F_MTO_005
+  to cite the persistence layer as the canonical store.
+- **SDS** — new module ``persistence/`` in §3 layout (L2 / L3
+  adapter edge); flow updates in §5 covering startup recovery and
+  the snapshot-sink wiring; ``REQ_SDS_PER`` for the design
+  decisions (SQLite, single-file, migrations approach,
+  repositories per aggregate).
+- **SDD** — concrete schema with column types; mapper rules
+  (Decimal -> TEXT, datetime -> ISO, enum -> TEXT); migration
+  versioning protocol; transaction boundaries; query patterns
+  (e.g., last-N equity points, registry lookup by `(strategy_id,
+  validated)`); idempotency rules for replays.
+- **Test Plan** — TC group: each repository CRUD round-trip; mapper
+  invariants (round-trip preserves Decimal precision and datetime
+  micro-seconds); migration upgrade / downgrade safety; snapshot
+  sink Protocol conformance; restart recovery brings state back
+  identical to pre-shutdown; reproducibility (registry survives
+  restart, replay produces identical metrics).
+- **Code modules**: ``trading_system/persistence/{__init__, schema,
+  mappers, repositories, snapshot_sink, bootstrap, migrations/}``;
+  ``config/persistence.yaml`` (database path, migration directory,
+  recovery toggle).
+
+### Open questions
+
+1. **ORM choice.** Three options:
+   1. **Stdlib only** — `sqlite3` + hand-written mappers in
+      ``mappers.py``. Zero new deps; most code; cleanest fit with
+      the project's "stdlib first" preference (see ``result.py``).
+   2. **SQLAlchemy Core** — query builder without the full ORM
+      session model. Mature, well-typed, but a heavyweight
+      dependency.
+   3. **SQLModel** — Pydantic + SQLAlchemy; nice ergonomics but
+      adds Pydantic to the dependency tree.
+   Recommendation: start with option 1; reassess when CR-006 (multi-
+   account) lands and the schema grows.
+2. **Migration tooling.** Hand-rolled `migrations/NNNN_*.sql` is
+   minimal; Alembic is industry-standard but a SQLAlchemy
+   dependency. Hand-rolled wins for the current scope.
+3. **Decimal storage.** TEXT preserves precision losslessly via
+   ``str(Decimal(...))``. SQLite NUMERIC type would be lossy
+   (stored as REAL/INTEGER). TEXT is non-negotiable here.
+4. **Schema evolution and the lifecycle.** Each schema change is a
+   data migration. How does it interact with REQ_NF_LIF_002
+   (changes restart the lifecycle from the affected phase)? A
+   schema change *is* a Phase-3 SDD change, so the existing
+   re-approval mechanism covers it; we just need to cite the
+   schema-version in the SDD's approval row.
+5. **Backup / WAL mode.** SQLite WAL gives concurrent readers,
+   single writer — fits this system perfectly. Backup story: a
+   periodic file copy is enough for a single-operator deployment;
+   formal point-in-time-recovery is out of scope.
+6. **Reconstruction policy.** On restart: hydrate everything
+   automatically, or require operator confirmation (similar to KS
+   manual recovery, REQ_S_KS_009)? Likely automatic for portfolio
+   state, manual confirmation for kill-switch state (a KILL
+   shouldn't auto-clear just because the process restarted).
+7. **Snapshot retention.** ``ks_snapshots`` grows monotonically;
+   need a retention policy (e.g., keep all KILL events forever,
+   trim DEGRADE events after one year).
+8. **Multi-account interaction (CR-006).** A persistence layer
+   designed for one account today must extend cleanly to N
+   accounts later. Schema includes ``account_id`` columns from day
+   one even if there's only one account (1:1 row in
+   ``account_metadata`` until CR-006 lands).
+9. **Concurrent processes.** SQLite supports a single writer at a
+   time; if CR-004's web UI process runs alongside the trading
+   process, both will hit the same DB. WAL mode + a clear
+   "trading process is the only writer; web UI is read-only" rule
+   handles this.
+
+### Notes / discussion
+
+(2026-05-05, Laurent) Initial proposal. Closely related to:
+- **CR-001** (notifications) — KS events written to the DB *and*
+  pushed to channels; the DB is the durable record, the channel
+  is the alert.
+- **CR-004** (web UI) — web UI reads from the persistence layer;
+  trading process writes to it. WAL mode gives the concurrent-
+  read pattern this needs.
+- **CR-006** (multi-account) — schema designed account-aware from
+  day one to avoid a second migration when CR-006 lands.
+- **CR-007** (Monte Carlo) — backtest results table absorbs the
+  10k+ path archive cleanly.
+
+The dependency-cost calculus tilts toward stdlib-only sqlite3 + a
+hand-written mapper layer; if that proves clunky during
+implementation, a follow-up CR can introduce SQLAlchemy with the
+full lifecycle cascade.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

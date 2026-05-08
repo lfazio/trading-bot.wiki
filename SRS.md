@@ -182,6 +182,21 @@ Each requirement is verified by one or more of:
 - **REQ_F_MTO_007** — Each cycle SHALL emit an `ImprovementReport` with best strategy id, deltas (return/drawdown/sharpe), risk assessment, rejected candidates, rejection reasons. *V: T*
 - **REQ_F_MTO_008** — Strategies SHALL be evaluated across regimes (bull / bear / sideways / high-vol); failure in any regime SHALL cause rejection or downgrade. *V: T*
 
+### 3.15 Historical-Data Feed (Backtest) — `REQ_F_DAT`
+
+This group derives from CR-009 (accepted 2026-05-08). It introduces a real-history `MarketDataProvider` adapter for backtest use only; the live data path is out of scope and uses a separate adapter chosen alongside the live broker.
+
+- **REQ_F_DAT_001** — A backtest historical-data adapter SHALL exist alongside `MockMarketDataProvider`, satisfying the `MarketDataProvider` Protocol with no Protocol changes. *V: I, T*
+- **REQ_F_DAT_002** — The adapter SHALL source OHLCV bars from Yahoo Finance via the `yfinance` library. *V: T*
+- **REQ_F_DAT_003** — The adapter SHALL source dividend events at **per-share** granularity; the dividend simulator multiplies by holdings at apply time (per the Phase 5 step 10 SDD §6.3 contract). *V: T*
+- **REQ_F_DAT_004** — Every `(symbol, timeframe, start, end)` fetch SHALL be persisted to a local cache before being returned to the caller. *V: T*
+- **REQ_F_DAT_005** — On cache hit the adapter SHALL NOT open a network connection; reads are pure-disk. *V: T*
+- **REQ_F_DAT_006** — A constructor flag `allow_network` (default `False`) SHALL gate live network fetches; CI / replay runs SHALL run with `allow_network=False` so the test suite is hermetic. *V: T, I*
+- **REQ_F_DAT_007** — All numeric fields SHALL cross the adapter boundary as `Decimal`; float-typed values from `yfinance` / `pandas` SHALL be converted at the mapper layer and SHALL NOT propagate inward. *V: I, T*
+- **REQ_F_DAT_008** — `Bar.close` SHALL carry the **unadjusted** close as reported by Yahoo; split / dividend adjustments SHALL be surfaced via the dividend event stream so the simulator does not double-count. *V: T*
+- **REQ_F_DAT_009** — The adapter SHALL be forbidden from being instantiated when the system runs in `live` mode; the constructor SHALL panic if `run_mode == "live"`. (Mirrors the `REQ_C_CLA_002` spirit for execution: unofficial scrapers SHALL NOT drive live decisions.) *V: I, T*
+- **REQ_F_DAT_010** — The adapter SHALL NOT introduce a new fundamentals source; `Fundamentals` continues to come from explicit registration (mock provider for tests; deferred CR for production use). *V: I*
+
 ---
 
 ## 4. Safety Requirements — `REQ_S_KS` (Kill Switch)
@@ -207,6 +222,7 @@ Each requirement is verified by one or more of:
 - **REQ_NF_REP_001** — Strategy versions SHALL be reproducible from the registry (same inputs → same outputs). *V: T*
 - **REQ_NF_AUD_001** — A full state snapshot SHALL be persisted on every kill-switch event. *V: T, D*
 - **REQ_NF_TRC_001** — Every requirement SHALL be traceable to design (SDS), detailed design (SDD), code, and test. *V: I*
+- **REQ_NF_DAT_001** — Once a `(symbol, timeframe, start, end)` tuple is cached by the historical-data adapter, subsequent backtests SHALL produce bit-identical results regardless of upstream Yahoo revisions; the cache is the system of record for replays (derives from REQ_F_DAT_004 / REQ_F_DAT_005, satisfies REQ_NF_DET_001 / REQ_NF_REP_001). *V: T*
 - **REQ_NF_LIF_001** — Development SHALL follow the DO-178C-inspired phase-gated lifecycle (SRS → SDS → SDD → Test Plan → Implementation → Test Execution → Validation). *V: I*
 - **REQ_NF_LIF_002** — Any change to an upstream artifact SHALL restart the lifecycle from the affected phase. *V: I*
 - **REQ_NF_LOG_001** — All trades, kill-switch events, and meta-loop reports SHALL be logged with timestamps. *V: T*
@@ -250,3 +266,4 @@ renumbered) and re-approved.
 |------------|----------------|----------------------------|----------|
 | 2026-04-29 | Laurent Fazio  | 7424909 (main repo)        | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`; live broker deferred) |
+| 2026-05-08 | Laurent Fazio  | wiki against `44f63f0`     | Re-approved (CR-009 cascade: §3.15 added with REQ_F_DAT_001..010 introducing a backtest-only Yahoo Finance historical-data adapter with mandatory on-disk cache, Decimal-only at the boundary, and a panic guard against live-mode instantiation; REQ_NF_DAT_001 added to §5 pinning the cache as the system of record for replay determinism). No existing REQ ids were renumbered. The SRS gate to SDS reopens for the data-layer cascade only — all prior groups remain at their previously-approved revisions. |

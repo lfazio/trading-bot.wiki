@@ -1240,6 +1240,334 @@ explicitly out of scope (see Open questions).
 
 ---
 
+## CR-010 — Sector rotation (Phase 5)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-08 by Laurent Fazio
+*Last update:* 2026-05-08
+*Related approved REQs:* REQ_F_CAP_010 (Phase 5 allocation tilt to
+≈55% lower-vol core / 15% tactical / 15% structured / 10% turbos /
+5% cash), REQ_F_STR_001 (core dividend strategy), REQ_F_RSK_002
+(class caps), REQ_F_SCR_001 (sector field on `Fundamentals`).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_SCT_001` through
+`REQ_F_SCT_007`, `REQ_NF_SCT_001` (rotation determinism),
+`REQ_SDS_SCT_001..003`, `REQ_SDD_SCT_001..006` (continuation of the
+existing `REQ_SDD_*` groups), `REQ_TP_SCT_*`.
+
+### Motivation
+
+Phase 5 (Wealth Preservation) must tilt allocation across sectors as
+regimes evolve — staying overweight in late-cycle defensives during
+bear regimes, rotating to cyclicals in early-bull, etc. The screener
+already attaches a `sector` field to every `Fundamentals` snapshot,
+and the strategies layer already runs allocation via
+`AllocationBucket`, but no module today computes sector-level tilts
+or enforces holding-period constraints. CLAUDE.md describes sector
+rotation as a Phase-5 capability; the SRS/SDS/SDD have no
+corresponding requirements.
+
+Concrete pain point: the operator's Phase-5 mandate ("≈55% lower-vol
+core") cannot be honoured stop-on-stop without a sector-aware
+rotation engine. Today the engine spreads the 55% across whatever
+the screener emits; that's accidentally sector-balanced at best.
+
+### Scope
+
+A new layer-3 module `wealth_ops/sector_rotator/` with:
+
+- `regime_sector_bias.py` — table mapping `MarketRegime` to a
+  sector-tilt vector (e.g., BEAR -> overweight `consumer_staples`,
+  `utilities`; underweight `discretionary`, `tech`).
+- `rotator.py` — `SectorRotator.evaluate(state) -> list[RotationProposal]`
+  emitting proposed reweightings; the existing strategy layer
+  consumes proposals as it does any other.
+- `policy.py` — `RotationPolicy(min_holding_days, max_rotations_per_quarter,
+  whipsaw_dampener)`; rejects proposals that would whipsaw inside
+  the holding window.
+- Integration with `AllocationBucket` (sectors are *sub-buckets*
+  within `STOCK`; rotator produces relative-weights, the existing
+  buckets enforce absolute caps).
+
+The change does NOT touch the live broker path, the kill switch, or
+the tax engine. It DOES add a new SRS group (`REQ_F_SCT_*`) and a
+new SDS section under §3 documenting the L3 sub-package.
+
+### Affected artifacts
+
+- **SRS:** new `REQ_F_SCT_001..007` (rotator existence, regime->bias
+  table, holding-period constraint, whipsaw guard, sector data
+  source, rotation cap, decision provenance) + `REQ_NF_SCT_001`
+  (deterministic given fundamentals + regime + clock).
+- **SDS:** new section §3.x for `wealth_ops/sector_rotator/` as L3;
+  one flow diagram showing
+  `screener -> sector_rotator -> strategies -> risk`.
+- **SDD:** continuation of `REQ_SDD_ALG_*` group with rows for the
+  bias table, the holding-period state machine, and the
+  whipsaw-dampener algorithm.
+- **Test Plan:** new `TC_SCT_*` group covering bias-table
+  determinism, holding-period blocking, regime-transition rotation,
+  whipsaw rejection, and integration with the screener output.
+- **Code modules:** new `trading_system/wealth_ops/sector_rotator/`
+  package; tests under `tests/wealth_ops/sector_rotator/`.
+
+### Open questions
+
+1. **Sector taxonomy.** The screener uses free-form strings
+   (`tech`, `industrials`, ...). For rotation, do we need a fixed
+   enum (GICS-level-1, ICB) so the bias table is exhaustive?
+   Recommendation: **operator-supplied taxonomy** registered at
+   startup; the bias table is keyed on the same vocabulary.
+2. **Holding-period default.** 30 / 60 / 90 days? Recommendation:
+   60 days as the v1 default; configurable in `meta_loop.yaml`.
+3. **Regime detector dependency.** The SDD references
+   `MarketRegime` everywhere but no canonical regime detector ships
+   in the repo today (it's hand-set in tests). Should this CR
+   include the detector, or assume one lands first? Recommendation:
+   **assume regime is supplied externally** (operator or
+   strategy_lab); a detector is a separate CR.
+4. **Interaction with EnsembleStrategy (Phase 6).** Risk-parity in
+   `strategies/ensemble.py` already produces weights at the
+   strategy level. Do those get composed with sector tilts, or does
+   the ensemble override? Recommendation: tilts are produced as
+   *advisory weights*; the ensemble's risk-parity is the
+   authoritative weight layer in Phase 6 (Phase-5 ensembles can
+   weight by sector tilt).
+
+### Notes / discussion
+
+- **Why now.** With `data/yfinance/` (CR-009) shipping, real
+  multi-year EU equity history is available; sector rotation is
+  the first Phase-5 capability that the historical data unlocks
+  meaningfully (synthetic mock data has no sector signal).
+- **Relationship to other CRs.**
+  - **CR-007 (Monte Carlo)** — orthogonal; rotation paths can be
+    Monte-Carlo'd once both ship.
+  - **CR-008 (persistence)** — the rotator's holding-period state
+    needs to survive restarts; persistence integration is a small
+    follow-up once both are In-Progress.
+  - **CR-011 (currency hedging)** — orthogonal but related: a
+    sector tilt that adds non-EUR exposure should compose with the
+    hedge ratio.
+
+---
+
+## CR-011 — Currency hedging (Phase 5)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-08 by Laurent Fazio
+*Last update:* 2026-05-08
+*Related approved REQs:* REQ_F_CAP_010 (Phase 5 mandates hedging),
+REQ_F_RSK_004 (Phase 5+ portfolio-level vol cap),
+REQ_F_BRK_001 (BrokerAdapter must support FX instruments — the
+adapter contract today doesn't carry currency-overlay semantics
+explicitly), REQ_C_TAX_001 (tax discipline applies; FX P&L is
+realized in EUR).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_FXH_001`
+through `REQ_F_FXH_006`, `REQ_NF_FXH_001` (deterministic hedge
+sizing), `REQ_SDS_FXH_001..002`, `REQ_SDD_FXH_001..005`,
+`REQ_TP_FXH_*`.
+
+### Motivation
+
+Phase 5+ explicitly requires hedging on non-EUR exposure
+(CLAUDE.md: "currency hedging on non-EUR exposure"). A Phase-5
+portfolio with 30+ positions across EU + UK + Swiss + US tickers
+will carry meaningful FX risk that the existing `risk/` engine
+doesn't model: the portfolio-level vol cap (REQ_F_RSK_004) treats
+all exposure as if it shared a single base currency.
+
+Concrete pain point: a 5% USD-denominated position has both equity
+risk AND FX risk; today the system treats it as pure equity risk.
+For a Phase-5 mandate this under-models risk by a meaningful margin.
+
+### Scope
+
+A new layer-3 module `wealth_ops/fx_hedger/` with:
+
+- `exposure.py` — `compute_fx_exposure(portfolio) -> dict[Currency,
+  Decimal]` returning the share of equity in each non-base
+  currency.
+- `hedger.py` — `FXHedger.propose_hedges(exposures, policy) ->
+  list[HedgeProposal]` emitting forward-currency hedges for each
+  non-EUR currency above the threshold.
+- `policy.py` — `HedgePolicy(threshold_pct, target_hedge_ratio,
+  rebalance_frequency)`. Default: hedge 80% of any non-EUR exposure
+  above 5% of equity, rebalance monthly.
+- A new `Instrument.cls = FX` (or a sub-class `FXForward(Instrument)`)
+  so the existing broker adapter / portfolio plumbing can carry
+  FX positions; the local broker adapter mocks fills.
+- Integration with the risk engine: the FX hedge contributes
+  *negative* FX-vol to the portfolio-vol calculation, NOT zero
+  exposure (that would be wrong: the hedge has its own basis
+  risk).
+
+### Affected artifacts
+
+- **SRS:** new `REQ_F_FXH_001..006` (hedger existence, threshold
+  trigger, rebalance frequency, instrument shape, policy
+  configuration, P&L tax-treatment in EUR) + `REQ_NF_FXH_001`
+  (deterministic hedge sizing).
+- **SDS:** new section §3.x for `wealth_ops/fx_hedger/` as L3;
+  may require a new `Instrument.cls = FX` enum value
+  (touches REQ_SDD_TYP_*).
+- **SDD:** continuation of `REQ_SDD_*`; algorithms for
+  exposure aggregation, threshold logic, and hedge-sizing math
+  (forward-rate-driven notional).
+- **Test Plan:** new `TC_FXH_*` group covering exposure
+  computation, threshold gating, rebalance scheduling, hedge
+  basis-risk modelling, EUR-tax of FX P&L.
+- **Code modules:** new `trading_system/wealth_ops/fx_hedger/`
+  package + a possible extension of `models/instrument.py`.
+
+### Open questions
+
+1. **Instrument.cls extension.** Adding `FX` to `InstrumentClass`
+   touches every consumer of that enum (risk mapping, allocation
+   buckets, screener type filters). Is the scope-creep acceptable,
+   or do we keep FX hedges as a separate ledger that doesn't enter
+   `Position` at all? Recommendation: **separate ledger** for v1
+   (`FXHedgeLedger`); promote to `InstrumentClass.FX` in a
+   follow-up CR if multi-asset modelling needs it.
+2. **Hedge instrument.** FX forwards (most accurate, T+30 typical)
+   vs FX swaps vs ETF proxies (e.g., `EUUSDT.AS`) — which is
+   tradable through the `LocalBrokerAdapter`'s contract today?
+   Recommendation: **forward**, modelled as a deterministic mark
+   each day in the simulator; live brokers will implement.
+3. **Tax treatment.** FX hedge P&L is realized in EUR — does the
+   30% CTO rate apply, or is it counted as a reduction of the
+   underlying equity position's gain? Recommendation: **separate
+   line item under REQ_F_TAX_001**; discuss with ops before
+   freezing.
+4. **Cost of hedging.** Forward points (carry) reduce hedge
+   effectiveness; the v1 implementation can ignore carry, but a
+   follow-up CR should add a carry model.
+5. **Interaction with CR-010 (sector rotation).** A rotation that
+   tilts toward EU sectors reduces FX exposure organically; the
+   hedger should re-evaluate after each rotation rather than on a
+   fixed cadence.
+
+### Notes / discussion
+
+- **Why now.** Phase-5 mandates this hedging explicitly; without
+  it, the portfolio-vol cap (REQ_F_RSK_004) is a fiction for
+  any deployment with non-EUR exposure.
+- **Relationship to other CRs.**
+  - **CR-009 (yfinance)** — yfinance returns prices in the
+    listing currency; the hedger consumes those prices unmodified
+    and applies FX rates separately. No coupling.
+  - **CR-010 (sector rotation)** — orthogonal but compositional.
+  - **CR-008 (persistence)** — hedge ledger persists alongside
+    positions; unifies on SQLite when CR-008 is In-Progress.
+
+---
+
+## CR-012 — Hedge overlay manager (Phase 6)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-08 by Laurent Fazio
+*Last update:* 2026-05-08
+*Related approved REQs:* REQ_F_CAP_011 (Phase 6 hedge overlay
+required), REQ_F_RSK_004 (portfolio-level vol cap),
+REQ_F_STR_004 (Phase-6 ensemble strategy — already shipped),
+REQ_F_PRT_002 (Phase-6 NAV / attribution — already shipped),
+REQ_F_BRK_001 (broker adapter contract).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_HOV_001`
+through `REQ_F_HOV_005`, `REQ_NF_HOV_001` (deterministic overlay
+sizing), `REQ_SDS_HOV_001..002`, `REQ_SDD_HOV_001..004`,
+`REQ_TP_HOV_*`.
+
+### Motivation
+
+Phase 6 (Scale / Institutional, > 1M €) requires a portfolio-level
+hedge overlay (CLAUDE.md: "Mandatory hedging overlay") — index
+puts, equity-index futures, vol-overlay positions sized to the
+portfolio's beta and target vol. The existing `risk/` engine
+enforces a vol cap *retrospectively* (post-trade kill-switch
+trigger); the overlay is *prospective* — it sizes hedges so the cap
+binds gracefully rather than triggering DEGRADE.
+
+Concrete pain points:
+- Without an overlay, a 1M+ EUR portfolio has only the kill switch
+  between it and a regime-shock drawdown.
+- The existing `EnsembleStrategy` vol-targets *strategy weights*
+  (REQ_SDD_ALG_010) but not portfolio-level beta exposure; an
+  overlay closes that gap.
+
+### Scope
+
+A new layer-4 module `institutional/hedge_overlay/` with:
+
+- `exposure.py` — `compute_portfolio_beta(portfolio, benchmark) ->
+  Decimal` rolling beta against an index benchmark.
+- `overlay.py` — `HedgeOverlay.size(portfolio, target_beta,
+  target_vol) -> list[OverlayProposal]` emitting index futures or
+  ETF-put proposals to bring beta + vol into target.
+- `policy.py` — `OverlayPolicy(target_beta, target_vol,
+  rebalance_frequency, max_overlay_pct)`. Default: target_beta
+  0.5, target_vol 12% (Phase-6 vol cap), rebalance weekly,
+  max_overlay_pct 25% of equity.
+- `instruments.py` — concrete `IndexFuture` and `IndexPut`
+  instrument types (or, again, a separate ledger); the hedger
+  emits hedge proposals consumed by the existing strategy layer.
+
+### Affected artifacts
+
+- **SRS:** new `REQ_F_HOV_001..005` (overlay manager existence,
+  beta-targeting, vol-targeting, rebalance frequency, max overlay
+  share).
+- **SDS:** new section §3.x for `institutional/hedge_overlay/`;
+  flow diagram showing
+  `analytics -> hedge_overlay -> strategies -> risk`.
+- **SDD:** continuation of `REQ_SDD_*`; algorithms for
+  rolling-beta (window length, decay), put-option Black-Scholes
+  pricing approximation, and overlay-sizing math.
+- **Test Plan:** new `TC_HOV_*` group covering deterministic beta
+  given history, target-beta achievement under known shocks,
+  rebalance scheduling, max-overlay enforcement.
+- **Code modules:** new `trading_system/institutional/hedge_overlay/`
+  package + likely a new instrument hierarchy
+  (`IndexFuture`, `IndexPut`).
+
+### Open questions
+
+1. **Hedge instruments.** Index futures vs index puts vs vol ETFs
+   — different cost / convexity profiles. Recommendation: ship
+   **index futures only** in v1 (linear delta hedge); a follow-up
+   CR adds option-based overlays once a pricer is in place.
+2. **Benchmark choice.** EuroSTOXX 50, MSCI Europe, or a custom
+   blended benchmark? Operator-configurable; v1 default
+   EuroSTOXX 50.
+3. **Beta computation window.** 60-day rolling vs exponentially
+   weighted? Recommendation: **60-day rolling** by default to
+   match REQ_F_RSK_003 (correlation guard window).
+4. **Cost model.** Overlay carries roll cost (futures) and time
+   decay (options). Recommendation: **carry-cost model in
+   v1** for futures; defer option theta to a follow-up.
+5. **Interaction with CR-011 (currency hedging).** A non-EUR
+   index future contributes both equity and FX exposure; the
+   overlay manager and FX hedger must coordinate. Recommendation:
+   **EUR-denominated overlays only** in v1 to side-step the
+   coordination.
+
+### Notes / discussion
+
+- **Why now.** Phase 6 deployments are >1M € — meaningful capital
+  for a single-shock event. The overlay is the only Phase-6
+  feature with no existing implementation; everything else
+  (vol-targeting, risk-parity, NAV / attribution, ensemble
+  strategy) already ships under REQ_F_STR_004 / REQ_F_PRT_002.
+- **Relationship to other CRs.**
+  - **CR-007 (Monte Carlo)** — overlay sizing is meaningfully
+    informed by Monte-Carlo'd shock distributions; tighter
+    coupling once both ship.
+  - **CR-011 (currency hedging)** — orthogonal v1; coordinate
+    in a follow-up.
+  - **CR-002 (quant hypothesis layer)** — hypotheses about
+    benchmark choice / beta windows can run through the
+    hypothesis layer once both ship.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

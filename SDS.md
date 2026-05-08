@@ -124,10 +124,23 @@ algorithms are deferred to the SDD.
 - **Purpose:** abstract market-data access (historical and live).
 - **Interface (`MarketDataProvider`):** `bars(instrument, timeframe, start, end)`,
   `latest(instrument)`, `dividends(instrument, year)`, `fundamentals(instrument)`.
-- **Implementations:** `MockProvider` (synthetic series, deterministic seed),
-  one or more concrete providers (broker-feed, public CSVs, etc.).
+- **Implementations:**
+  - `MockProvider` — synthetic series, deterministic seed; the conformance
+    baseline.
+  - `YFinanceMarketDataProvider` (CR-009 cascade, REQ_F_DAT_001..010) — backtest
+    historical-data adapter sitting at L2 in a `data/yfinance/` sub-package
+    (`provider`, `cache`, `mappers`, `symbols`). Cache-first reads; live-mode
+    instantiation panics by construction. Sub-components:
+    - `cache.YFinanceCache` — local persistence keyed on
+      `(symbol, timeframe, start, end)`; system of record for replay
+      determinism (REQ_NF_DAT_001).
+    - `mappers` — pure `yfinance.DataFrame -> list[Bar]` and
+      `yfinance.Series -> list[Dividend]` converters; Decimal-only at the
+      boundary (REQ_F_DAT_007).
+    - `symbols` — Yahoo-suffix lookup (`ASML.AS`, `BNP.PA`, `.L`).
+  - One or more future concrete providers (broker-feed, public CSVs, etc.).
 - **Covers:** REQ_F_BCT_001 (deterministic feed), REQ_F_SCR_001 (fundamentals),
-  REQ_F_BCT_005 (dividends), REQ_NF_DET_001.
+  REQ_F_BCT_005 (dividends), REQ_NF_DET_001, REQ_F_DAT_001..010, REQ_NF_DAT_001.
 
 ### 3.4 `execution/` — L2 — `BrokerAdapter`
 - **Purpose:** abstract every broker operation; isolate broker-specific code.
@@ -490,6 +503,47 @@ integrity monitor     │         │
             optimizer/.deploy() must_halt()? if KILL → no deployment
 ```
 
+### 5.6 yfinance historical-data fetch flow (CR-009)
+
+```
+backtest engine ─► YFinanceMarketDataProvider.bars(instr, tf, start, end)
+                              │
+                              ▼
+                       YFinanceCache.get(key)
+                              │
+                  ┌─────hit?──┴──miss?─────┐
+                  ▼                         ▼
+              Ok(list[Bar])         allow_network==False?
+                                        │
+                          ┌────yes──────┴────no─────┐
+                          ▼                          ▼
+                  Err("data:cache_miss_offline") yfinance.download(...)
+                                                     │
+                                                     ▼
+                                              mappers.bars_from_df
+                                                     │
+                                                     ▼
+                                              YFinanceCache.put(key, bars)
+                                                     │
+                                                     ▼
+                                                 Ok(bars)
+```
+
+The cache is the system of record (REQ_NF_DAT_001). Two consequences:
+
+1. Subsequent reads of the same `(symbol, timeframe, start, end)` tuple are
+   bit-identical regardless of upstream Yahoo revisions — the comparison
+   for replay determinism is against the cache content, not against
+   Yahoo's live response.
+2. CI / replay runs configure `allow_network=False`; cache misses fail
+   loudly rather than silently calling Yahoo, so the test suite is
+   hermetic.
+
+The live data path is forbidden: `YFinanceMarketDataProvider.__init__`
+panics if `system.yaml`'s `run_mode == "live"` (REQ_F_DAT_009). Live
+trading consumes a separate concrete provider chosen alongside the
+live broker.
+
 ---
 
 ## 6. Configuration Model
@@ -602,6 +656,16 @@ SDS is approved (per REQ_NF_LIF_002).
 - **REQ_SDS_CRS_003** — The strategy registry SHALL store, for every validated entry: code revision (git SHA), config hash, RNG seed, and metric vector; replay using the same triple SHALL produce bit-identical metrics. *Derives from: REQ_NF_REP_001, REQ_F_MTO_005.* *V: T*
 - **REQ_SDS_CRS_004** — Behavioral defaults (preferring stocks, rejecting marginal trades, blocking KS bypass, forbidding "all-in" sizing) SHALL be encoded as unrepresentable in the API surface, not merely discouraged in documentation. *Derives from: REQ_C_BHV_001, REQ_C_BHV_003, REQ_C_BHV_005, REQ_S_KS_011.* *V: I*
 
+### 8.7 Data layer — `REQ_SDS_DAT`
+
+CR-009 cascade. These design REQs constrain the `data/yfinance/`
+sub-package introduced in §3.3 and the cache-first flow in §5.6.
+
+- **REQ_SDS_DAT_001** — `data/yfinance/` SHALL sit at L2 alongside `MockProvider`; runtime modules SHALL depend only on the `MarketDataProvider` Protocol — no module SHALL import a concrete yfinance class directly. The Protocol surface is unchanged. *Derives from: REQ_F_DAT_001, REQ_SDS_INT_002.* *V: I, T*
+- **REQ_SDS_DAT_002** — The local cache SHALL be the system of record for replay determinism: cache hits SHALL be pure-disk; the constructor flag `allow_network` (default `False`) SHALL gate any network access; cache misses with `allow_network=False` SHALL return `Err("data:cache_miss_offline:...")`. *Derives from: REQ_F_DAT_004, REQ_F_DAT_005, REQ_F_DAT_006, REQ_NF_DAT_001.* *V: T*
+- **REQ_SDS_DAT_003** — The mapper layer SHALL convert every numeric field from yfinance / pandas to `Decimal` once at the boundary; downstream code SHALL NOT see floats from this provider. The mapper SHALL preserve the unadjusted close on `Bar.close` and surface adjustments via the dividend stream. *Derives from: REQ_F_DAT_007, REQ_F_DAT_008.* *V: T*
+- **REQ_SDS_DAT_004** — The provider SHALL panic at construction if `system.yaml`'s `run_mode == "live"`; live trading uses a different concrete adapter selected with the live broker. *Derives from: REQ_F_DAT_009, REQ_C_CLA_002.* *V: T, I*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -646,3 +710,4 @@ renumbered) and re-approved.
 |------------|----------------|----------------------------|----------|
 | 2026-04-29 | Laurent Fazio  | 26ce913 (main repo)        | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`) |
+| 2026-05-08 | Laurent Fazio  | wiki against `9f10915`     | Re-approved (CR-009 cascade Phase 2: §3.3 expanded with the `data/yfinance/` sub-package — provider, cache, mappers, symbols; new flow §5.6 documents the cache-first fetch path; new `REQ_SDS_DAT_001..004` in §8.7 pin the design constraints — Protocol-only dependency, cache as system of record, Decimal-only mapper layer, panic-on-live-mode. SRS REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001. SDS gate to SDD reopens for the data-layer cascade only.) |

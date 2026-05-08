@@ -296,6 +296,131 @@ class WallClock: ...                # live
 class EventClock: ...               # backtest; advances on tick consumption
 ```
 
+### 3.5 `YFinanceMarketDataProvider` (CR-009) — REQ_F_DAT_001..010, REQ_NF_DAT_001, REQ_SDS_DAT_001..004
+
+Backtest-only concrete `MarketDataProvider`. Sub-modules under
+`data/yfinance/`: `provider`, `cache`, `mappers`, `symbols`. Cache is
+the system of record for replay determinism (REQ_NF_DAT_001).
+
+```python
+# data/yfinance/cache.py
+
+@dataclass(slots=True)
+class CacheKey:                                    # REQ_SDD_DAT_010
+    symbol: str
+    timeframe: str                                 # Timeframe.value
+    start: datetime
+    end: datetime
+
+class YFinanceCache:                               # REQ_SDS_DAT_002
+    """Filesystem-backed JSON Lines store. v1 backend; CR-008
+    (persistence) migrates to SQLite when In-Progress."""
+    def get_bars(self, key: CacheKey) -> Option[list[Bar]]: ...
+    def put_bars(self, key: CacheKey, bars: list[Bar]) -> Result[None, str]: ...
+    def get_dividends(self, symbol: str, year: int) -> Option[list[Dividend]]: ...
+    def put_dividends(self, symbol: str, year: int,
+                      divs: list[Dividend]) -> Result[None, str]: ...
+
+# data/yfinance/mappers.py — REQ_SDS_DAT_003
+
+def bars_from_yf(df, instrument: Instrument) -> list[Bar]:
+    """yfinance DataFrame -> list[Bar]. Decimal-only at the boundary
+    (REQ_F_DAT_007); Bar.close is the UNADJUSTED close (REQ_F_DAT_008)."""
+    out: list[Bar] = []
+    for row in df.itertuples():
+        out.append(Bar(
+            at=row.Index.to_pydatetime(),
+            open=Decimal(str(row.Open)),               # str() avoids float repr
+            high=Decimal(str(row.High)),
+            low=Decimal(str(row.Low)),
+            close=Decimal(str(row.Close)),             # unadjusted
+            volume=Decimal(str(int(row.Volume))),
+        ))
+    return out                                          # ordering preserved
+
+def dividends_from_yf(series, instrument: Instrument,
+                      currency: Currency) -> list[Dividend]:
+    """Per-share dividends; the simulator multiplies by holdings
+    (REQ_F_DAT_003, SDD §6.3 contract)."""
+    out: list[Dividend] = []
+    for ts, amount in series.items():
+        ex = ts.to_pydatetime()
+        out.append(Dividend(
+            instrument=instrument.id,
+            ex_date=ex,
+            pay_date=ex,                                # Yahoo collapses ex/pay
+            amount_gross=Money(Decimal(str(amount)), currency),
+        ))
+    return out
+
+# data/yfinance/symbols.py
+
+def yahoo_symbol_for(instr: Instrument) -> str:        # REQ_SDD_DAT_011
+    """Yahoo-suffix lookup. Common cases: AS / PA / DE / L; bare
+    symbol for US listings; raises a categorized Err in provider
+    code when an instrument's exchange has no known mapping."""
+    ...
+
+# data/yfinance/provider.py — REQ_F_DAT_001, REQ_F_DAT_009
+
+@dataclass(slots=True)
+class YFinanceMarketDataProvider:
+    cache: YFinanceCache
+    allow_network: bool = False                        # REQ_F_DAT_006
+    run_mode: str = "backtest"                         # REQ_F_DAT_009
+
+    def __post_init__(self) -> None:
+        if self.run_mode == "live":                    # REQ_SDS_DAT_004
+            raise RuntimeError(
+                "YFinanceMarketDataProvider forbidden in live mode")
+
+    def bars(self, instr, tf, start, end) -> Result[list[Bar], str]:
+        symbol = yahoo_symbol_for(instr)               # REQ_SDD_DAT_011
+        key = CacheKey(symbol, tf.value, start, end)
+        match self.cache.get_bars(key):
+            case Some(bars): return Ok(bars)           # REQ_F_DAT_005
+            case Nothing():
+                if not self.allow_network:
+                    return Err(f"data:cache_miss_offline:{symbol}")
+                # REQ_SDD_DAT_012 — single-attempt with categorised Err
+                # mapping; transient errors retried with backoff up to 3
+                # attempts (REQ_SDD_ERR_005-style discipline).
+                df = _yf_download(symbol, tf, start, end)
+                if df is None or df.empty:
+                    return Err(f"data:not_found:{symbol}")
+                bars = bars_from_yf(df, instr)
+                self.cache.put_bars(key, bars)
+                return Ok(bars)
+
+    def dividends(self, instr, year) -> Result[list[Dividend], str]:
+        # Same cache-first shape as `bars`, keyed on (symbol, year).
+        ...
+
+    def latest(self, instr) -> Result[Bar, str]:
+        # REQ_SDD_DAT_013 — `latest` SHALL return the cache's last
+        # bar for the instrument's most-recent cached range; backtest
+        # callers SHOULD use `bars(...)` directly. No implicit
+        # network call; obeys `allow_network`.
+        ...
+
+    def fundamentals(self, instr) -> Result[Fundamentals, str]:
+        # REQ_F_DAT_010 — fundamentals NOT sourced from yfinance.
+        return Err("data:not_supported:fundamentals_via_yfinance")
+```
+
+Error categories (`REQ_SDD_DAT_012`):
+- `data:cache_miss_offline:<symbol>` — cache miss with `allow_network=False`.
+- `data:not_found:<symbol>` — Yahoo returned no rows (delisted / wrong suffix).
+- `data:rate_limited:<symbol>` — Yahoo HTTP 429; caller may retry after backoff.
+- `data:network:<reason>` — transport failure.
+- `data:cache_corrupt:<key>` — cache file unreadable; the cache layer
+  is the boundary that wraps `json.JSONDecodeError` etc. into `Err`.
+
+Retry policy: transient errors (`data:rate_limited`, `data:network`) are
+retried with exponential backoff up to 3 attempts inside `_yf_download`,
+mirroring `REQ_SDD_ERR_005`. Cache-miss-offline and not-found are
+terminal and propagate immediately.
+
 ---
 
 ## 4. Engines (L3)
@@ -1274,6 +1399,10 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_DAT_007** — `Phase` enum values SHALL be the integers 1..6; constructors SHALL reject any other value. *Derives from: REQ_F_CAP_003.* *V: T*
 - **REQ_SDD_DAT_008** — `KillSwitchTrigger.snapshot_id` SHALL be a non-empty string referencing an existing audit-log artifact; transitions SHALL refuse to advance state without one. *Derives from: REQ_NF_AUD_001, REQ_S_KS_007.* *V: T*
 - **REQ_SDD_DAT_009** — Screener output types SHALL be: `ScoreBreakdown(stability, yield_quality, valuation)` with each component a `Decimal` in `[0, 1]`; `ScoredStock(stock, score, breakdown)` with a `Decimal` total `score` in `[0, 1]`. Both SHALL validate the `[0, 1]` range at construction. The `breakdown` field SHALL travel with every `ScoredStock` so downstream consumers can audit the score composition. *Derives from: REQ_F_SCR_002, REQ_NF_LOG_001.* *V: T*
+- **REQ_SDD_DAT_010** — `YFinanceCache.CacheKey` SHALL be `(symbol, timeframe, start, end)` where `symbol` is the Yahoo-suffixed string and `timeframe` is the `Timeframe.value` (e.g., `"1d"`); two CacheKeys are equal iff every component is equal at full timestamp precision. *Derives from: REQ_F_DAT_004, REQ_NF_DAT_001.* *V: T*
+- **REQ_SDD_DAT_011** — `data/yfinance/symbols.yahoo_symbol_for(instr)` SHALL map an `Instrument` to its Yahoo suffix using its `exchange` field; coverage SHALL include at minimum AS / PA / DE / L (Euronext, Deutsche Börse, LSE) and bare symbols for US listings; an unknown exchange SHALL return `Err("data:unknown_exchange:<exchange>")` from any caller, never silently substitute. *Derives from: REQ_F_DAT_002.* *V: T*
+- **REQ_SDD_DAT_012** — Adapter error categories SHALL be the closed set `{data:cache_miss_offline, data:not_found, data:rate_limited, data:network, data:cache_corrupt, data:unknown_exchange, data:not_supported}` — each prefixed with `data:`; transient categories (`data:rate_limited`, `data:network`) SHALL be retried with exponential backoff up to 3 attempts inside the network-call boundary, mirroring `REQ_SDD_ERR_005`. *Derives from: REQ_F_DAT_001, REQ_SDD_ERR_002, REQ_SDD_ERR_005.* *V: T*
+- **REQ_SDD_DAT_013** — `YFinanceMarketDataProvider.latest(instr)` SHALL NOT open a network connection regardless of `allow_network`; it SHALL return the most recent bar already in the cache for the instrument's most-recent cached range, or `Err("data:not_found:...")` if none exists. Callers driving backtests SHOULD prefer `bars(...)` over `latest(...)`. *Derives from: REQ_F_DAT_005, REQ_F_DAT_006, REQ_NF_DAT_001.* *V: T*
 
 ### 13.14 Additional API contracts — `REQ_SDD_API` (continued)
 
@@ -1355,3 +1484,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (`AllocationBucket` `StrEnum` added in §2.4 with 5 values; `PhaseConstraints.allocation_targets` retyped to `dict[AllocationBucket, Decimal]`; new `REQ_SDD_TYP_004` in §13.1 — resolves the SDS §4.2 5-bucket / SDD 4-bucket inconsistency surfaced by the Phase 5 step 5 implementation) |
 | 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (§4.4 screener pseudo-code rewritten to match the Phase 5 step 6 implementation: `de_max` -> `debt_equity_max`; `ScoreBreakdown` and `FilterRule` / `FILTER_RULES` introduced; concrete formulas pinned for `stability_score` / `yield_quality_score` / `valuation_score`; new `REQ_SDD_ALG_021` (filter rule order observable), `REQ_SDD_ALG_022` (`screen` drops Err silently; stable sort), `REQ_SDD_ALG_023` (clamped score-helper formulas using only fields present on `Fundamentals`), `REQ_SDD_DAT_009` (`ScoreBreakdown` / `ScoredStock` shape and range validation)) |
 | 2026-05-08 | Laurent Fazio  | wiki against `dae4ba1`     | Re-approved (Phase 5 step 10: §6.3 `DividendSimulator` clarifies `Dividend.amount_gross` is **per-share** and is multiplied by `pos.quantity` before crediting (the prior pseudo-code passed it through as a total — implementation interprets per-share to match standard market-data feeds and let Dividend events be reused across position sizes); §8 `Portfolio.equity_after_tax` corrected: the prior formula `cash + marked + realized_after_tax + dividends_after_tax` double-counted realized gains because cash already includes gross sale proceeds — the canonical formula is `cash + marked - tax_owed_unpaid` where `tax_owed_unpaid = (realized_gross - realized_after_tax) + (dividends_gross - dividends_after_tax)`; `apply_dividend` credits gross to cash (matches how SELL credits gross). No new SDD-level REQ ids introduced.) |
+| 2026-05-08 | Laurent Fazio  | wiki against `422ce10`     | Re-approved (CR-009 Phase 3: §3.5 added — `YFinanceMarketDataProvider` pseudo-code (provider, cache, mappers, symbols) implementing `MarketDataProvider` cache-first; `Bar.close` carries the unadjusted close, dividends are per-share with the simulator multiplying by holdings; constructor panics on `run_mode == "live"`; `fundamentals` returns `Err("data:not_supported:...")` per REQ_F_DAT_010. New design rules: `REQ_SDD_DAT_010` (CacheKey shape), `REQ_SDD_DAT_011` (Yahoo-suffix mapping coverage), `REQ_SDD_DAT_012` (closed error-category set with retry policy), `REQ_SDD_DAT_013` (`latest` is offline-only). SRS-level REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001 + the four `REQ_SDS_DAT_*` design rules. SDD gate to Test Plan reopens for the data-layer cascade only.) |

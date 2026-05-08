@@ -1265,6 +1265,150 @@ def main() -> int:
 
 ---
 
+## 11.5 Sector Rotation (`wealth_ops/sector_rotator/`) — REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003 (CR-010)
+
+Phase-5+ engine that tilts equity exposure across sectors as the
+market regime evolves. Off below phase 5; the phase engine is the
+single authority that activates it (REQ_SDS_SCT_002).
+
+```python
+# wealth_ops/sector_rotator/taxonomy.py — REQ_F_SCT_005
+
+@dataclass(frozen=True, slots=True)
+class SectorTaxonomy:
+    """Operator-supplied canonical sector vocabulary. Loaded at
+    startup; runtime-immutable (REQ_SDS_INT_004)."""
+    allowed: frozenset[str]
+
+    def validate(self, sector: str) -> Result[None, str]:
+        if sector in self.allowed:
+            return Ok(None)
+        return Err(f"data:unknown_sector:{sector}")
+
+
+# wealth_ops/sector_rotator/regime_sector_bias.py — REQ_F_SCT_002
+
+@dataclass(frozen=True, slots=True)
+class RegimeSectorBias:
+    """`MarketRegime -> dict[Sector, RelativeWeight]`. Loaded from
+    config; mutation forbidden at runtime (REQ_SDS_INT_004)."""
+    table: dict[MarketRegime, dict[str, Decimal]]
+
+    def __post_init__(self) -> None:
+        for regime, weights in self.table.items():
+            total = sum(weights.values(), start=Decimal(0))
+            if abs(total - Decimal(1)) > Decimal("1e-9"):
+                raise ValueError(
+                    f"RegimeSectorBias: weights for {regime} must sum to "
+                    f"1.0 +/- 1e-9, got {total}")
+
+
+# wealth_ops/sector_rotator/policy.py — REQ_F_SCT_003 / 004 / 006
+
+@dataclass(frozen=True, slots=True)
+class RotationPolicy:
+    min_holding_days: int = 60
+    max_rotations_per_quarter: int = 1
+    whipsaw_dampener: int = 1   # at most N direction-changes per regime episode
+
+@dataclass(slots=True)
+class HoldingState:
+    """REQ_SDS_SCT_003 — single mutable cursor; persistable.
+
+    last_entry: when the rotator last assigned weight to a sector.
+    last_exit:  when it last removed weight.
+    rotations_this_quarter: counter; reset on quarter rollover.
+    regime_episode: rolling (MarketRegime, started_at) so the
+    whipsaw dampener can detect direction-flips inside one episode.
+    """
+    last_entry: dict[str, datetime] = field(default_factory=dict)
+    last_exit:  dict[str, datetime] = field(default_factory=dict)
+    rotations_this_quarter: int = 0
+    quarter_started_at: datetime | None = None
+    regime_episode: tuple[MarketRegime, datetime] | None = None
+    direction_changes_in_episode: int = 0
+
+
+# models/meta.py extension — REQ_F_SCT_007
+
+@dataclass(frozen=True, slots=True)
+class RotationProposal:
+    source_regime: MarketRegime
+    source_weights: dict[str, Decimal]   # sector -> current relative weight
+    dest_weights:   dict[str, Decimal]   # sector -> target  relative weight
+    decided_at: datetime
+    policy_id: str                       # opaque identity for audit replay
+
+
+# wealth_ops/sector_rotator/rotator.py
+
+@dataclass(slots=True)
+class SectorRotator:
+    bias: RegimeSectorBias
+    taxonomy: SectorTaxonomy
+    policy: RotationPolicy
+    state: HoldingState
+    policy_id: str
+
+    def evaluate(self, st: MarketState, phase: Phase) -> tuple[RotationProposal, ...]:
+        # REQ_SDS_SCT_002: phase engine is the single activator.
+        if phase < Phase.FIVE: return ()
+
+        regime = st.regime
+        target = self.bias.table.get(regime)
+        if target is None: return ()                  # unknown regime: silent
+
+        # REQ_F_SCT_005: drop unknown sectors emitted by the screener.
+        current = self._current_weights(st.portfolio, st.screener_ranking)
+        for sector in current:
+            if isinstance(self.taxonomy.validate(sector), Err):
+                return ()                             # surface as a config error elsewhere
+
+        # REQ_F_SCT_004: whipsaw dampener.
+        self._update_regime_episode(regime, st.at)
+        if self.state.direction_changes_in_episode > self.policy.whipsaw_dampener:
+            return ()
+
+        # REQ_F_SCT_006: rotation-cap check.
+        self._roll_quarter(st.at)
+        if self.state.rotations_this_quarter >= self.policy.max_rotations_per_quarter:
+            return ()
+
+        # REQ_F_SCT_003: holding-period check on each sector flagged
+        # for exit.
+        flagged_for_exit = [s for s, w in current.items()
+                            if target.get(s, Decimal(0)) < w]
+        for sector in flagged_for_exit:
+            since_entry = (st.at - self.state.last_entry.get(sector, EPOCH)).days
+            if since_entry < self.policy.min_holding_days:
+                return ()                             # at least one exit blocks the whole rotation
+
+        # Build the provenance-rich proposal (REQ_F_SCT_007).
+        proposal = RotationProposal(
+            source_regime=regime,
+            source_weights=dict(current),
+            dest_weights=dict(target),
+            decided_at=st.at,
+            policy_id=self.policy_id,
+        )
+        # Mutate the cursor (REQ_SDS_SCT_003 — single writer).
+        self.state.rotations_this_quarter += 1
+        for sector, w in target.items():
+            if w > current.get(sector, Decimal(0)):
+                self.state.last_entry[sector] = st.at
+            elif w < current.get(sector, Decimal(0)):
+                self.state.last_exit[sector] = st.at
+        return (proposal,)
+```
+
+The proposal is consumed by the strategy layer the same way it
+consumes `TradeProposal` rows: the existing risk / tax / safety
+gates evaluate per-sector trades implied by the rotation, and the
+broker fills them. The rotator never calls `BrokerAdapter.submit`
+directly (REQ_SDS_FLO_001 / REQ_SDS_SCT_001).
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -1410,6 +1554,16 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_API_006** — `BrokerAdapter.submit` and `BrokerAdapter.cancel` SHALL be idempotent for at-most-once semantics: re-submission with the same client-side order id SHALL return the original `OrderId`. *Derives from: REQ_F_BRK_001, REQ_S_KS_005.* *V: T*
 - **REQ_SDD_API_007** — `MarketDataProvider.bars` SHALL return bars in strictly ascending `at` order; out-of-order data SHALL be flagged as a corrupted-feed kill-switch trigger. *Derives from: REQ_S_KS_005, REQ_SDS_INT_002.* *V: T*
 
+### 13.15 Sector rotation — `REQ_SDD_SCT` (CR-010)
+
+- **REQ_SDD_SCT_001** — `RegimeSectorBias.table` weights SHALL sum to `1.0 +/- 1e-9` per regime; the constructor SHALL reject any regime row that violates the invariant. *Derives from: REQ_F_SCT_002, REQ_SDD_ALG_020.* *V: T*
+- **REQ_SDD_SCT_002** — `SectorRotator.evaluate(state, phase)` SHALL short-circuit to `()` when `phase < Phase.FIVE`; the implementation SHALL NOT consult the regime, screener output, or `HoldingState` in that branch. *Derives from: REQ_F_SCT_001, REQ_SDS_SCT_002.* *V: T*
+- **REQ_SDD_SCT_003** — `SectorTaxonomy.validate(sector)` SHALL return `Err("data:unknown_sector:<sector>")` for any sector not in `allowed`; the rotator SHALL drop a rotation cycle on any unknown sector encountered in the screener output rather than silently substituting. *Derives from: REQ_F_SCT_005, REQ_SDD_DAT_012.* *V: T*
+- **REQ_SDD_SCT_004** — `RotationProposal` SHALL be a `@dataclass(frozen=True, slots=True)` carrying `(source_regime, source_weights, dest_weights, decided_at, policy_id)`; runtime mutation SHALL raise `FrozenInstanceError`. *Derives from: REQ_F_SCT_007, REQ_SDD_API_004.* *V: T*
+- **REQ_SDD_SCT_005** — `HoldingState` SHALL be the single mutable cursor for the rotator; reads from outside the rotator SHALL go through accessors that return frozen copies. The cursor's `quarter_started_at` SHALL be reset on quarter rollover so `rotations_this_quarter` resets together. *Derives from: REQ_F_SCT_006, REQ_SDS_SCT_003.* *V: T*
+- **REQ_SDD_SCT_006** — A regime episode SHALL be the half-open interval `[entered_at, regime_change_at)`; the whipsaw dampener counts direction-changes inside one episode. Crossing into a new regime SHALL reset both the episode tuple and the direction-change counter. *Derives from: REQ_F_SCT_004.* *V: T*
+- **REQ_SDD_SCT_007** — `min_holding_days` SHALL be enforced on every sector flagged for exit (target weight < current weight); if any flagged sector has `since_entry < min_holding_days`, the entire rotation cycle SHALL be skipped. *Derives from: REQ_F_SCT_003.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -1485,3 +1639,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (§4.4 screener pseudo-code rewritten to match the Phase 5 step 6 implementation: `de_max` -> `debt_equity_max`; `ScoreBreakdown` and `FilterRule` / `FILTER_RULES` introduced; concrete formulas pinned for `stability_score` / `yield_quality_score` / `valuation_score`; new `REQ_SDD_ALG_021` (filter rule order observable), `REQ_SDD_ALG_022` (`screen` drops Err silently; stable sort), `REQ_SDD_ALG_023` (clamped score-helper formulas using only fields present on `Fundamentals`), `REQ_SDD_DAT_009` (`ScoreBreakdown` / `ScoredStock` shape and range validation)) |
 | 2026-05-08 | Laurent Fazio  | wiki against `dae4ba1`     | Re-approved (Phase 5 step 10: §6.3 `DividendSimulator` clarifies `Dividend.amount_gross` is **per-share** and is multiplied by `pos.quantity` before crediting (the prior pseudo-code passed it through as a total — implementation interprets per-share to match standard market-data feeds and let Dividend events be reused across position sizes); §8 `Portfolio.equity_after_tax` corrected: the prior formula `cash + marked + realized_after_tax + dividends_after_tax` double-counted realized gains because cash already includes gross sale proceeds — the canonical formula is `cash + marked - tax_owed_unpaid` where `tax_owed_unpaid = (realized_gross - realized_after_tax) + (dividends_gross - dividends_after_tax)`; `apply_dividend` credits gross to cash (matches how SELL credits gross). No new SDD-level REQ ids introduced.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `422ce10`     | Re-approved (CR-009 Phase 3: §3.5 added — `YFinanceMarketDataProvider` pseudo-code (provider, cache, mappers, symbols) implementing `MarketDataProvider` cache-first; `Bar.close` carries the unadjusted close, dividends are per-share with the simulator multiplying by holdings; constructor panics on `run_mode == "live"`; `fundamentals` returns `Err("data:not_supported:...")` per REQ_F_DAT_010. New design rules: `REQ_SDD_DAT_010` (CacheKey shape), `REQ_SDD_DAT_011` (Yahoo-suffix mapping coverage), `REQ_SDD_DAT_012` (closed error-category set with retry policy), `REQ_SDD_DAT_013` (`latest` is offline-only). SRS-level REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001 + the four `REQ_SDS_DAT_*` design rules. SDD gate to Test Plan reopens for the data-layer cascade only.) |
+| 2026-05-08 | Laurent Fazio  | wiki against `721c216`     | Re-approved (CR-010 Phase 3: §11.5 added — `wealth_ops/sector_rotator/` pseudo-code (taxonomy, regime_sector_bias, policy + HoldingState, RotationProposal, SectorRotator.evaluate). Pipeline: phase guard -> regime->bias lookup -> taxonomy validation -> whipsaw dampener -> rotation-cap check -> holding-period check -> emit RotationProposal with full provenance. New design rules in §13.15: `REQ_SDD_SCT_001` (regime weights sum to 1 ± 1e-9), `REQ_SDD_SCT_002` (`evaluate` short-circuits when phase < 5), `REQ_SDD_SCT_003` (unknown sector drops the rotation cycle), `REQ_SDD_SCT_004` (RotationProposal is frozen), `REQ_SDD_SCT_005` (HoldingState is the single mutable cursor; quarter rollover resets the rotation count), `REQ_SDD_SCT_006` (regime-episode interval semantics + dampener reset), `REQ_SDD_SCT_007` (any flagged exit below min_holding_days skips the cycle). SRS-level REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003. SDD gate to Test Plan reopens for the sector-rotation cascade only.) |

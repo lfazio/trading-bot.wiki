@@ -3,7 +3,7 @@
 **Project:** trading-bot
 **Lifecycle phase:** Phase 1 — SRS
 **Status:** Approved — Phase 2 (SDS) gate is open
-**References:** [`trading-bot.md`](https://github.com/lfazio/trading-bot/blob/main/trading-bot.md) (original spec, in main repo), [`CLAUDE.md`](https://github.com/lfazio/trading-bot/blob/main/CLAUDE.md), [`tasks.md`](https://github.com/lfazio/trading-bot/blob/main/tasks.md), [Home](Home)
+**References:** [`trading-bot.md`](https://github.com/lfazio/trading-bot/blob/main/trading-bot.md) (original spec, in main repo), [`CLAUDE.md`](https://github.com/lfazio/trading-bot/blob/main/CLAUDE.md), [`TASKS.md`](https://github.com/lfazio/trading-bot/blob/main/TASKS.md), [Home](Home)
 
 > **Lifecycle rule.** No design or code is permitted at this stage. Each requirement
 > below carries an ID. Once approved, the IDs are immutable; new requirements are

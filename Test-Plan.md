@@ -9,7 +9,7 @@
 - SDD @ 9ee11d5 (72 detailed-design requirements)
 
 **References:** [SRS](SRS), [SDS](SDS), [SDD](SDD),
-[`tasks.md`](https://github.com/lfazio/trading-bot/blob/main/tasks.md), [Home](Home)
+[`TASKS.md`](https://github.com/lfazio/trading-bot/blob/main/TASKS.md), [Home](Home)
 
 > **Lifecycle rule (REQ_NF_LIF_001).** This test plan is the artifact required
 > for Phase 4. No implementation begins until this document is approved

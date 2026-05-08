@@ -5,7 +5,7 @@
 **Status:** Approved — Phase 4 (Test Plan) gate is open
 **SRS revision under design:** 7424909 (approved 2026-04-29)
 **SDS revision under design:** 26ce913 (approved 2026-04-29)
-**References:** [SRS](SRS), [SDS](SDS), [`tasks.md`](https://github.com/lfazio/trading-bot/blob/main/tasks.md), [Home](Home)
+**References:** [SRS](SRS), [SDS](SDS), [`TASKS.md`](https://github.com/lfazio/trading-bot/blob/main/TASKS.md), [Home](Home)
 
 > **Lifecycle rule (REQ_NF_LIF_001).** This SDD specifies algorithms, type
 > shapes, function signatures, and pseudo-code at a level that maps 1:1 to

@@ -4,7 +4,7 @@
 **Lifecycle phase:** Phase 2 — SDS
 **Status:** Approved — Phase 3 (SDD) gate is open
 **SRS revision under design:** 7424909 (approved 2026-04-29)
-**References:** [SRS](SRS), [`CLAUDE.md`](https://github.com/lfazio/trading-bot/blob/main/CLAUDE.md), [`tasks.md`](https://github.com/lfazio/trading-bot/blob/main/tasks.md), [Home](Home)
+**References:** [SRS](SRS), [`CLAUDE.md`](https://github.com/lfazio/trading-bot/blob/main/CLAUDE.md), [`TASKS.md`](https://github.com/lfazio/trading-bot/blob/main/TASKS.md), [Home](Home)
 
 > **Lifecycle rule.** No low-level code is permitted at this stage. Every component
 > below references the SRS requirement IDs it satisfies; absence of a reference is

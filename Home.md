@@ -56,11 +56,11 @@ The Phase 4 gate condition is `reached TP: 100%`.
 - Edit pages locally in `Documentations/`, commit, and push the wiki repo.
 - Update the submodule pointer in the main repo when you advance the wiki.
 - The pages here are the **source of truth** for design documentation;
-  the main repo's `tools/` and `tasks.md` reference these pages.
+  the main repo's `tools/` and `TASKS.md` reference these pages.
 
 ## Main repo
 
 - [trading-bot on GitHub](https://github.com/lfazio/trading-bot)
 - [`CLAUDE.md`](https://github.com/lfazio/trading-bot/blob/main/CLAUDE.md) — agent guidance
-- [`tasks.md`](https://github.com/lfazio/trading-bot/blob/main/tasks.md) — engineering work breakdown
+- [`TASKS.md`](https://github.com/lfazio/trading-bot/blob/main/TASKS.md) — engineering work breakdown
 - [`trading-bot.md`](https://github.com/lfazio/trading-bot/blob/main/trading-bot.md) — original imported spec

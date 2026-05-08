@@ -197,6 +197,19 @@ This group derives from CR-009 (accepted 2026-05-08). It introduces a real-histo
 - **REQ_F_DAT_009** — The adapter SHALL be forbidden from being instantiated when the system runs in `live` mode; the constructor SHALL panic if `run_mode == "live"`. (Mirrors the `REQ_C_CLA_002` spirit for execution: unofficial scrapers SHALL NOT drive live decisions.) *V: I, T*
 - **REQ_F_DAT_010** — The adapter SHALL NOT introduce a new fundamentals source; `Fundamentals` continues to come from explicit registration (mock provider for tests; deferred CR for production use). *V: I*
 
+### 3.16 Sector Rotation (Phase 5+) — `REQ_F_SCT`
+
+This group derives from CR-010 (accepted 2026-05-08). It introduces a sector-rotation engine under `wealth_ops/sector_rotator/` that tilts equity exposure across sectors as the market regime evolves. The engine is off by default for phases 1-4 and active only from phase 5 (Wealth Preservation) onward, where the SRS already mandates a sector-aware allocation tilt (REQ_F_CAP_010).
+
+- **REQ_F_SCT_001** — The system SHALL ship a sector rotator under `wealth_ops/sector_rotator/`. The rotator SHALL be off by default for phases 1-4 and SHALL be activated only when the resolved phase is 5 or higher. *V: I, T*
+- **REQ_F_SCT_002** — The rotator SHALL maintain a regime-to-sector-tilt table mapping each `MarketRegime` (BULL / BEAR / SIDEWAYS / HIGH_VOL) to a relative weight per sector. The table SHALL be loaded from configuration at startup; runtime mutation SHALL be forbidden. *V: T*
+- **REQ_F_SCT_003** — Every rotation proposal SHALL respect a minimum holding period per sector (default 60 days, configurable). A sector exited within the holding window SHALL NOT be re-entered before the window closes. *V: T*
+- **REQ_F_SCT_004** — A whipsaw guard SHALL reject rotation proposals that would re-enter a sector within the configured holding window or that flip direction within a single regime episode (configurable dampener — default: at most one direction-change per regime). *V: T*
+- **REQ_F_SCT_005** — Sector identifiers SHALL come from the screener's `Fundamentals.sector` field. An operator-supplied taxonomy SHALL register the canonical sector vocabulary at startup; sectors emitted by the screener that do not appear in the taxonomy SHALL be rejected as `data:unknown_sector:<sector>` rather than silently passed through. *V: T*
+- **REQ_F_SCT_006** — A rotation cap SHALL bound the per-period rotation count (default: at most one full rotation per quarter; configurable). The cap is enforced at the rotator boundary; downstream consumers SHALL NOT be able to override it. *V: T*
+- **REQ_F_SCT_007** — Every emitted rotation proposal SHALL carry provenance: source regime, source sector weights snapshot, destination sector weights, decision timestamp, and the rotator's policy id. The provenance SHALL flow through the trade-decision pipeline so the audit log can reconstruct any rotation. *V: T*
+- **REQ_NF_SCT_001** — The rotator SHALL be deterministic given the tuple `(regime, screener output, holding-period state, clock)`; replays under identical inputs SHALL produce bit-identical proposals (derives from REQ_NF_DET_001 / REQ_NF_REP_001 — sector tilts are part of the registry-replay surface). *V: T*
+
 ---
 
 ## 4. Safety Requirements — `REQ_S_KS` (Kill Switch)
@@ -267,3 +280,4 @@ renumbered) and re-approved.
 | 2026-04-29 | Laurent Fazio  | 7424909 (main repo)        | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`; live broker deferred) |
 | 2026-05-08 | Laurent Fazio  | wiki against `44f63f0`     | Re-approved (CR-009 cascade: §3.15 added with REQ_F_DAT_001..010 introducing a backtest-only Yahoo Finance historical-data adapter with mandatory on-disk cache, Decimal-only at the boundary, and a panic guard against live-mode instantiation; REQ_NF_DAT_001 added to §5 pinning the cache as the system of record for replay determinism). No existing REQ ids were renumbered. The SRS gate to SDS reopens for the data-layer cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-08 | Laurent Fazio  | wiki against `a9b1c7d`     | Re-approved (CR-010 cascade: §3.16 added — Sector Rotation. New `REQ_F_SCT_001..007` introduce a Phase-5+ sector rotator under `wealth_ops/sector_rotator/`: regime-to-sector-tilt table (REQ_F_SCT_002), 60-day default holding period (REQ_F_SCT_003), whipsaw guard (REQ_F_SCT_004), screener-driven sector taxonomy with operator registration (REQ_F_SCT_005), one-rotation-per-quarter cap (REQ_F_SCT_006), provenance on every emitted proposal (REQ_F_SCT_007). Off by default for phases 1-4 (REQ_F_SCT_001) so it does not disturb the existing CoreStrategy / TacticalStrategy paths. `REQ_NF_SCT_001` pins replay determinism. No existing REQ ids renumbered. SRS gate to SDS reopens for the sector-rotation cascade only. |

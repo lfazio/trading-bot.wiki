@@ -422,6 +422,27 @@ Each TC entry has the form:
 - **TC_DAT_016** — `YFinanceMarketDataProvider.latest(instr)` opens no network connection regardless of `allow_network`; returns `Err("data:not_found:...")` when the cache has nothing for the instrument's most-recent cached range.
   *Verifies:* REQ_F_DAT_005, REQ_SDD_DAT_013. *Method:* T (mock). *Tier:* unit.
 
+### 3.15a Sector rotation — `TC_SCT_*` (CR-010)
+
+- **TC_SCT_001** — `RegimeSectorBias` constructor rejects a regime whose weights do not sum to `1.0 +/- 1e-9`.
+  *Verifies:* REQ_F_SCT_002, REQ_SDD_SCT_001. *Method:* T. *Tier:* unit.
+- **TC_SCT_002** — `SectorRotator.evaluate` returns `()` when the resolved phase is below 5, regardless of regime / screener / holding-state inputs (verified by passing inputs that would otherwise emit a proposal).
+  *Verifies:* REQ_F_SCT_001, REQ_SDS_SCT_002, REQ_SDD_SCT_002. *Method:* T (parametrized over phases 1-4). *Tier:* unit.
+- **TC_SCT_003** — A sector flagged for exit within the holding window blocks the entire rotation cycle; raising `min_holding_days` past the elapsed time turns the same scenario from a proposal into `()`.
+  *Verifies:* REQ_F_SCT_003, REQ_SDD_SCT_007. *Method:* T (parametrized). *Tier:* unit.
+- **TC_SCT_004** — Whipsaw dampener: with `whipsaw_dampener=1`, two direction-changes inside one regime episode rejects the second; crossing into a new regime resets the counter.
+  *Verifies:* REQ_F_SCT_004, REQ_SDD_SCT_006. *Method:* T. *Tier:* unit.
+- **TC_SCT_005** — A sector emitted by the screener but absent from the registered taxonomy causes `SectorRotator.evaluate` to drop the cycle (returns `()` rather than silently substituting).
+  *Verifies:* REQ_F_SCT_005, REQ_SDD_SCT_003. *Method:* T. *Tier:* unit.
+- **TC_SCT_006** — Rotation cap: with `max_rotations_per_quarter=1`, a second proposal in the same quarter is blocked; quarter rollover (controlled via the test clock) re-enables emission.
+  *Verifies:* REQ_F_SCT_006, REQ_SDD_SCT_005. *Method:* T. *Tier:* unit.
+- **TC_SCT_007** — Every emitted `RotationProposal` carries source_regime, source_weights, dest_weights, decided_at, policy_id; the dataclass is frozen — runtime mutation raises `FrozenInstanceError`.
+  *Verifies:* REQ_F_SCT_007, REQ_SDD_SCT_004. *Method:* T (introspection + property). *Tier:* unit.
+- **TC_SCT_008** — Determinism: identical `(regime, screener output, holding-state, clock)` tuples produce bit-identical `RotationProposal` rows across two `evaluate` calls; the cursor's mutation is the only side-effect.
+  *Verifies:* REQ_NF_SCT_001, REQ_SDS_SCT_003. *Method:* T (property). *Tier:* unit.
+- **TC_SCT_009** — Runtime modules SHALL NOT import `wealth_ops/sector_rotator/`'s internals; the import-graph check tool flags any import outside the public `sector_rotator` package surface.
+  *Verifies:* REQ_SDS_SCT_001. *Method:* T (`tools/check_imports.py`). *Tier:* integration.
+
 ### 3.16 Logging & audit — `TC_LOG_*`
 
 - **TC_LOG_001** — Every record is JSON-line with required categories and a per-tick `corr_id`.
@@ -590,3 +611,4 @@ text with `cd Documentations && git show <sha>:Test-Plan.md`.
 | 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (added `TC_TYP_004` covering the new SDD `REQ_SDD_TYP_004` — `AllocationBucket` 5-value `StrEnum`) |
 | 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (TC_SCR_002 / TC_SCR_003 / TC_SCR_004 reworded to match the implemented field name `debt_equity_max` and the public `FILTER_RULES` ordering; new TC_SCR_005 (Err-from-provider drop + stable sort) and TC_SCR_006 (clamped score-helper formulas) covering `REQ_SDD_ALG_022` / `REQ_SDD_ALG_023` / `REQ_SDD_DAT_009`) |
 | 2026-05-08 | Laurent Fazio  | wiki against `9b4dd18`     | Re-approved (CR-009 Phase 4: 13 new TCs added to §3.15 — TC_DAT_004 (cache hit, no network), TC_DAT_005 (cache-miss-offline error), TC_DAT_006 (cache-miss-with-network persists then hits cache), TC_DAT_007 (cache survives process restart), TC_DAT_008 (Decimal-only at the mapper boundary), TC_DAT_009 (Bar.close = unadjusted), TC_DAT_010 (per-share dividends multiplied at apply), TC_DAT_011 (run_mode=live constructor panic), TC_DAT_012 (Yahoo-suffix coverage), TC_DAT_013 (fundamentals not supported), TC_DAT_014 (transient retry up to 3 with backoff), TC_DAT_015 (cache pin survives upstream revision), TC_DAT_016 (latest is offline-only). REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001, REQ_SDS_DAT_001..004, REQ_SDD_DAT_010..013. Phase 4 → Phase 5 gate reopens for the data-layer cascade only.) |
+| 2026-05-08 | Laurent Fazio  | wiki against `879c108`     | Re-approved (CR-010 Phase 4: 9 new TCs in §3.15a — TC_SCT_001 (regime-weights sum invariant), TC_SCT_002 (phase guard short-circuit), TC_SCT_003 (holding-period blocking), TC_SCT_004 (whipsaw dampener + regime reset), TC_SCT_005 (unknown-sector drops cycle), TC_SCT_006 (quarter cap + rollover), TC_SCT_007 (RotationProposal provenance + freeze), TC_SCT_008 (determinism), TC_SCT_009 (import-graph isolation per REQ_SDS_SCT_001). REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003, REQ_SDD_SCT_001..007. Phase 4 → 5 gate reopens for the sector-rotation cascade only.) |

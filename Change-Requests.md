@@ -1242,8 +1242,9 @@ explicitly out of scope (see Open questions).
 
 ## CR-010 — Sector rotation (Phase 5)
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-08 by Laurent Fazio
+*Accepted:* 2026-05-08 by Laurent Fazio
 *Last update:* 2026-05-08
 *Related approved REQs:* REQ_F_CAP_010 (Phase 5 allocation tilt to
 ≈55% lower-vol core / 15% tactical / 15% structured / 10% turbos /
@@ -1348,6 +1349,16 @@ new SDS section under §3 documenting the L3 sub-package.
   - **CR-011 (currency hedging)** — orthogonal but related: a
     sector tilt that adds non-EUR exposure should compose with the
     hedge ratio.
+- **2026-05-08 — Accepted.** Operator decision recorded; CR moves
+  from `Proposed` to `Accepted`. Per `REQ_NF_LIF_002` the lifecycle
+  cascade now opens: SRS amendment first (new functional REQs
+  `REQ_F_SCT_001..007` + non-functional `REQ_NF_SCT_001`), then
+  SDS section, then SDD pseudo-code, then Test Plan TC_SCT_*, then
+  code under `wealth_ops/sector_rotator/`. Each phase is gated and
+  re-approved before the next begins. Status will move to
+  `In-Progress` once the SRS amendment lands and is re-approved on
+  the wiki, and to `Done` once the code path reaches `TEST` in
+  `docs/traceability.csv` for every new REQ.
 
 ---
 

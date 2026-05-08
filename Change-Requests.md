@@ -1013,8 +1013,9 @@ full lifecycle cascade.
 
 ## CR-009 — Yahoo Finance backtest data feed (yfinance, cached)
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-08 by Laurent Fazio
+*Accepted:* 2026-05-08 by Laurent Fazio
 *Last update:* 2026-05-08
 *Related approved REQs:* REQ_F_BCT_001 (deterministic feed),
 REQ_NF_DET_001 (full determinism), REQ_NF_REP_001 (reproducibility),
@@ -1204,6 +1205,15 @@ explicitly out of scope (see Open questions).
   TC_DAT_* (~½ day), then the implementation slice (~1-2 days for
   the v1 filesystem cache, +1 day for fixtures, +1 day for
   integration with the existing engine).
+- **2026-05-08 — Accepted.** Operator decision recorded; CR moves
+  from `Proposed` to `Accepted`. Per `REQ_NF_LIF_002` the lifecycle
+  cascade now opens: SRS amendment first (new functional REQs
+  `REQ_F_DAT_001..010` + non-functional `REQ_NF_DAT_001`), then
+  SDS section, then SDD pseudo-code, then Test Plan TC_DAT_*, then
+  code. Each phase is gated and re-approved before the next begins.
+  Status will move to `In-Progress` once the SRS amendment lands
+  and is re-approved on the wiki, and to `Done` once the code path
+  reaches `TEST` in `docs/traceability.csv` for every new REQ.
 
 ---
 

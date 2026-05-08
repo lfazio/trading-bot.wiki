@@ -895,11 +895,20 @@ class SlippageModel:
     def slip(self, order: Order, bar: Bar) -> Decimal: ...
 
 class DividendSimulator:
+    """``Dividend.amount_gross`` is **per-share**; the simulator
+    multiplies by ``pos.quantity`` before crediting the portfolio.
+    Cash is credited gross; the implicit tax liability is captured in
+    ``dividends_gross - dividends_after_tax`` and deducted by
+    ``equity_after_tax`` (REQ_F_PRT_001). Idempotent on
+    ``(instrument_id, pay_date)``."""
     def maybe_apply(self, t, portfolio, tax):
         for pos in portfolio.positions:
+            if pos.quantity <= 0: continue
             for d in market.dividends(pos.instrument, t.year):
                 if d.pay_date == t:
-                    portfolio.cash += tax.net_dividend(d.amount_gross)
+                    gross_total = d.amount_gross * pos.quantity
+                    portfolio.apply_dividend(pos.instrument.id,
+                                             gross_total, tax)
 
 class KnockoutSimulator:
     def maybe_trigger(self, portfolio, tick):
@@ -1009,8 +1018,15 @@ class Portfolio:
 
     def equity_after_tax(self) -> Money:               # REQ_F_PRT_001
         marked = sum_marked(self.positions, self.market)
-        return self.cash + marked + self.realized_after_tax \
-               + self.dividends_after_tax
+        # Cash captures every gross flow (BUY pays out, SELL takes in
+        # gross proceeds, dividends credit gross). The implicit tax
+        # liability on realized gains and dividends is settled
+        # annually in the France CTO regime, not at sale; this method
+        # subtracts the unpaid liability so the canonical equity
+        # series is what the operator would walk away with after tax.
+        tax_owed = (self.realized_gross - self.realized_after_tax) \
+                 + (self.dividends_gross - self.dividends_after_tax)
+        return self.cash + marked - tax_owed
 
     def exposure_pct(self, cls: InstrumentClass) -> Decimal:
         marked_cls = sum(self.market.value(p) for p in self.positions.values()
@@ -1338,3 +1354,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; `LocalBrokerAdapter` is the only concrete adapter shipped) |
 | 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (`AllocationBucket` `StrEnum` added in §2.4 with 5 values; `PhaseConstraints.allocation_targets` retyped to `dict[AllocationBucket, Decimal]`; new `REQ_SDD_TYP_004` in §13.1 — resolves the SDS §4.2 5-bucket / SDD 4-bucket inconsistency surfaced by the Phase 5 step 5 implementation) |
 | 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (§4.4 screener pseudo-code rewritten to match the Phase 5 step 6 implementation: `de_max` -> `debt_equity_max`; `ScoreBreakdown` and `FilterRule` / `FILTER_RULES` introduced; concrete formulas pinned for `stability_score` / `yield_quality_score` / `valuation_score`; new `REQ_SDD_ALG_021` (filter rule order observable), `REQ_SDD_ALG_022` (`screen` drops Err silently; stable sort), `REQ_SDD_ALG_023` (clamped score-helper formulas using only fields present on `Fundamentals`), `REQ_SDD_DAT_009` (`ScoreBreakdown` / `ScoredStock` shape and range validation)) |
+| 2026-05-08 | Laurent Fazio  | wiki against `dae4ba1`     | Re-approved (Phase 5 step 10: §6.3 `DividendSimulator` clarifies `Dividend.amount_gross` is **per-share** and is multiplied by `pos.quantity` before crediting (the prior pseudo-code passed it through as a total — implementation interprets per-share to match standard market-data feeds and let Dividend events be reused across position sizes); §8 `Portfolio.equity_after_tax` corrected: the prior formula `cash + marked + realized_after_tax + dividends_after_tax` double-counted realized gains because cash already includes gross sale proceeds — the canonical formula is `cash + marked - tax_owed_unpaid` where `tax_owed_unpaid = (realized_gross - realized_after_tax) + (dividends_gross - dividends_after_tax)`; `apply_dividend` credits gross to cash (matches how SELL credits gross). No new SDD-level REQ ids introduced.) |

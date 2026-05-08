@@ -1013,10 +1013,11 @@ full lifecycle cascade.
 
 ## CR-009 — Yahoo Finance backtest data feed (yfinance, cached)
 
-*Status:* **In-Progress**
+*Status:* **Done**
 *Proposed:* 2026-05-08 by Laurent Fazio
 *Accepted:* 2026-05-08 by Laurent Fazio
 *Lifecycle gates re-approved:* SRS @ `9f10915`, SDS @ `422ce10`, SDD @ `9b4dd18`, Test Plan @ `e101949` (all 2026-05-08)
+*Implemented:* 2026-05-08 across main-repo commits `90db016`, `1f4f4d1`, `db7612d`, plus the closeout commit
 *Last update:* 2026-05-08
 *Related approved REQs:* REQ_F_BCT_001 (deterministic feed),
 REQ_NF_DET_001 (full determinism), REQ_NF_REP_001 (reproducibility),
@@ -1224,6 +1225,18 @@ explicitly out of scope (see Open questions).
   `data/yfinance/{provider,cache,mappers,symbols}.py`, fixture
   recorder under `tools/`, integration with the existing engine
   via the unchanged `MarketDataProvider` Protocol surface.
+- **2026-05-08 — Done.** Implementation landed across four
+  commits: `90db016` (cache + mappers + symbols), `1f4f4d1`
+  (provider + retry + live-mode panic), `db7612d` (engine
+  integration + committed JSON Lines fixtures), and the closeout
+  commit (`tools/yfinance_recorder.py` + `pyproject.toml`
+  `[yfinance]` extra + this status update). All 19 new REQs reach
+  `TEST` in `docs/traceability.csv`. Two design discipline
+  receipts to highlight: (1) yfinance and pandas are absent from
+  `sys.modules` for the entire test suite — the cache + a small
+  duck-typed mapper API keep the runtime hermetic; (2) the
+  provider's constructor panics on `run_mode == "live"`, so the
+  unofficial-scraper risk cannot leak into production decisions.
 
 ---
 

@@ -1013,9 +1013,10 @@ full lifecycle cascade.
 
 ## CR-009 — Yahoo Finance backtest data feed (yfinance, cached)
 
-*Status:* **Accepted**
+*Status:* **In-Progress**
 *Proposed:* 2026-05-08 by Laurent Fazio
 *Accepted:* 2026-05-08 by Laurent Fazio
+*Lifecycle gates re-approved:* SRS @ `9f10915`, SDS @ `422ce10`, SDD @ `9b4dd18`, Test Plan @ `e101949` (all 2026-05-08)
 *Last update:* 2026-05-08
 *Related approved REQs:* REQ_F_BCT_001 (deterministic feed),
 REQ_NF_DET_001 (full determinism), REQ_NF_REP_001 (reproducibility),
@@ -1214,6 +1215,15 @@ explicitly out of scope (see Open questions).
   Status will move to `In-Progress` once the SRS amendment lands
   and is re-approved on the wiki, and to `Done` once the code path
   reaches `TEST` in `docs/traceability.csv` for every new REQ.
+- **2026-05-08 — In-Progress.** All four lifecycle gates landed
+  in a single sitting: SRS at `9f10915` (REQ_F_DAT_001..010,
+  REQ_NF_DAT_001), SDS at `422ce10` (REQ_SDS_DAT_001..004), SDD at
+  `9b4dd18` (REQ_SDD_DAT_010..013, §3.5 pseudo-code), Test Plan at
+  `e101949` (TC_DAT_004..016). All 19 new REQs sit at status `TP`
+  in `docs/traceability.csv`. Phase 5 implementation slice opens:
+  `data/yfinance/{provider,cache,mappers,symbols}.py`, fixture
+  recorder under `tools/`, integration with the existing engine
+  via the unchanged `MarketDataProvider` Protocol surface.
 
 ---
 

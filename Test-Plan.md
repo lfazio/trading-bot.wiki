@@ -395,6 +395,32 @@ Each TC entry has the form:
   *Verifies:* REQ_S_KS_005, REQ_SDD_API_007. *Method:* T. *Tier:* integration.
 - **TC_DAT_003** — Fundamentals, dividends, latest, bars all return correct shapes.
   *Verifies:* REQ_F_BCT_001, REQ_F_BCT_005, REQ_F_SCR_001, REQ_SDS_INT_002. *Method:* T. *Tier:* unit.
+- **TC_DAT_004** — `YFinanceMarketDataProvider.bars()` on cache hit returns the cached `list[Bar]` and opens no network connection (verified via a fake `urlopen` that raises if called).
+  *Verifies:* REQ_F_DAT_001, REQ_F_DAT_005, REQ_SDS_DAT_001, REQ_SDS_DAT_002. *Method:* T (mock). *Tier:* unit.
+- **TC_DAT_005** — Cache miss with `allow_network=False` returns `Err("data:cache_miss_offline:<symbol>")`; no network call made.
+  *Verifies:* REQ_F_DAT_006, REQ_SDS_DAT_002, REQ_SDD_DAT_012. *Method:* T. *Tier:* unit.
+- **TC_DAT_006** — Cache miss with `allow_network=True` triggers `_yf_download`, persists the returned bars to the cache, and a follow-up call hits the cache (no second network call).
+  *Verifies:* REQ_F_DAT_002, REQ_F_DAT_004, REQ_NF_DAT_001. *Method:* T (mock yfinance). *Tier:* integration.
+- **TC_DAT_007** — Bars persisted to the on-disk cache survive a process restart (a fresh `YFinanceCache` instance reads them and returns identical `list[Bar]`).
+  *Verifies:* REQ_F_DAT_004, REQ_NF_DAT_001, REQ_SDD_DAT_010. *Method:* T (filesystem). *Tier:* integration.
+- **TC_DAT_008** — Mapper output: every `Bar` field is `Decimal`-typed; no `float` instance reaches the boundary (introspection on every `Bar` produced from a sample yfinance frame).
+  *Verifies:* REQ_F_DAT_007, REQ_SDS_DAT_003. *Method:* T (introspection). *Tier:* unit.
+- **TC_DAT_009** — `Bar.close` carries the **unadjusted** close (yfinance `Close` column, not `Adj Close`); the adjustment delta — when present — is surfaced via the dividend stream, never blended into the close.
+  *Verifies:* REQ_F_DAT_008, REQ_SDS_DAT_003. *Method:* T (mock yfinance with split + dividend). *Tier:* unit.
+- **TC_DAT_010** — Dividends emitted by the mapper are per-share; the existing `DividendSimulator` multiplies by holdings at apply time (cross-checked against `TC_BCT_005`).
+  *Verifies:* REQ_F_DAT_003, REQ_F_BCT_005. *Method:* T. *Tier:* integration.
+- **TC_DAT_011** — Constructing `YFinanceMarketDataProvider` with `run_mode="live"` raises `RuntimeError`.
+  *Verifies:* REQ_F_DAT_009, REQ_SDS_DAT_004. *Method:* T (`pytest.raises`). *Tier:* unit.
+- **TC_DAT_012** — `yahoo_symbol_for(instr)` returns the right suffix for AS / PA / DE / L; bare symbol for US listings; `Err("data:unknown_exchange:<exchange>")` from a caller for unknown exchanges.
+  *Verifies:* REQ_F_DAT_002, REQ_SDD_DAT_011, REQ_SDD_DAT_012. *Method:* T (parametrized). *Tier:* unit.
+- **TC_DAT_013** — `YFinanceMarketDataProvider.fundamentals(instr)` returns `Err("data:not_supported:fundamentals_via_yfinance")`.
+  *Verifies:* REQ_F_DAT_010, REQ_SDD_DAT_012. *Method:* T. *Tier:* unit.
+- **TC_DAT_014** — Transient errors (`data:rate_limited`, `data:network`) trigger up to 3 retries with exponential backoff inside `_yf_download`; a 4th failure surfaces as `Err`. The retry path is exercised via a fake transport that fails N times then succeeds.
+  *Verifies:* REQ_SDD_DAT_012, REQ_SDD_ERR_005. *Method:* T (mock). *Tier:* unit.
+- **TC_DAT_015** — Cache pin: a previously-cached `(symbol, timeframe, start, end)` returns the original bars even if the upstream `_yf_download` mock is reconfigured to return a revised dataset; replay determinism is anchored in the cache, not Yahoo.
+  *Verifies:* REQ_NF_DAT_001, REQ_SDS_DAT_002. *Method:* T (mock yfinance reconfigured between calls). *Tier:* integration.
+- **TC_DAT_016** — `YFinanceMarketDataProvider.latest(instr)` opens no network connection regardless of `allow_network`; returns `Err("data:not_found:...")` when the cache has nothing for the instrument's most-recent cached range.
+  *Verifies:* REQ_F_DAT_005, REQ_SDD_DAT_013. *Method:* T (mock). *Tier:* unit.
 
 ### 3.16 Logging & audit — `TC_LOG_*`
 
@@ -563,3 +589,4 @@ text with `cd Documentations && git show <sha>:Test-Plan.md`.
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (TC_BRK_001 + REQ_TP_STR_004 updated: XTBAdapter removed; `LocalBrokerAdapter` is the conformance baseline) |
 | 2026-05-02 | Laurent Fazio  | wiki against `52dbdc8`     | Re-approved (added `TC_TYP_004` covering the new SDD `REQ_SDD_TYP_004` — `AllocationBucket` 5-value `StrEnum`) |
 | 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (TC_SCR_002 / TC_SCR_003 / TC_SCR_004 reworded to match the implemented field name `debt_equity_max` and the public `FILTER_RULES` ordering; new TC_SCR_005 (Err-from-provider drop + stable sort) and TC_SCR_006 (clamped score-helper formulas) covering `REQ_SDD_ALG_022` / `REQ_SDD_ALG_023` / `REQ_SDD_DAT_009`) |
+| 2026-05-08 | Laurent Fazio  | wiki against `9b4dd18`     | Re-approved (CR-009 Phase 4: 13 new TCs added to §3.15 — TC_DAT_004 (cache hit, no network), TC_DAT_005 (cache-miss-offline error), TC_DAT_006 (cache-miss-with-network persists then hits cache), TC_DAT_007 (cache survives process restart), TC_DAT_008 (Decimal-only at the mapper boundary), TC_DAT_009 (Bar.close = unadjusted), TC_DAT_010 (per-share dividends multiplied at apply), TC_DAT_011 (run_mode=live constructor panic), TC_DAT_012 (Yahoo-suffix coverage), TC_DAT_013 (fundamentals not supported), TC_DAT_014 (transient retry up to 3 with backoff), TC_DAT_015 (cache pin survives upstream revision), TC_DAT_016 (latest is offline-only). REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001, REQ_SDS_DAT_001..004, REQ_SDD_DAT_010..013. Phase 4 → Phase 5 gate reopens for the data-layer cascade only.) |

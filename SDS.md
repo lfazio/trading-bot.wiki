@@ -360,6 +360,22 @@ algorithms are deferred to the SDD.
   phase logic → simulates portfolio → displays after-tax results.
 - **Covers:** REQ_O_001, REQ_O_002, REQ_O_003.
 
+### 3.21 `wealth_ops/sector_rotator/` — L4 (Phase 5+) (CR-010)
+- **Purpose:** Phase-5+ sector-rotation engine. Tilts equity exposure
+  across sectors as `MarketRegime` evolves; off by default for phases
+  1-4 so the existing `CoreStrategy` / `TacticalStrategy` paths stay
+  undisturbed.
+- **Sub-components:**
+  - `regime_sector_bias` — config-loaded mapping `MarketRegime -> dict[Sector, RelativeWeight]` (REQ_F_SCT_002).
+  - `policy` — `RotationPolicy(min_holding_days, max_rotations_per_quarter, whipsaw_dampener)` (REQ_F_SCT_003 / 004 / 006).
+  - `rotator` — `SectorRotator.evaluate(state) -> list[RotationProposal]`; consumed by the strategy layer alongside other proposals (REQ_F_SCT_007 carries provenance through).
+  - `taxonomy` — operator-registered canonical sector vocabulary (REQ_F_SCT_005); unknown sectors emitted by the screener surface `Err("data:unknown_sector:<sector>")`.
+- **State:** holding-period state per sector; persistence joins via CR-008 once that lands.
+- **Inputs:** `MarketRegime`, screener output (`tuple[ScoredStock, ...]`), live `Clock`, current portfolio weights.
+- **Outputs:** `tuple[RotationProposal, ...]` carrying source / dest weights, source regime, decision timestamp, policy id (REQ_F_SCT_007).
+- **Determinism:** REQ_NF_SCT_001 — bit-identical proposals for identical `(regime, screener output, holding-state, clock)` tuples; replay shares the engine's RNG seed via the registry.
+- **Covers:** REQ_F_SCT_001, REQ_F_SCT_002, REQ_F_SCT_003, REQ_F_SCT_004, REQ_F_SCT_005, REQ_F_SCT_006, REQ_F_SCT_007, REQ_NF_SCT_001.
+
 ---
 
 ## 4. External Interfaces
@@ -668,6 +684,15 @@ sub-package introduced in §3.3 and the cache-first flow in §5.6.
 - **REQ_SDS_DAT_003** — The mapper layer SHALL convert every numeric field from yfinance / pandas to `Decimal` once at the boundary; downstream code SHALL NOT see floats from this provider. The mapper SHALL preserve the unadjusted close on `Bar.close` and surface adjustments via the dividend stream. *Derives from: REQ_F_DAT_007, REQ_F_DAT_008.* *V: T*
 - **REQ_SDS_DAT_004** — The provider SHALL panic at construction if `system.yaml`'s `run_mode == "live"`; live trading uses a different concrete adapter selected with the live broker. *Derives from: REQ_F_DAT_009, REQ_C_CLA_002.* *V: T, I*
 
+### 8.8 Sector rotation — `REQ_SDS_SCT`
+
+CR-010 cascade. These design REQs constrain the
+`wealth_ops/sector_rotator/` sub-package introduced in §3.21.
+
+- **REQ_SDS_SCT_001** — `wealth_ops/sector_rotator/` SHALL sit at L4 alongside `strategies/`; it SHALL produce `RotationProposal` rows that the strategy layer consumes the same way it consumes `TradeProposal` rows — runtime modules SHALL NOT import the rotator's internals (config loaders, policy, taxonomy) directly. *Derives from: REQ_F_SCT_001, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_SCT_002** — The phase engine SHALL be the single authority that activates the rotator: when `phase < 5` the rotator's `evaluate` SHALL return `()` without consulting the regime / screener / taxonomy, regardless of configuration; the rotator SHALL NOT carry an `enabled` knob outside the phase-engine surface. *Derives from: REQ_F_SCT_001, REQ_F_CAP_002, REQ_SDS_FLO_002.* *V: I, T*
+- **REQ_SDS_SCT_003** — Holding-period and rotation-cap state SHALL live on the rotator's frozen-config + a single mutable cursor (`HoldingState`); no other module SHALL hold a write reference. The cursor SHALL be persistable so a process restart does not whipsaw freshly-rotated sectors (persistence joins on CR-008). *Derives from: REQ_F_SCT_003, REQ_F_SCT_004, REQ_F_SCT_006, REQ_SDS_MOD_010.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -713,3 +738,4 @@ renumbered) and re-approved.
 | 2026-04-29 | Laurent Fazio  | 26ce913 (main repo)        | Approved |
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`) |
 | 2026-05-08 | Laurent Fazio  | wiki against `9f10915`     | Re-approved (CR-009 cascade Phase 2: §3.3 expanded with the `data/yfinance/` sub-package — provider, cache, mappers, symbols; new flow §5.6 documents the cache-first fetch path; new `REQ_SDS_DAT_001..004` in §8.7 pin the design constraints — Protocol-only dependency, cache as system of record, Decimal-only mapper layer, panic-on-live-mode. SRS REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001. SDS gate to SDD reopens for the data-layer cascade only.) |
+| 2026-05-08 | Laurent Fazio  | wiki against `190d040`     | Re-approved (CR-010 cascade Phase 2: §3.21 added — `wealth_ops/sector_rotator/` as L4, off below phase 5; sub-components `regime_sector_bias`, `policy`, `rotator`, `taxonomy`. New `REQ_SDS_SCT_001..003` in §8.8: rotator emits `RotationProposal` rows consumed by the strategy layer (no internals imported by runtime); phase engine is the single authority that activates the rotator (no rotator-side `enabled` knob); holding / rotation-cap state on a single mutable cursor, persistable to bridge restarts. SRS REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001. SDS gate to SDD reopens for the sector-rotation cascade only. |

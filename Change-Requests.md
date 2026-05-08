@@ -1242,9 +1242,10 @@ explicitly out of scope (see Open questions).
 
 ## CR-010 — Sector rotation (Phase 5)
 
-*Status:* **Accepted**
+*Status:* **In-Progress**
 *Proposed:* 2026-05-08 by Laurent Fazio
 *Accepted:* 2026-05-08 by Laurent Fazio
+*Lifecycle gates re-approved:* SRS @ `190d040`, SDS @ `721c216`, SDD @ `879c108`, Test Plan @ `0ee0c16` (all 2026-05-08)
 *Last update:* 2026-05-08
 *Related approved REQs:* REQ_F_CAP_010 (Phase 5 allocation tilt to
 ≈55% lower-vol core / 15% tactical / 15% structured / 10% turbos /
@@ -1359,6 +1360,16 @@ new SDS section under §3 documenting the L3 sub-package.
   `In-Progress` once the SRS amendment lands and is re-approved on
   the wiki, and to `Done` once the code path reaches `TEST` in
   `docs/traceability.csv` for every new REQ.
+- **2026-05-08 — In-Progress.** All four lifecycle gates landed in
+  a single sitting: SRS at `190d040` (REQ_F_SCT_001..007,
+  REQ_NF_SCT_001), SDS at `721c216` (REQ_SDS_SCT_001..003), SDD at
+  `879c108` (REQ_SDD_SCT_001..007, §11.5 pseudo-code), Test Plan
+  at `0ee0c16` (TC_SCT_001..009). All 18 new REQs sit at status
+  `TP` in `docs/traceability.csv`. Phase 5 implementation slice
+  opens: `wealth_ops/sector_rotator/{taxonomy, regime_sector_bias,
+  policy, rotator}.py`, integration via the existing strategy
+  layer (proposals consumed alongside `TradeProposal` rows), no
+  Protocol changes.
 
 ---
 

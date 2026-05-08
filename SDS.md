@@ -140,7 +140,9 @@ algorithms are deferred to the SDD.
     - `symbols` — Yahoo-suffix lookup (`ASML.AS`, `BNP.PA`, `.L`).
   - One or more future concrete providers (broker-feed, public CSVs, etc.).
 - **Covers:** REQ_F_BCT_001 (deterministic feed), REQ_F_SCR_001 (fundamentals),
-  REQ_F_BCT_005 (dividends), REQ_NF_DET_001, REQ_F_DAT_001..010, REQ_NF_DAT_001.
+  REQ_F_BCT_005 (dividends), REQ_NF_DET_001, REQ_F_DAT_001, REQ_F_DAT_002,
+  REQ_F_DAT_003, REQ_F_DAT_004, REQ_F_DAT_005, REQ_F_DAT_006, REQ_F_DAT_007,
+  REQ_F_DAT_008, REQ_F_DAT_009, REQ_F_DAT_010, REQ_NF_DAT_001.
 
 ### 3.4 `execution/` — L2 — `BrokerAdapter`
 - **Purpose:** abstract every broker operation; isolate broker-specific code.

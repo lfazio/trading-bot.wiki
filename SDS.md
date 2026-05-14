@@ -376,6 +376,60 @@ algorithms are deferred to the SDD.
 - **Determinism:** REQ_NF_SCT_001 — bit-identical proposals for identical `(regime, screener output, holding-state, clock)` tuples; replay shares the engine's RNG seed via the registry.
 - **Covers:** REQ_F_SCT_001, REQ_F_SCT_002, REQ_F_SCT_003, REQ_F_SCT_004, REQ_F_SCT_005, REQ_F_SCT_006, REQ_F_SCT_007, REQ_NF_SCT_001.
 
+### 3.22 `persistence/` — L2 — SQLite system-of-record (CR-008)
+- **Purpose:** durable storage for every aggregate root the engine
+  produces; replaces the in-memory + JSON-lines defaults shipped in
+  Phase 5. Single SQLite database file (default
+  `data/state.sqlite`), WAL mode, single-writer / many-reader so
+  the trading process writes and CR-004's web UI / external
+  inspection tools can read concurrently.
+- **Sub-components:**
+  - `schema.py` — Python definitions of every table the
+    repositories map onto; one frozen dataclass per row shape;
+    references CR-006's `account_id` column on every aggregate
+    (REQ_F_PER_009).
+  - `mappers.py` — pure converters between domain dataclasses
+    (e.g., `EquityPoint`, `Trade`, `RegistryEntry`,
+    `KillSwitchTrigger`, `RotationProposal`, `Hypothesis`) and
+    row tuples. Decimal-as-TEXT and ISO-8601 datetimes at the
+    boundary (REQ_F_PER_005).
+  - `repositories.py` — one repository per aggregate root
+    (REQ_F_PER_002):
+    - `PortfolioRepository` — equity-curve points, realized /
+      dividend totals, positions snapshot.
+    - `CapitalFlowRepository` — initial + injection ledger.
+    - `RegistryRepository` — strategy entries + the operator-
+      token-authenticated promotion flow (REQ_F_PER_006).
+    - `KillSwitchSnapshotRepository` — replaces the
+      `FileSnapshotSink` default backend behind the same
+      `SnapshotSink` Protocol (REQ_F_PER_008).
+    - `BacktestResultRepository` — backtest archive keyed on
+      `(strategy_id, git_sha, config_hash, seed)` (REQ_F_PER_007).
+    - `TradeRationaleRepository` — CR-015 audit trail target.
+    - `HoldingStateRepository` — CR-010 sector-rotator cursor
+      durability.
+    - `FundamentalsRepository` — CR-014 cache target.
+    - `HypothesisRepository` — CR-002 PENDING / VALIDATED /
+      REJECTED state.
+  - `migrations/` — plain SQL files numbered `0001_*.sql`,
+    `0002_*.sql`, ...; applied in lexicographic order at startup
+    (REQ_F_PER_004).
+  - `connection.py` — `Connection` wrapper that opens SQLite with
+    WAL + `foreign_keys=ON`; the ONLY place `sqlite3` is imported
+    (REQ_F_PER_010).
+- **Transactions:** every repository call wraps its writes in
+  `BEGIN IMMEDIATE ... COMMIT` (or `ROLLBACK` on `Err`). No
+  partial-update window (REQ_F_PER_003).
+- **Determinism:** `REQ_NF_PER_001` — write a frozen dataclass,
+  read it back, equality holds. Migrations carry forward + reverse
+  pairs so a round-trip across schema versions preserves shape.
+- **Configuration:** `config/persistence.yaml` carries the DB path,
+  WAL journal-mode toggle, busy-timeout, and the operator-token
+  HMAC seed (loaded once at startup; REQ_SDS_INT_004 frozen).
+- **Covers:** REQ_F_PER_001, REQ_F_PER_002, REQ_F_PER_003,
+  REQ_F_PER_004, REQ_F_PER_005, REQ_F_PER_006, REQ_F_PER_007,
+  REQ_F_PER_008, REQ_F_PER_009, REQ_F_PER_010, REQ_NF_PER_001.
+
 ---
 
 ## 4. External Interfaces
@@ -693,6 +747,16 @@ CR-010 cascade. These design REQs constrain the
 - **REQ_SDS_SCT_002** — The phase engine SHALL be the single authority that activates the rotator: when `phase < 5` the rotator's `evaluate` SHALL return `()` without consulting the regime / screener / taxonomy, regardless of configuration; the rotator SHALL NOT carry an `enabled` knob outside the phase-engine surface. *Derives from: REQ_F_SCT_001, REQ_F_CAP_002, REQ_SDS_FLO_002.* *V: I, T*
 - **REQ_SDS_SCT_003** — Holding-period and rotation-cap state SHALL live on the rotator's frozen-config + a single mutable cursor (`HoldingState`); no other module SHALL hold a write reference. The cursor SHALL be persistable so a process restart does not whipsaw freshly-rotated sectors (persistence joins on CR-008). *Derives from: REQ_F_SCT_003, REQ_F_SCT_004, REQ_F_SCT_006, REQ_SDS_MOD_010.* *V: T*
 
+### 8.9 Persistence layer — `REQ_SDS_PER`
+
+CR-008 cascade. These design REQs constrain the `persistence/`
+sub-package introduced in §3.22.
+
+- **REQ_SDS_PER_001** — `persistence/` SHALL sit at L2 alongside `data/` and `execution/`; engine modules (L3+) SHALL depend on the repository Protocols only and SHALL NOT import `persistence.connection`, `persistence.schema`, or `sqlite3` directly. The import-graph check tool SHALL flag any violation. *Derives from: REQ_F_PER_001, REQ_F_PER_010, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_PER_002** — Every repository SHALL expose: a constructor that takes the `Connection`; one read method per aggregate query the engine actually issues (no speculative methods); one write method per state transition the engine performs (e.g., `append_equity_point` not generic `put`). Methods SHALL return `Result[T, str]`; exceptions SHALL be caught at the repository boundary and translated to categorised `Err` strings (`persistence:locked`, `persistence:integrity`, `persistence:not_found`, `persistence:corrupt`). *Derives from: REQ_F_PER_002, REQ_F_PER_003, REQ_SDD_ERR_001, REQ_SDD_ERR_002.* *V: T*
+- **REQ_SDS_PER_003** — The migration runner SHALL be invoked once at process startup, before any repository accepts traffic. It SHALL be idempotent (re-running with no new migration files SHALL be a no-op) and SHALL refuse to proceed if a previously-applied migration's SHA-256 has changed (the file was edited post-hoc); the only legal way to evolve an applied migration is a new forward file. The runner SHALL also support `--dry-run` so the operator can inspect pending migrations before commit. *Derives from: REQ_F_PER_004, REQ_NF_PER_001, REQ_SDS_CFG_002.* *V: T*
+- **REQ_SDS_PER_004** — The DB connection SHALL be opened with `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, and a configurable `busy_timeout` (default 5 seconds). The trading process SHALL hold one writer connection and one reader connection; web-UI / inspection processes SHALL open their own reader connections (CR-004). *Derives from: REQ_F_PER_001, REQ_F_PER_003.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -739,3 +803,4 @@ renumbered) and re-approved.
 | 2026-04-30 | Laurent Fazio  | wiki against `72e38c0`     | Re-approved (XTB removed; reference adapter is `LocalBrokerAdapter`) |
 | 2026-05-08 | Laurent Fazio  | wiki against `9f10915`     | Re-approved (CR-009 cascade Phase 2: §3.3 expanded with the `data/yfinance/` sub-package — provider, cache, mappers, symbols; new flow §5.6 documents the cache-first fetch path; new `REQ_SDS_DAT_001..004` in §8.7 pin the design constraints — Protocol-only dependency, cache as system of record, Decimal-only mapper layer, panic-on-live-mode. SRS REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001. SDS gate to SDD reopens for the data-layer cascade only.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `190d040`     | Re-approved (CR-010 cascade Phase 2: §3.21 added — `wealth_ops/sector_rotator/` as L4, off below phase 5; sub-components `regime_sector_bias`, `policy`, `rotator`, `taxonomy`. New `REQ_SDS_SCT_001..003` in §8.8: rotator emits `RotationProposal` rows consumed by the strategy layer (no internals imported by runtime); phase engine is the single authority that activates the rotator (no rotator-side `enabled` knob); holding / rotation-cap state on a single mutable cursor, persistable to bridge restarts. SRS REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001. SDS gate to SDD reopens for the sector-rotation cascade only. |
+| 2026-05-14 | Laurent Fazio  | wiki against `fcbaf9d`     | Re-approved (CR-008 cascade Phase 2: §3.22 added — `persistence/` as L2 sub-package; sub-components `schema`, `mappers`, `repositories`, `migrations/`, `connection`. New `REQ_SDS_PER_001..004` in §8.9: import-graph boundary (engine SHALL NOT import sqlite3); per-aggregate repository surface returning `Result[T, str]` with categorised `Err`; migration runner is idempotent + SHA-locked + supports `--dry-run`; connection opened with WAL + foreign_keys=ON + busy_timeout. SRS REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001. SDS gate to SDD reopens for the persistence cascade only. |

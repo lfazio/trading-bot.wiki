@@ -1242,11 +1242,12 @@ explicitly out of scope (see Open questions).
 
 ## CR-010 — Sector rotation (Phase 5)
 
-*Status:* **In-Progress**
+*Status:* **Done**
 *Proposed:* 2026-05-08 by Laurent Fazio
 *Accepted:* 2026-05-08 by Laurent Fazio
 *Lifecycle gates re-approved:* SRS @ `190d040`, SDS @ `721c216`, SDD @ `879c108`, Test Plan @ `0ee0c16` (all 2026-05-08)
-*Last update:* 2026-05-08
+*Implemented:* 2026-05-14 across main-repo commits `20da57d` + the closeout commit
+*Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_CAP_010 (Phase 5 allocation tilt to
 ≈55% lower-vol core / 15% tactical / 15% structured / 10% turbos /
 5% cash), REQ_F_STR_001 (core dividend strategy), REQ_F_RSK_002
@@ -1370,6 +1371,17 @@ new SDS section under §3 documenting the L3 sub-package.
   policy, rotator}.py`, integration via the existing strategy
   layer (proposals consumed alongside `TradeProposal` rows), no
   Protocol changes.
+- **2026-05-14 — Done.** Implementation landed across two
+  main-repo commits: `20da57d` (RotationProposal in models/meta.py
+  + taxonomy + regime_sector_bias + policy + 22 tests) and the
+  closeout commit (SectorRotator + 15 rotator tests + TASKS.md
+  tick + status update). All 18 CR-010 REQs reach `TEST` in
+  `docs/traceability.csv`. Two discipline receipts: (1) the phase
+  guard short-circuits before any input is consulted
+  (`test_rotator::test_below_phase_5_returns_empty` parametrised
+  over phases 1-4), and (2) the rotator's runtime surface is
+  exactly the four public types — no Strategy Protocol changes,
+  no broker-adapter touches.
 
 ---
 

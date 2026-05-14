@@ -57,12 +57,12 @@ to its section.
 | [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ⚪ Proposed | Phase 7 candidate |
 | [CR-006](Change-Requests#cr-006--multi-account-management) | Multi-account management | 🟡 Accepted (design-only) | Largest refactor; code deferred to Phase 6 |
 | [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | ⚪ Proposed | Phase 7 candidate (Python-only v1 viable) |
-| [CR-008](Change-Requests#cr-008--persistence-layer-sqlite--orm) | Persistence layer (SQLite) | 🔵 In-Progress | Full Phase-5 cascade; design gates re-approved 2026-05-14 |
+| [CR-008](Change-Requests#cr-008--persistence-layer-sqlite--orm) | Persistence layer (SQLite) | ✅ Done | Shipped 2026-05-14 across 2 commits; 23 PER REQs at TEST |
 | [CR-009](Change-Requests#cr-009--yahoo-finance-backtest-data-feed-yfinance-cached) | Yahoo Finance backtest data feed | ✅ Done | Shipped 2026-05-08 |
 | [CR-010](Change-Requests#cr-010--sector-rotation-phase-5) | Sector rotation (Phase 5) | ✅ Done | Shipped 2026-05-14 |
 | [CR-011](Change-Requests#cr-011--currency-hedging-phase-5) | Currency hedging (Phase 5) | ⚪ Proposed | Awaiting triage |
 | [CR-012](Change-Requests#cr-012--hedge-overlay-manager-phase-6) | Hedge overlay manager (Phase 6) | ⚪ Proposed | Awaiting triage |
-| [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | 🟢 Accepted (full cascade) | Phase-5 cascade; queued after CR-008 closeout |
+| [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | 🟢 Accepted (full cascade) | Phase-5 cascade; CR-008 cleared the runway |
 | [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | 🟢 Accepted (full cascade) | Phase-5 cascade |
 | [CR-015](Change-Requests#cr-015--trade-rationale-audit-trail) | Trade rationale audit trail | 🟢 Accepted (full cascade) | Phase-5 cascade |
 

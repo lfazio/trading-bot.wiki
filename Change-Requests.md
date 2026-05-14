@@ -891,10 +891,11 @@ introduce Rust only when the benchmark proves it's the bottleneck.
 
 ## CR-008 — Persistence layer (SQLite + ORM)
 
-*Status:* **In-Progress**
+*Status:* **Done**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (full cascade — design AND implementation in Phase 5; load-bearing for CR-013/014/015 + B3/B4)
 *Lifecycle gates re-approved:* SRS @ `fcbaf9d`, SDS @ `24b1907`, SDD @ `dbbb125`, Test Plan @ `e9f4a27` (all 2026-05-14)
+*Implemented:* 2026-05-14 across main-repo commits `a401caa` (foundation: Connection + MigrationRunner + 0001_init + mappers + PortfolioRepository) and the closeout commit (RegistryRepository + BacktestResultRepository + KillSwitchSnapshotRepository + 18 more tests). 23 PER REQs at TEST.
 *Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping —
 cash, positions, realized gains, dividends, after-tax equity curve),
@@ -1155,6 +1156,30 @@ REQ_NF_PER_001), SDS at `24b1907` (REQ_SDS_PER_001..004), SDD at
 repositories, migrations/0001_init.sql}` plus the
 `FileSnapshotSink` migration toggle behind the existing
 `SnapshotSink` Protocol.
+
+**2026-05-14 — Done.** Implementation landed in two main-repo
+commits. `a401caa` shipped the foundation: `Connection` (PRAGMA-
+pinned WAL, single-file SQLite), `MigrationRunner` (idempotent +
+SHA-256-locked, dry-run supported), `0001_init.sql` (7 tables;
+every row carries `account_id TEXT NOT NULL DEFAULT 'default'` so
+CR-006's Phase-6 implementation is a code-only change),
+Decimal/datetime mappers, `PortfolioRepository`, 18 tests
+(TC_PER_001..006 / 010..012). The closeout commit shipped the
+remaining three repositories: `RegistryRepository` with HMAC-gated
+`request_promotion` (raw token never persisted — only its SHA-256
+hash plus the audit row), `BacktestResultRepository` (archive →
+lookup round-trips bit-identically on the replay tuple per
+REQ_NF_PER_001), and `KillSwitchSnapshotRepository` (drop-in
+`SnapshotSink` Protocol replacement for `FileSnapshotSink` — the
+`safety.snapshot_backend: filesystem | persistence` toggle keeps
+the legacy JSON-lines path available as an export option). 36
+persistence tests; full suite 1001 passed. **All 23 PER REQs sit
+at status `TEST` in `docs/traceability.csv`**: REQ_F_PER_001..010,
+REQ_NF_PER_001, REQ_SDS_PER_001..004, REQ_SDD_PER_001..008.
+CR-008 closes; the layer is ready for CR-013 / CR-014 / CR-015
+implementation slices and for CR-006 Phase-6 (the multi-account
+schema is already in place — Phase 6 is purely a code change at
+the repository call sites).
 
 ---
 

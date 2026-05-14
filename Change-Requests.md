@@ -68,9 +68,10 @@ follow-up that supersedes it gets a new number with a back-reference.
 
 ## CR-001 — Remote notification channels (email, WhatsApp, ...)
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-02 by Laurent Fazio
-*Last update:* 2026-05-02
+*Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6)
+*Last update:* 2026-05-14
 *Related approved REQs:* REQ_S_KS_007 (KS alert action), REQ_SDS_INT_003
 (`AlertChannel` Protocol — KS-scoped today), REQ_SDD_ERR_005 (alert
 retry policy), REQ_C_BHV_004 (survival > return — operator approval
@@ -206,13 +207,22 @@ Acceptance opens an SRS amendment with the cascade outlined above.
 The KS-alert path keeps working through the existing `AlertChannel`
 until the migration plan is locked.
 
+**2026-05-14 — Accepted (design-only).** Operator decision: design
+cascade (SRS → SDS → SDD → Test Plan) lands now; code is held back
+to Phase 6. Cascade ordering in the wider batch is
+CR-008 → CR-006 → CR-001 → CR-004 → CR-002, so CR-006's
+multi-account SRS reshapes the auth-token surface before CR-001's
+SRS amendment is written. Once Phase 6 opens, this CR will move to
+`In-Progress` and code will follow.
+
 ---
 
 ## CR-002 — Quant hypothesis layer
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; includes the 2026-05-14 validator + overfitting amendments below)
+*Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_MTO_001 (bounded research engine — Claude
 proposes strategy candidates, Python tests them), REQ_F_MTO_002 (8-step
 pipeline), REQ_F_MTO_003 (scoring), REQ_F_MTO_004 (walk-forward gate),
@@ -351,6 +361,16 @@ amendments beyond the existing CR-002 surface — the validator and
 overfitting gates are SDD-level additions to be specified during
 the SDD slice.
 
+**2026-05-14 — Accepted (design-only).** Operator decision: design
+cascade (SRS → SDS → SDD → Test Plan) lands now; code is held
+back to Phase 6. The hypothesis library shape, the validator's
+five-gate set, and the overfitting-detection triplet all freeze
+during the SDS / SDD slice so the Phase-6 implementation has zero
+design surface to relitigate. Cascade ordering in the wider batch
+puts CR-002 last (CR-008 → CR-006 → CR-001 → CR-004 → CR-002);
+this CR is functionally independent of the others, so its design
+slice is unblocked the moment the other four design slices land.
+
 ---
 
 ## CR-003 — News-feed secondary signal
@@ -446,9 +466,10 @@ Loose coupling matches the broker / data-provider pattern.
 
 ## CR-004 — Web interface (monitor, summary, backtest manager)
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6)
+*Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_DSH_001 (dashboard fields), REQ_SDS_MOD_015
 (`dashboard/` is read-only; no trade-execution actions exposed),
 REQ_F_PRT_001 / REQ_F_PRT_002 (portfolio reporting), REQ_F_MTO_005
@@ -539,6 +560,15 @@ A new `webui/` package and its companion frontend:
 (2026-05-05, Laurent) Initial proposal. Compose well with CR-001:
 critical events arrive on operator's phone (notifications), routine
 inspection happens in the web UI.
+
+**2026-05-14 — Accepted (design-only).** Operator decision: design
+cascade (SRS → SDS → SDD → Test Plan) lands now; code is held back
+to Phase 6. Cascade ordering puts CR-004 after CR-001 so the web
+UI's auth surface inherits the notification-channel token model.
+CR-004 also reads from the CR-008 persistence layer (which goes
+through full implementation in Phase 5), so by the time the
+Phase-6 implementation slice opens the dashboards already have a
+durable data source.
 
 ---
 
@@ -641,9 +671,10 @@ the tax-aware gate; the existing flow is unchanged otherwise.
 
 ## CR-006 — Multi-account management
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; foundational refactor scope frozen via SRS amendment now)
+*Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_BRK_001 (broker adapter — single
 account today), REQ_F_BRK_002 (`LocalBrokerAdapter` ships one
 account), REQ_F_CFL_001 (capital flow tracking — initial + injections;
@@ -741,6 +772,18 @@ Refactor + extend:
 refactor matters: introduce `Account` first (wraps existing
 single-account state, no behavior change), then registry, then
 multi-tax, then cross-account risk.
+
+**2026-05-14 — Accepted (design-only).** Operator decision: design
+cascade (SRS → SDS → SDD → Test Plan) lands now; code is held back
+to Phase 6. CR-006 is the load-bearing refactor that shapes the
+auth-token semantics consumed by CR-001 (notifications) and CR-004
+(web UI), so it is sequenced **second** in the batch — immediately
+after CR-008 — to lock the account-aware data shape before the
+notification + web-UI design slices reference it. CR-008's
+proposed schema is already designed account-aware (its
+`*_account_id` columns join up with CR-006); accepting CR-006's
+SRS now means CR-008's Phase-5 implementation can land the
+account-id surface without a follow-up migration.
 
 ---
 
@@ -848,9 +891,10 @@ introduce Rust only when the benchmark proves it's the bottleneck.
 
 ## CR-008 — Persistence layer (SQLite + ORM)
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Accepted:* 2026-05-14 by Laurent Fazio (full cascade — design AND implementation in Phase 5; load-bearing for CR-013/014/015 + B3/B4)
+*Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping —
 cash, positions, realized gains, dividends, after-tax equity curve),
 REQ_F_CFL_001 (capital flow tracking — every injection),
@@ -1082,6 +1126,23 @@ rather than spawning new CRs:
 
 Both additions stay inside CR-008's lifecycle; neither requires
 a new CR.
+
+**2026-05-14 — Accepted (full cascade).** Operator decision: CR-008
+takes the full lifecycle path in Phase 5 — SRS amendment, then SDS,
+SDD, Test Plan, then code. The other four CRs accepted on
+2026-05-14 (CR-006 / CR-001 / CR-004 / CR-002) get design-only
+cascades with implementation deferred to Phase 6; CR-008 ships
+code now because the persistence layer is load-bearing for
+CR-013/014/015 (regime detector / fundamentals / trade rationale)
+and for the FEATURE_PROPOSAL B3 + B4 gaps (backtest archive and
+operator-token-authenticated promotion). CR-008 sits first in the
+batch (CR-008 → CR-006 → CR-001 → CR-004 → CR-002) so CR-006's
+multi-account SRS can reference the persistence schema rather than
+the inverse, and so the schema's `*_account_id` columns land
+account-aware on day one — no second migration when CR-006's code
+lands in Phase 6. New REQ ids reserved for the SRS amendment:
+`REQ_F_PER_001..010`, `REQ_NF_PER_001`. SDS / SDD continuations
+will introduce `REQ_SDS_PER_001..` and `REQ_SDD_PER_001..` slots.
 
 ---
 

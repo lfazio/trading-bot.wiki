@@ -443,6 +443,33 @@ Each TC entry has the form:
 - **TC_SCT_009** — Runtime modules SHALL NOT import `wealth_ops/sector_rotator/`'s internals; the import-graph check tool flags any import outside the public `sector_rotator` package surface.
   *Verifies:* REQ_SDS_SCT_001. *Method:* T (`tools/check_imports.py`). *Tier:* integration.
 
+### 3.15b Persistence — `TC_PER_*` (CR-008)
+
+- **TC_PER_001** — `Connection.open(tmp_path)` returns `Ok(conn)`; the PRAGMA query for `journal_mode` reports `wal`, for `foreign_keys` reports `1`, for `busy_timeout` reports the configured value. A second `open(tmp_path)` against the same path succeeds (two readers OK).
+  *Verifies:* REQ_F_PER_001, REQ_SDD_PER_001, REQ_SDS_PER_004. *Method:* T. *Tier:* unit.
+- **TC_PER_002** — `MigrationRunner` against a fresh DB applies every `*.sql` file in lexicographic order; a second run is a no-op (returns `Ok([])`).
+  *Verifies:* REQ_F_PER_004, REQ_SDD_PER_004. *Method:* T. *Tier:* integration.
+- **TC_PER_003** — `MigrationRunner` refuses to start if a previously-applied migration's SHA-256 has changed; returns `Err("persistence:migration_sha_mismatch:<file>")`.
+  *Verifies:* REQ_F_PER_004, REQ_SDD_PER_004. *Method:* T. *Tier:* integration.
+- **TC_PER_004** — `MigrationRunner.run(dry_run=True)` returns the list of pending files without touching the DB; `schema_migrations` row count is unchanged after the call.
+  *Verifies:* REQ_SDS_PER_003. *Method:* T. *Tier:* integration.
+- **TC_PER_005** — `PortfolioRepository.append_equity_point` writes a row; `equity_curve` reads it back. Decimal precision and the datetime timezone are preserved bit-identically.
+  *Verifies:* REQ_F_PER_002, REQ_F_PER_005, REQ_NF_PER_001, REQ_SDD_PER_003. *Method:* T (property over hypothesis-generated EquityPoints). *Tier:* unit.
+- **TC_PER_006** — A repository write that fails mid-statement (simulated via a forced `sqlite3.OperationalError`) leaves the DB unchanged — the row count before equals the row count after.
+  *Verifies:* REQ_F_PER_003, REQ_SDD_PER_002. *Method:* T (mock + assertion on row count). *Tier:* integration.
+- **TC_PER_007** — `BacktestResultRepository.archive` then `lookup` on the same `(strategy_id, git_sha, config_hash, seed)` tuple returns a `BacktestResult` that is `==` to the archived value.
+  *Verifies:* REQ_F_PER_007, REQ_NF_PER_001, REQ_SDD_PER_006. *Method:* T (property). *Tier:* unit.
+- **TC_PER_008** — `RegistryRepository.request_promotion` with an invalid HMAC returns `Err("registry:token_invalid")`; with a valid HMAC it marks the entry validated AND appends a `registry_promotions` row carrying `promoter_token_hash` (= SHA-256(token)) but never the raw token.
+  *Verifies:* REQ_F_PER_006, REQ_SDD_PER_005. *Method:* T. *Tier:* integration.
+- **TC_PER_009** — `KillSwitchSnapshotRepository` writes / reads `AuditSnapshot` round-trip identical to the original. With `safety.snapshot_backend: filesystem` the legacy `FileSnapshotSink` still works (backward-compatibility toggle).
+  *Verifies:* REQ_F_PER_008, REQ_SDD_PER_007. *Method:* T. *Tier:* integration.
+- **TC_PER_010** — Every persisted aggregate accepts an `account_id` parameter; reads against a non-existent `account_id` return `Err("persistence:not_found:...")` rather than rows from the `'default'` account.
+  *Verifies:* REQ_F_PER_009, REQ_SDD_PER_008. *Method:* T. *Tier:* integration.
+- **TC_PER_011** — Import-graph audit: only `trading_system/persistence/connection.py` contains `import sqlite3` (or `from sqlite3 import ...`); any other module's matching import is a regression.
+  *Verifies:* REQ_F_PER_010, REQ_SDD_PER_001, REQ_SDS_PER_001. *Method:* T (`tools/check_imports.py`). *Tier:* integration.
+- **TC_PER_012** — Two concurrent reader connections + one writer connection: reader reads at point `T0`, writer commits at `T1 > T0`, second reader-read at `T2 > T1` sees the new row. The writer's `BEGIN IMMEDIATE` is not held across the read window (test under WAL semantics).
+  *Verifies:* REQ_SDS_PER_004, REQ_SDD_PER_002. *Method:* T. *Tier:* integration.
+
 ### 3.16 Logging & audit — `TC_LOG_*`
 
 - **TC_LOG_001** — Every record is JSON-line with required categories and a per-tick `corr_id`.
@@ -612,3 +639,4 @@ text with `cd Documentations && git show <sha>:Test-Plan.md`.
 | 2026-05-02 | Laurent Fazio  | wiki against `d724b2f`     | Re-approved (TC_SCR_002 / TC_SCR_003 / TC_SCR_004 reworded to match the implemented field name `debt_equity_max` and the public `FILTER_RULES` ordering; new TC_SCR_005 (Err-from-provider drop + stable sort) and TC_SCR_006 (clamped score-helper formulas) covering `REQ_SDD_ALG_022` / `REQ_SDD_ALG_023` / `REQ_SDD_DAT_009`) |
 | 2026-05-08 | Laurent Fazio  | wiki against `9b4dd18`     | Re-approved (CR-009 Phase 4: 13 new TCs added to §3.15 — TC_DAT_004 (cache hit, no network), TC_DAT_005 (cache-miss-offline error), TC_DAT_006 (cache-miss-with-network persists then hits cache), TC_DAT_007 (cache survives process restart), TC_DAT_008 (Decimal-only at the mapper boundary), TC_DAT_009 (Bar.close = unadjusted), TC_DAT_010 (per-share dividends multiplied at apply), TC_DAT_011 (run_mode=live constructor panic), TC_DAT_012 (Yahoo-suffix coverage), TC_DAT_013 (fundamentals not supported), TC_DAT_014 (transient retry up to 3 with backoff), TC_DAT_015 (cache pin survives upstream revision), TC_DAT_016 (latest is offline-only). REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001, REQ_SDS_DAT_001..004, REQ_SDD_DAT_010..013. Phase 4 → Phase 5 gate reopens for the data-layer cascade only.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `879c108`     | Re-approved (CR-010 Phase 4: 9 new TCs in §3.15a — TC_SCT_001 (regime-weights sum invariant), TC_SCT_002 (phase guard short-circuit), TC_SCT_003 (holding-period blocking), TC_SCT_004 (whipsaw dampener + regime reset), TC_SCT_005 (unknown-sector drops cycle), TC_SCT_006 (quarter cap + rollover), TC_SCT_007 (RotationProposal provenance + freeze), TC_SCT_008 (determinism), TC_SCT_009 (import-graph isolation per REQ_SDS_SCT_001). REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003, REQ_SDD_SCT_001..007. Phase 4 → 5 gate reopens for the sector-rotation cascade only.) |
+| 2026-05-14 | Laurent Fazio  | wiki against `dbbb125`     | Re-approved (CR-008 Phase 4: 12 new TCs in §3.15b — TC_PER_001 (Connection PRAGMAs + multi-reader), TC_PER_002 (MigrationRunner idempotent), TC_PER_003 (SHA-lock rejects edited migration), TC_PER_004 (--dry-run is read-only), TC_PER_005 (Portfolio repo Decimal round-trip), TC_PER_006 (BEGIN IMMEDIATE rollback on failure), TC_PER_007 (BacktestResult archive bit-identical round-trip), TC_PER_008 (registry promotion HMAC + audit row stores token-hash not token), TC_PER_009 (KS snapshot repo round-trip + filesystem-backend toggle), TC_PER_010 (account_id propagation; cross-account isolation), TC_PER_011 (only persistence/connection.py imports sqlite3), TC_PER_012 (WAL concurrent readers + writer). REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004, REQ_SDD_PER_001..008. Phase 4 → 5 gate reopens for the persistence cascade only. |

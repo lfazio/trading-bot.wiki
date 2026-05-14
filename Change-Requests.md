@@ -891,9 +891,10 @@ introduce Rust only when the benchmark proves it's the bottleneck.
 
 ## CR-008 — Persistence layer (SQLite + ORM)
 
-*Status:* **Accepted**
+*Status:* **In-Progress**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (full cascade — design AND implementation in Phase 5; load-bearing for CR-013/014/015 + B3/B4)
+*Lifecycle gates re-approved:* SRS @ `fcbaf9d`, SDS @ `24b1907`, SDD @ `dbbb125`, Test Plan @ `e9f4a27` (all 2026-05-14)
 *Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping —
 cash, positions, realized gains, dividends, after-tax equity curve),
@@ -1143,6 +1144,17 @@ account-aware on day one — no second migration when CR-006's code
 lands in Phase 6. New REQ ids reserved for the SRS amendment:
 `REQ_F_PER_001..010`, `REQ_NF_PER_001`. SDS / SDD continuations
 will introduce `REQ_SDS_PER_001..` and `REQ_SDD_PER_001..` slots.
+
+**2026-05-14 — In-Progress.** All four design gates landed in a
+single sitting: SRS at `fcbaf9d` (REQ_F_PER_001..010,
+REQ_NF_PER_001), SDS at `24b1907` (REQ_SDS_PER_001..004), SDD at
+`dbbb125` (REQ_SDD_PER_001..008, §11.6 pseudo-code), Test Plan at
+`e9f4a27` (TC_PER_001..012). All 23 new REQs sit at status `TP` in
+`docs/traceability.csv`. Phase 5 implementation slice opens:
+`trading_system/persistence/{connection, schema, mappers,
+repositories, migrations/0001_init.sql}` plus the
+`FileSnapshotSink` migration toggle behind the existing
+`SnapshotSink` Protocol.
 
 ---
 
@@ -1739,8 +1751,9 @@ A new layer-4 module `institutional/hedge_overlay/` with:
 
 ## CR-013 — Regime Detector + Transition Trigger
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-14 by Laurent Fazio
+*Accepted:* 2026-05-14 by Laurent Fazio (full Phase-5 cascade)
 *Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_CAP_002 (phase / regime feed
 phase-engine constraints), REQ_F_STP_003 / REQ_F_STP_004
@@ -1860,12 +1873,23 @@ A new layer-3 module `regime/` with:
   - **CR-010 (sector rotator)** — direct consumer; unblocked by
     this CR.
 
+**2026-05-14 — Accepted (full Phase-5 cascade).** Operator
+decision: CR-013 takes the full lifecycle path in Phase 5
+(SRS → SDS → SDD → Test Plan → code), like CR-008 / CR-009 /
+CR-010. Sequenced after CR-008 closes out because CR-013 stores
+its transition history in the persistence layer
+(`HoldingState`-style cursor for the regime detector). The
+detector unblocks CR-010's runtime regime input — without it the
+already-implemented sector rotator is dead-on-arrival in
+production.
+
 ---
 
 ## CR-014 — Fundamentals Provider (CSV-seeded v1)
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-14 by Laurent Fazio
+*Accepted:* 2026-05-14 by Laurent Fazio (full Phase-5 cascade)
 *Last update:* 2026-05-14
 *Related approved REQs:* REQ_F_SCR_001 (screener consumes
 `Fundamentals`), REQ_F_DAT_010 (CR-009 explicitly deferred a
@@ -1965,12 +1989,21 @@ script lets the operator refresh / extend it.
     migrates to a `fundamentals_snapshots` table; the public
     Protocol stays unchanged.
 
+**2026-05-14 — Accepted (full Phase-5 cascade).** Operator
+decision: CR-014 takes the full lifecycle path in Phase 5. Once
+CR-008's `FundamentalsRepository` is in place (its schema slot is
+already in CR-008's SDD §11.6), CR-014's CSV-backed provider
+writes into it on bootstrap; the screener consumes via the
+existing `MarketDataProvider.fundamentals(...)` Protocol — no
+Protocol changes.
+
 ---
 
 ## CR-015 — Trade Rationale Audit Trail
 
-*Status:* **Proposed**
+*Status:* **Accepted**
 *Proposed:* 2026-05-14 by Laurent Fazio
+*Accepted:* 2026-05-14 by Laurent Fazio (full Phase-5 cascade)
 *Last update:* 2026-05-14
 *Related approved REQs:* REQ_NF_LOG_001 (timestamped logs),
 REQ_NF_AUD_001 (full state snapshot on KS events),
@@ -2080,6 +2113,18 @@ trade-decision pipeline:
     no new dependency for v1.
   - **CR-004 (web UI)** — natural consumer; the rationale row is
     the per-trade drill-down.
+
+**2026-05-14 — Accepted (full Phase-5 cascade).** Operator
+decision: CR-015 takes the full lifecycle path in Phase 5. The
+in-memory `TradeRationale` list on `BacktestResult` ships first;
+CR-008's `TradeRationaleRepository` (already scoped in
+CR-008's SDD §11.6) becomes the live-mode persistence target
+once CR-008 closes out. Plumbing changes: optional
+`Strategy.rationale_for(proposal) -> str` Protocol method
+(default returns empty string — existing strategies opt in
+incrementally); `ValidationResult` extended with structured
+`gates: dict[str, str]`; `Analytics.rationale_for(trade_id)`
+exposes the lookup.
 
 ---
 

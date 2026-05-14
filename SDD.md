@@ -1409,6 +1409,218 @@ directly (REQ_SDS_FLO_001 / REQ_SDS_SCT_001).
 
 ---
 
+## 11.6 Persistence Layer (`persistence/`) — REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004 (CR-008)
+
+SQLite-backed system-of-record. Single DB file; WAL mode; one
+writer (the trading process) plus N readers (web UI / inspection).
+The only module that imports `sqlite3` is `connection.py`
+(REQ_F_PER_010 / REQ_SDS_PER_001).
+
+```python
+# persistence/connection.py — REQ_SDS_PER_004
+import sqlite3            # the ONLY sqlite3 import in the codebase
+from pathlib import Path
+
+@dataclass(slots=True)
+class Connection:
+    """Thin wrapper around sqlite3.Connection with PRAGMA setup
+    + categorised-Err translation."""
+    db_path: Path
+    busy_timeout_ms: int = 5000
+
+    @classmethod
+    def open(cls, db_path: Path, *, busy_timeout_ms: int = 5000) -> Result[Connection, str]:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            raw = sqlite3.connect(str(db_path), isolation_level=None, timeout=busy_timeout_ms / 1000)
+            raw.execute("PRAGMA journal_mode=WAL")
+            raw.execute("PRAGMA synchronous=NORMAL")
+            raw.execute("PRAGMA foreign_keys=ON")
+            raw.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+        except sqlite3.Error as e:
+            return Err(f"persistence:open_failed:{db_path}:{e}")
+        return Ok(cls(db_path=db_path, busy_timeout_ms=busy_timeout_ms, _raw=raw))
+
+
+# persistence/migrations/runner.py — REQ_SDS_PER_003 + REQ_F_PER_004
+@dataclass(slots=True)
+class MigrationRunner:
+    """Idempotent + SHA-locked migration runner."""
+    conn: Connection
+    migrations_dir: Path
+
+    def run(self, *, dry_run: bool = False) -> Result[list[str], str]:
+        """Apply all pending migrations in lexicographic order.
+        Returns the list of applied filenames (or would-be applied
+        on dry_run). Refuses to start if any already-applied
+        migration's SHA-256 has changed."""
+        # 1. ensure schema_migrations table exists.
+        # 2. read applied: dict[filename, sha256] from the table.
+        # 3. for each on-disk file in sorted(glob("*.sql")):
+        #    - if filename in applied and sha != applied[filename]:
+        #          return Err("persistence:migration_sha_mismatch:<file>")
+        #    - if filename in applied: skip.
+        #    - else: pending.append((filename, sha, sql))
+        # 4. if dry_run: return Ok([f for f, _, _ in pending])
+        # 5. for each pending: execute inside transaction, record
+        #    in schema_migrations on success.
+        ...
+
+
+# persistence/repositories.py — REQ_F_PER_002 + REQ_SDS_PER_002
+@dataclass(slots=True)
+class PortfolioRepository:
+    """One read method per query the engine issues; one write
+    method per state transition."""
+    conn: Connection
+
+    def append_equity_point(self, account_id: AccountId, point: EquityPoint) -> Result[None, str]: ...
+    def equity_curve(self, account_id: AccountId) -> Result[tuple[EquityPoint, ...], str]: ...
+    def upsert_position(self, account_id: AccountId, pos: Position) -> Result[None, str]: ...
+    def positions(self, account_id: AccountId) -> Result[dict[InstrumentId, Position], str]: ...
+    # Each method wraps writes in BEGIN IMMEDIATE ... COMMIT (REQ_F_PER_003);
+    # sqlite3 exceptions translated to "persistence:locked" / "integrity"
+    # / "not_found" / "corrupt" (REQ_SDS_PER_002).
+
+
+@dataclass(slots=True)
+class RegistryRepository:
+    """REQ_F_PER_006 — operator-token-authenticated promotion."""
+    conn: Connection
+    token_verifier: HmacOperatorTokenVerifier
+
+    def request_promotion(
+        self,
+        strategy_id: StrategyId,
+        account_id: AccountId,
+        operator_token: str,
+        rationale: str,
+    ) -> Result[None, str]:
+        if not self.token_verifier.verify(operator_token):
+            return Err("registry:token_invalid")
+        # 1. fetch entry.
+        # 2. mark validated=True.
+        # 3. append audit row to registry_promotions:
+        #    (strategy_id, account_id, promoted_by, promoted_at,
+        #     promoter_token_hash, promotion_rationale).
+        # 4. commit.
+        ...
+
+
+@dataclass(slots=True)
+class BacktestResultRepository:
+    """REQ_F_PER_007 — archive keyed on (strategy_id, git_sha,
+    config_hash, seed). Identical tuple SHALL return an identical
+    BacktestResult on read."""
+    conn: Connection
+
+    def archive(self, account_id: AccountId, result: BacktestResult,
+                git_sha: str, config_hash: str, seed: int) -> Result[None, str]: ...
+    def lookup(self, strategy_id: StrategyId, git_sha: str,
+               config_hash: str, seed: int) -> Result[BacktestResult, str]: ...
+
+
+@dataclass(slots=True)
+class KillSwitchSnapshotRepository:
+    """REQ_F_PER_008 — drop-in replacement for FileSnapshotSink
+    behind the existing SnapshotSink Protocol."""
+    conn: Connection
+
+    def write(self, snapshot: AuditSnapshot) -> Result[None, str]: ...
+    def get(self, snapshot_id: SnapshotId) -> Result[AuditSnapshot, str]: ...
+
+
+# persistence/mappers.py — REQ_F_PER_005
+def equity_point_to_row(p: EquityPoint, account_id: AccountId) -> dict:
+    return {
+        "account_id": account_id,
+        "at":          p.at.isoformat(),
+        "equity_gross_amount": str(p.equity_gross.amount),
+        "equity_gross_currency": p.equity_gross.currency.value,
+        "equity_after_tax_amount": str(p.equity_after_tax.amount),
+        "equity_after_tax_currency": p.equity_after_tax.currency.value,
+        "drawdown_pct": str(p.drawdown_pct),
+    }
+
+def row_to_equity_point(row: dict) -> EquityPoint:
+    return EquityPoint(
+        at=datetime.fromisoformat(row["at"]),
+        equity_gross=Money(Decimal(row["equity_gross_amount"]),
+                           Currency(row["equity_gross_currency"])),
+        equity_after_tax=Money(Decimal(row["equity_after_tax_amount"]),
+                               Currency(row["equity_after_tax_currency"])),
+        drawdown_pct=Decimal(row["drawdown_pct"]),
+    )
+
+
+# persistence/migrations/0001_init.sql — REQ_F_PER_009 (account_id everywhere)
+CREATE TABLE schema_migrations (
+    filename TEXT PRIMARY KEY,
+    sha256   TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);
+
+CREATE TABLE equity_points (
+    account_id TEXT NOT NULL DEFAULT 'default',
+    at TEXT NOT NULL,
+    equity_gross_amount TEXT NOT NULL,
+    equity_gross_currency TEXT NOT NULL,
+    equity_after_tax_amount TEXT NOT NULL,
+    equity_after_tax_currency TEXT NOT NULL,
+    drawdown_pct TEXT NOT NULL,
+    PRIMARY KEY (account_id, at)
+);
+
+CREATE TABLE strategy_registry (
+    account_id TEXT NOT NULL DEFAULT 'default',
+    strategy_id TEXT NOT NULL,
+    git_sha TEXT NOT NULL,
+    config_hash TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    metrics_json TEXT NOT NULL,
+    validated INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (account_id, strategy_id)
+);
+
+CREATE TABLE registry_promotions (
+    account_id TEXT NOT NULL DEFAULT 'default',
+    strategy_id TEXT NOT NULL,
+    promoted_by TEXT NOT NULL,
+    promoted_at TEXT NOT NULL,
+    promoter_token_hash TEXT NOT NULL,
+    promotion_rationale TEXT NOT NULL,
+    PRIMARY KEY (account_id, strategy_id, promoted_at)
+);
+
+CREATE TABLE backtest_results (
+    account_id TEXT NOT NULL DEFAULT 'default',
+    strategy_id TEXT NOT NULL,
+    git_sha TEXT NOT NULL,
+    config_hash TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    result_json TEXT NOT NULL,
+    archived_at TEXT NOT NULL,
+    PRIMARY KEY (account_id, strategy_id, git_sha, config_hash, seed)
+);
+
+-- ... ks_snapshots, trade_rationales, holding_state, fundamentals,
+-- hypotheses, capital_flow_injections — same shape: account_id +
+-- aggregate-specific columns.
+```
+
+The Phase-5 implementation slice ships the connection wrapper,
+the migration runner, the `0001_init.sql` migration, and the four
+load-bearing repositories (Portfolio, Registry, KillSwitchSnapshot,
+BacktestResult) plus the FileSnapshotSink migration shim. The
+remaining repositories (TradeRationale / HoldingState /
+Fundamentals / Hypothesis) land alongside their consuming CRs
+(CR-015 / CR-010-followup / CR-014 / CR-002 implementation in
+Phase 6).
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -1564,6 +1776,17 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_SCT_006** — A regime episode SHALL be the half-open interval `[entered_at, regime_change_at)`; the whipsaw dampener counts direction-changes inside one episode. Crossing into a new regime SHALL reset both the episode tuple and the direction-change counter. *Derives from: REQ_F_SCT_004.* *V: T*
 - **REQ_SDD_SCT_007** — `min_holding_days` SHALL be enforced on every sector flagged for exit (target weight < current weight); if any flagged sector has `since_entry < min_holding_days`, the entire rotation cycle SHALL be skipped. *Derives from: REQ_F_SCT_003.* *V: T*
 
+### 13.16 Persistence layer — `REQ_SDD_PER` (CR-008)
+
+- **REQ_SDD_PER_001** — `persistence.connection.Connection` SHALL be the only module that calls `sqlite3.connect`. PRAGMAs SHALL be applied in order: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=<configured>`. Construction failures SHALL surface as `Err("persistence:open_failed:<path>:<reason>")` — engine modules SHALL never see a raw `sqlite3.Error`. *Derives from: REQ_F_PER_010, REQ_SDS_PER_001, REQ_SDS_PER_004.* *V: T*
+- **REQ_SDD_PER_002** — Repository writes SHALL be wrapped in `BEGIN IMMEDIATE` / `COMMIT` (or `ROLLBACK` on `Err`). The trading process SHALL hold a single writer connection; concurrent readers (CR-004 web UI, inspection scripts) SHALL open their own connections per process. The repository SHALL NOT auto-reconnect on a closed connection — that signals a programmer error and panics. *Derives from: REQ_F_PER_003, REQ_SDS_PER_004.* *V: T*
+- **REQ_SDD_PER_003** — Mapper functions SHALL be pure — `domain -> row dict` and `row dict -> domain` — with no I/O or globals. Every numeric field SHALL go through `Decimal(str(...))` on read; every timestamp SHALL be `datetime.fromisoformat`. The closed error set for the persistence boundary SHALL be `{persistence:locked, persistence:integrity, persistence:not_found, persistence:corrupt, persistence:open_failed, persistence:migration_sha_mismatch, persistence:migration_failed, registry:token_invalid}`. *Derives from: REQ_F_PER_005, REQ_SDS_PER_002, REQ_SDD_ERR_002.* *V: T*
+- **REQ_SDD_PER_004** — `MigrationRunner.run(dry_run=False)` SHALL: (a) ensure `schema_migrations` exists; (b) load the applied-set `{filename -> sha256}`; (c) for each on-disk migration in lexicographic order, refuse to proceed if a previously-applied file's SHA-256 has changed (`Err("persistence:migration_sha_mismatch:<filename>")`); (d) execute each pending migration's SQL inside a transaction and record the row on success. `dry_run=True` SHALL return the list of would-be-applied filenames without touching the DB. *Derives from: REQ_F_PER_004, REQ_SDS_PER_003, REQ_NF_PER_001.* *V: T*
+- **REQ_SDD_PER_005** — `RegistryRepository.request_promotion` SHALL verify the operator HMAC token via the same `HmacOperatorTokenVerifier` that backs the KS recovery flow (`REQ_S_KS_009`); failure surfaces as `Err("registry:token_invalid")`. On success the repository SHALL atomically (a) mark the entry validated and (b) append a row to `registry_promotions` carrying `promoted_by` (operator id from the verified token), `promoted_at` (server time), `promoter_token_hash` (SHA-256 of the presented token; the token itself SHALL NEVER be persisted), and `promotion_rationale`. *Derives from: REQ_F_PER_006, REQ_S_KS_009.* *V: T*
+- **REQ_SDD_PER_006** — `BacktestResultRepository.lookup(strategy_id, git_sha, config_hash, seed)` SHALL return `Ok(BacktestResult)` for the exact tuple match and `Err("persistence:not_found:...")` otherwise; the stored shape SHALL round-trip through `mappers.backtest_result_*` so the read-back `BacktestResult` is `==` to the originally-archived value (REQ_NF_PER_001). *Derives from: REQ_F_PER_007, REQ_NF_PER_001, REQ_NF_REP_001.* *V: T*
+- **REQ_SDD_PER_007** — `KillSwitchSnapshotRepository.write(snapshot)` SHALL be the default `SnapshotSink` Protocol implementation (replacing `FileSnapshotSink`); `KillSwitchSnapshotRepository.get(snapshot_id)` SHALL retrieve the snapshot by id. The migration from `FileSnapshotSink` SHALL be a configuration toggle (`safety.snapshot_backend: filesystem | persistence`) so the old JSON-lines path remains available as an export option. *Derives from: REQ_F_PER_008, REQ_NF_AUD_001.* *V: T*
+- **REQ_SDD_PER_008** — Every schema table SHALL carry an `account_id` column with `DEFAULT 'default'`. Repositories SHALL accept an `account_id` parameter on every read and write; the single-account default fills `'default'`. CR-006's Phase-6 implementation SHALL be a code-only change to the repository call sites (no schema migration). *Derives from: REQ_F_PER_009.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -1640,3 +1863,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-08 | Laurent Fazio  | wiki against `dae4ba1`     | Re-approved (Phase 5 step 10: §6.3 `DividendSimulator` clarifies `Dividend.amount_gross` is **per-share** and is multiplied by `pos.quantity` before crediting (the prior pseudo-code passed it through as a total — implementation interprets per-share to match standard market-data feeds and let Dividend events be reused across position sizes); §8 `Portfolio.equity_after_tax` corrected: the prior formula `cash + marked + realized_after_tax + dividends_after_tax` double-counted realized gains because cash already includes gross sale proceeds — the canonical formula is `cash + marked - tax_owed_unpaid` where `tax_owed_unpaid = (realized_gross - realized_after_tax) + (dividends_gross - dividends_after_tax)`; `apply_dividend` credits gross to cash (matches how SELL credits gross). No new SDD-level REQ ids introduced.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `422ce10`     | Re-approved (CR-009 Phase 3: §3.5 added — `YFinanceMarketDataProvider` pseudo-code (provider, cache, mappers, symbols) implementing `MarketDataProvider` cache-first; `Bar.close` carries the unadjusted close, dividends are per-share with the simulator multiplying by holdings; constructor panics on `run_mode == "live"`; `fundamentals` returns `Err("data:not_supported:...")` per REQ_F_DAT_010. New design rules: `REQ_SDD_DAT_010` (CacheKey shape), `REQ_SDD_DAT_011` (Yahoo-suffix mapping coverage), `REQ_SDD_DAT_012` (closed error-category set with retry policy), `REQ_SDD_DAT_013` (`latest` is offline-only). SRS-level REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001 + the four `REQ_SDS_DAT_*` design rules. SDD gate to Test Plan reopens for the data-layer cascade only.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `721c216`     | Re-approved (CR-010 Phase 3: §11.5 added — `wealth_ops/sector_rotator/` pseudo-code (taxonomy, regime_sector_bias, policy + HoldingState, RotationProposal, SectorRotator.evaluate). Pipeline: phase guard -> regime->bias lookup -> taxonomy validation -> whipsaw dampener -> rotation-cap check -> holding-period check -> emit RotationProposal with full provenance. New design rules in §13.15: `REQ_SDD_SCT_001` (regime weights sum to 1 ± 1e-9), `REQ_SDD_SCT_002` (`evaluate` short-circuits when phase < 5), `REQ_SDD_SCT_003` (unknown sector drops the rotation cycle), `REQ_SDD_SCT_004` (RotationProposal is frozen), `REQ_SDD_SCT_005` (HoldingState is the single mutable cursor; quarter rollover resets the rotation count), `REQ_SDD_SCT_006` (regime-episode interval semantics + dampener reset), `REQ_SDD_SCT_007` (any flagged exit below min_holding_days skips the cycle). SRS-level REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003. SDD gate to Test Plan reopens for the sector-rotation cascade only.) |
+| 2026-05-14 | Laurent Fazio  | wiki against `24b1907`     | Re-approved (CR-008 Phase 3: §11.6 added — `persistence/` pseudo-code: `Connection` wrapper (the only sqlite3 caller), `MigrationRunner` (idempotent + SHA-locked + --dry-run), `PortfolioRepository` (append_equity_point / equity_curve / upsert_position / positions per-method), `RegistryRepository` (token-authenticated request_promotion), `BacktestResultRepository` (archive / lookup keyed on sha+config+seed), `KillSwitchSnapshotRepository` (FileSnapshotSink drop-in), `mappers` (Decimal-as-TEXT, datetime-as-ISO-8601), and `0001_init.sql` with account_id columns on every table. New design rules in §13.16: `REQ_SDD_PER_001` (only Connection imports sqlite3 + PRAGMA order pinned), `REQ_SDD_PER_002` (BEGIN IMMEDIATE + COMMIT/ROLLBACK; single writer; reads on per-process connections), `REQ_SDD_PER_003` (pure mappers; Decimal(str()) on read; closed Err-category set), `REQ_SDD_PER_004` (MigrationRunner SHA-locks applied files), `REQ_SDD_PER_005` (request_promotion HMAC verifier + audit row with token-hash, never the token), `REQ_SDD_PER_006` (BacktestResultRepository.lookup round-trips bit-identically), `REQ_SDD_PER_007` (KillSwitchSnapshotRepository as default SnapshotSink behind a config toggle), `REQ_SDD_PER_008` (every table carries `account_id` with `DEFAULT 'default'` so CR-006 Phase-6 is code-only). SRS-level REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004. SDD gate to Test Plan reopens for the persistence cascade only. |

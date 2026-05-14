@@ -313,6 +313,44 @@ imports `strategy_lab/quant/`.
 the kind of event the operator would want pushed to a remote channel
 for review.
 
+**2026-05-14 — Scope amendment (pre-acceptance).** Two additions
+surfaced from the FEATURE_PROPOSAL.md gap audit:
+
+1. **Hypothesis Validator (pre-backtest gate).** Claude can
+   hallucinate (e.g., `"4,000% dividend yield beats market"`). A
+   thin `HypothesisValidator` runs *before* the backtester and
+   rejects with `Err("hypothesis:bounds:<field>")` / `"hypothesis:
+   not_falsifiable"` / `"hypothesis:metric_mismatch"` / `"hypothesis:
+   bad_window"`. Five gates: structural (required fields present),
+   bounds (parameters in plausible ranges), falsifiable (criterion
+   is testable), metric alignment (claim matches test metric),
+   dataset sanity (window vs strategy timescale). Validator
+   rejection short-circuits the backtest entirely — the operator
+   sees the refinement reason in `ImprovementReport.rejection_reasons`.
+
+2. **Overfitting-aware scoring (FEATURE_PROPOSAL B7).** The
+   strategy-lab evaluator already carries a
+   `parameter_sensitivity` field on `StrategyMetrics` but it's
+   hand-set to a neutral default. The hypothesis layer is the
+   natural seam for an automated overfitting check: the
+   validator's "metric_alignment" + "bad_window" gates absorb the
+   most common abuses, and the evaluator adds:
+   - **Parameter-to-data ratio** — reject if `n_params /
+     n_train_periods > 1/10`.
+   - **Degrees-of-freedom adjustment** to Sharpe —
+     `adjusted_sharpe = sharpe / sqrt(1 + 0.5 * (n_params /
+     n_train_periods))`.
+   - **Information coefficient (IC)** between train and OOS
+     metrics; low IC ⇒ high overfitting risk.
+
+Both extensions stay within CR-002's scope; no separate CR needed.
+The hypothesis library states become PENDING (validated, awaiting
+backtest) → VALIDATED (passed) → REJECTED (failed). Adds light
+plumbing in `strategy_lab/` but no new SRS / SDS / SDD top-level
+amendments beyond the existing CR-002 surface — the validator and
+overfitting gates are SDD-level additions to be specified during
+the SDD slice.
+
 ---
 
 ## CR-003 — News-feed secondary signal
@@ -1009,6 +1047,42 @@ hand-written mapper layer; if that proves clunky during
 implementation, a follow-up CR can introduce SQLAlchemy with the
 full lifecycle cascade.
 
+**2026-05-14 — Scope additions (pre-acceptance).** Two items from
+the FEATURE_PROPOSAL.md gap audit naturally fold into CR-008
+rather than spawning new CRs:
+
+1. **Backtest result archive (FEATURE_PROPOSAL B3).** The
+   `backtest_results` table already in the proposed schema is the
+   permanent home. Until CR-008 ships, a temporary JSON-lines sink
+   under `backtesting/result_store.py` is acceptable — same row
+   shape as the eventual SQLite table so migration is a no-op
+   replay. The temp sink is an SDD-level enhancement, not a new
+   CR.
+
+2. **Registry-promotion operator-token auth (FEATURE_PROPOSAL B4).**
+   `Registry.mark_validated(strategy_id)` already exists (shipped
+   2026-05-08 in `strategy_lab/registry.py:95`); what's missing is
+   the operator-token wrapper analogous to the kill-switch
+   recovery's `HmacOperatorTokenVerifier`. CR-008's
+   `strategy_registry` schema gains:
+   - `promoted_by` TEXT — operator id from the verified token.
+   - `promoted_at` TIMESTAMPTZ — server time of promotion.
+   - `promoter_token_hash` TEXT — SHA-256 of the presented token
+     for audit (the token itself is never stored).
+   - `promotion_rationale` TEXT — free-form, captured at
+     promotion time.
+
+   The promotion flow becomes:
+   `Registry.request_promotion(strategy_id, op_token,
+   rationale)` → token verifier → `mark_validated` →
+   audit-log row in `strategy_registry`. Same pattern as
+   `safety.state_manager.StateManager.request_recovery`. SRS
+   amendment slot: extend REQ_F_MTO_005 with the auth requirement
+   in the SDS cascade rather than carving out a new REQ group.
+
+Both additions stay inside CR-008's lifecycle; neither requires
+a new CR.
+
 ---
 
 ## CR-009 — Yahoo Finance backtest data feed (yfinance, cached)
@@ -1599,6 +1673,352 @@ A new layer-4 module `institutional/hedge_overlay/` with:
   - **CR-002 (quant hypothesis layer)** — hypotheses about
     benchmark choice / beta windows can run through the
     hypothesis layer once both ship.
+
+---
+
+## CR-013 — Regime Detector + Transition Trigger
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-14 by Laurent Fazio
+*Last update:* 2026-05-14
+*Related approved REQs:* REQ_F_CAP_002 (phase / regime feed
+phase-engine constraints), REQ_F_STP_003 / REQ_F_STP_004
+(structured products regime-gated), REQ_F_SCT_002 (sector rotator
+consumes regime), REQ_S_KS_003 / REQ_S_KS_004 (kill-switch
+financial + strategy-instability triggers; transitions are a
+strategy-instability signal).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_RGM_001` through
+`REQ_F_RGM_006`, `REQ_NF_RGM_001` (replay determinism),
+`REQ_SDS_RGM_001..002`, `REQ_SDD_RGM_001..005`, `REQ_TP_RGM_*`.
+
+### Motivation
+
+The system already references `MarketRegime` (BULL / BEAR / SIDEWAYS
+/ HIGH_VOL) throughout — sector rotator, structured-products
+admission, risk regime gate, KS triggers — but no canonical
+detector ships. Every test hand-sets the regime; production wiring
+is undefined. Consequences observed today:
+
+- CR-010 sector rotator (Done 2026-05-14) consumes a regime input
+  that the runtime cannot actually compute.
+- `structured_products.admit` gates on BULL / SIDEWAYS but the
+  caller has nowhere to ask for the live regime.
+- The kill switch's strategy-instability triggers
+  (REQ_S_KS_004 — backtest degradation, walk-forward collapse) miss
+  a complementary signal: a regime *shift* mid-day can invalidate
+  the strategy's assumptions even without an OOS collapse on stored
+  history.
+
+This CR adds a deterministic regime detector plus a transition
+trigger that escalates the kill switch to DEGRADED on a confirmed
+regime shift.
+
+### Scope
+
+A new layer-3 module `regime/` with:
+
+- `detector.py` — `RegimeDetector.evaluate(bars: list[Bar]) ->
+  MarketRegime` using a config-loaded MA-crossover + vol-band rule
+  (deterministic, seeded by clock only):
+  - BULL: MA50 > MA200 and vol < 75th percentile.
+  - BEAR: MA50 < MA200.
+  - SIDEWAYS: `|MA50 - MA200| < 2%` of price.
+  - HIGH_VOL: vol > 90th percentile.
+  - Tie-break order: HIGH_VOL > BEAR > BULL > SIDEWAYS (BEAR
+    pre-empts BULL on conflicting signals).
+- `transition.py` — `TransitionTracker.observe(regime, at) ->
+  TransitionEvent | None` emitting a `TransitionEvent` when the
+  new regime persists for `confirmation_periods` (default 2)
+  consecutive evaluations.
+- `config.py` — `RegimeConfig` (ma_short, ma_long, vol_window,
+  vol_high_pct, vol_low_pct, sideways_threshold,
+  confirmation_periods).
+- Integration with the kill switch:
+  - REQ_F_RGM_005 — a confirmed regime transition raises a
+    `KillSwitchTrigger(STRATEGY, "regime_transition", ...)` at
+    severity DEGRADED (not KILL). Existing KS-recovery flow
+    (REQ_S_KS_009) clears it.
+  - The trigger is wired through the existing
+    `safety.SafetyLayer.raise_trigger` Protocol; no Protocol
+    changes.
+
+### Affected artifacts
+
+- **SRS:** new §3.17 — Regime Detection. `REQ_F_RGM_001`
+  (detector exists), `REQ_F_RGM_002` (MA-crossover + vol-band
+  rule), `REQ_F_RGM_003` (tie-break order pinned), `REQ_F_RGM_004`
+  (transition tracker with confirmation window), `REQ_F_RGM_005`
+  (DEGRADED on confirmed transition), `REQ_F_RGM_006` (config-loaded
+  parameters; runtime-immutable). `REQ_NF_RGM_001` (replay
+  determinism — same bar history + same config = same regime).
+- **SDS:** new §3.x for `regime/` as L3 (between phase_engine and
+  capital_flow); new `REQ_SDS_RGM_001` (single canonical source of
+  regime — consumers SHALL NOT compute their own), `REQ_SDS_RGM_002`
+  (detector is a pure function of `bars` + config; no portfolio /
+  broker dependencies).
+- **SDD:** continuation of `REQ_SDD_ALG_*`; pseudo-code for MA
+  rule, vol-percentile rule, tie-break, transition window.
+- **Test Plan:** new `TC_RGM_*` group covering each rule, tie-break,
+  confirmation window, KS-trigger emission.
+- **Code modules:** new `trading_system/regime/{detector, transition,
+  config}.py`; tests under `tests/regime/`. Integration: phase
+  engine + main loop call `detector.evaluate(...)` once per tick;
+  the resulting `MarketRegime` flows to existing consumers
+  (sector_rotator, structured_products.admit, risk-engine regime
+  gate) unchanged.
+
+### Open questions
+
+1. **Bar source.** The detector reads OHLCV bars from a benchmark
+   index (EuroSTOXX 50? MSCI Europe?). Recommendation: operator
+   selects in `config/regime.yaml`; defaults to a synthetic
+   "EU equity composite" derived from the screener's universe
+   for v1 (no extra data dep).
+2. **Vol-percentile window.** 60 vs 252 trading days? Longer
+   window = smoother regime, slower to detect shifts. Default 60
+   to align with REQ_F_RSK_003 correlation window.
+3. **Transition severity.** DEGRADED (recoverable, position size
+   reduction) vs KILL (full halt)? Recommendation: DEGRADED only;
+   KILL is reserved for irrecoverable conditions per REQ_S_KS_002.
+4. **Phase coupling.** Should phases 5-6 (which already require
+   portfolio-vol caps per REQ_F_RSK_004) get a tighter
+   confirmation window (e.g., 1 period)? Defer to operator config.
+
+### Notes / discussion
+
+- **Why now.** B1 in FEATURE_PROPOSAL.md flags this as the highest
+  load-bearing gap. CR-010's sector rotator is Done but the runtime
+  cannot supply it a regime today; the rotator is effectively
+  dead-on-arrival until this lands.
+- **Relationship to other CRs.**
+  - **CR-009 (yfinance)** — once a real index series is cached, the
+    detector consumes that history; for now the synthetic
+    composite suffices.
+  - **CR-008 (persistence)** — transition history persists for
+    audit replay; minor addition to the proposed schema.
+  - **CR-010 (sector rotator)** — direct consumer; unblocked by
+    this CR.
+
+---
+
+## CR-014 — Fundamentals Provider (CSV-seeded v1)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-14 by Laurent Fazio
+*Last update:* 2026-05-14
+*Related approved REQs:* REQ_F_SCR_001 (screener consumes
+`Fundamentals`), REQ_F_DAT_010 (CR-009 explicitly deferred a
+fundamentals source), REQ_SDS_INT_002 (`MarketDataProvider`
+contract).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_FND_001`
+through `REQ_F_FND_005`, `REQ_NF_FND_001` (cache-pin determinism
+for the CSV path), `REQ_SDS_FND_001`, `REQ_SDD_FND_001..003`,
+`REQ_TP_FND_*`.
+
+### Motivation
+
+The screener (REQ_F_SCR_001 — yield, payout, FCF, D/E, dividend
+history) needs `Fundamentals` per stock. Today's options:
+
+- `MockMarketDataProvider.register_fundamentals(...)` — works for
+  tests + the `main.py` demo, but operator-driven backtests against
+  a real EU universe have no data source.
+- CR-009 explicitly out-of-scoped fundamentals: yfinance's
+  `Ticker.info` is unreliable, free-form, and changes shape per
+  release.
+
+Result: a 2026 dividend-aristocrat backtest cannot run end-to-end
+today. CR-009's recorder populates OHLCV + dividends; the screener
+silently drops every stock because `fundamentals()` returns
+`Err("data:not_found")`.
+
+### Scope
+
+A CSV-seeded fundamentals adapter that the operator hand-curates
+(or imports from a one-time CSV dump) for v1. Live API integration
+(financialmodelingprep, EOD Historical Data, ...) is a future CR.
+
+New code:
+
+- `trading_system/data/fundamentals/csv_provider.py` —
+  `CSVFundamentalsProvider`:
+  - Loads `data/seed_fundamentals.csv` at construction.
+  - CSV columns: `instrument_id, yield_, payout_ratio,
+    free_cash_flow_amount, free_cash_flow_currency, debt_equity,
+    dividend_history_years, as_of_date`.
+  - Implements only `fundamentals(instr)` from the
+    `MarketDataProvider` Protocol; other methods return
+    `Err("data:not_supported:csv_only")`.
+- `trading_system/data/fundamentals/composite.py` —
+  `CompositeFundamentalsProvider`: chains 2+ providers (e.g.,
+  yfinance OHLCV + CSV fundamentals + mock dividends) — the
+  primary integration point for the demo / Phase-5 backtests.
+- `tools/fundamentals_csv_template.py` — generates a CSV stub for
+  a given universe with the right columns; the operator fills in
+  the data.
+
+The bundled seed CSV (`data/seed_fundamentals.csv`, ~50 EU
+dividend stocks) is committed alongside the code; the recorder
+script lets the operator refresh / extend it.
+
+### Affected artifacts
+
+- **SRS:** new §3.18 — Fundamentals Provider. `REQ_F_FND_001`
+  (CSV-backed provider exists), `REQ_F_FND_002` (Decimal-only at
+  the boundary), `REQ_F_FND_003` (`as_of_date` field on every row;
+  rows older than `cfg.max_age_days` rejected), `REQ_F_FND_004`
+  (composite provider chains 2+ Protocol implementations),
+  `REQ_F_FND_005` (CSV is the system of record for replay; same
+  CSV = same screener output). `REQ_NF_FND_001` — CSV cache-pin.
+- **SDS:** new sub-section under §3.3 (`data/`) describing
+  `data/fundamentals/` as L2 alongside `data/yfinance/`. New
+  `REQ_SDS_FND_001` (Protocol-only dependency from runtime).
+- **SDD:** continuation of `REQ_SDD_DAT_*`; rows for the CSV
+  schema, Decimal parsing, as-of-date enforcement.
+- **Test Plan:** new `TC_FND_*` group covering CSV parsing,
+  Decimal boundary, as-of-date rejection, composite chaining.
+- **Code modules:** new `trading_system/data/fundamentals/` +
+  `data/seed_fundamentals.csv` + `tools/fundamentals_csv_template.py`.
+
+### Open questions
+
+1. **Universe size.** 50 stocks is a v1 baseline; do we need 100+
+   for credible Phase-5 backtest realism? Recommendation: ship
+   50; extend on demand.
+2. **As-of-date policy.** Reject rows older than 18 months by
+   default; the operator's refresh cadence dictates accuracy.
+3. **Schema evolution.** When CR-013.5 (live API) lands, the CSV
+   schema needs `forward_dividend_yield_estimate` (per B11). For
+   v1 the field is absent; future migration is straightforward.
+
+### Notes / discussion
+
+- **Why now.** Phase-5 demo runs end-to-end on the mock provider
+  but cannot exercise the dividend-aristocrat thesis with real
+  data. CR-009 + CR-014 together unblock the first credible
+  Phase-5 backtest.
+- **Relationship to other CRs.**
+  - **CR-009 (yfinance)** — composite-provider companion;
+    yfinance for OHLCV + dividends, CSV for fundamentals.
+  - **CR-008 (persistence)** — once SQLite lands, the CSV
+    migrates to a `fundamentals_snapshots` table; the public
+    Protocol stays unchanged.
+
+---
+
+## CR-015 — Trade Rationale Audit Trail
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-14 by Laurent Fazio
+*Last update:* 2026-05-14
+*Related approved REQs:* REQ_NF_LOG_001 (timestamped logs),
+REQ_NF_AUD_001 (full state snapshot on KS events),
+REQ_NF_REP_001 (reproducibility), REQ_SDD_DAT_005 (`Trade.fees`
+is the executed amount).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_RAT_001`
+through `REQ_F_RAT_005`, `REQ_SDS_RAT_001`, `REQ_SDD_RAT_001..003`,
+`REQ_TP_RAT_*`.
+
+### Motivation
+
+Today every trade is logged but the *reasoning* behind it isn't.
+Operator debugging a loss — "why did the system buy ASML on
+2024-03-12?" — has no audit trail beyond "CoreStrategy emitted a
+proposal". Specifically:
+
+- Which strategy version produced the signal.
+- The signal's textual rationale (e.g., "yield 5.2% > 4.5%
+  threshold; payout 55% < 70%; dividend history 18y").
+- The risk-engine verdict (which gates fired / passed).
+- The tax-gate decision (`expected_net_profit > 5x fees` math).
+- The originating ImprovementReport / RegistryEntry / git SHA.
+
+REQ_NF_LOG_001 covers the timestamping but the *content* is
+fragmented across strategy, risk, tax, and execution layers.
+
+### Scope
+
+A new `TradeRationale` frozen dataclass + plumbing through the
+trade-decision pipeline:
+
+- `trading_system/models/rationale.py`:
+  ```python
+  @dataclass(frozen=True, slots=True)
+  class TradeRationale:
+      trade_id: TradeId
+      strategy_id: StrategyId
+      strategy_version: str           # git sha or registry entry id
+      signal_reason: str              # strategy's free-form rationale
+      risk_approval: dict[str, str]   # gate name -> verdict reason
+      tax_gate_decision: str          # net_profit vs fees * mult
+      improvement_report_id: str      # link back to meta-loop output
+      decided_at: datetime
+  ```
+- `trading_system/strategies/protocol.py` extension — optional
+  `rationale_for(proposal) -> str` method; default returns empty
+  string. Existing strategies opt in incrementally.
+- `trading_system/risk/engine.py` — `RiskEngine.pre_trade` returns
+  `ValidationResult` already; we extend it with a structured
+  `gates: dict[str, str]` field so the rationale can record each
+  gate's verdict.
+- `trading_system/backtesting/engine.py` — assembles the
+  `TradeRationale` row at the same point it emits `Trade` rows;
+  appends to a new `rationales: list[TradeRationale]` field on
+  `BacktestResult`.
+- `trading_system/analytics/engine.py` —
+  `Analytics.rationale_for(trade_id) -> Option[TradeRationale]`.
+
+### Affected artifacts
+
+- **SRS:** new §3.19 — Trade Rationale. `REQ_F_RAT_001`
+  (every trade carries a rationale), `REQ_F_RAT_002` (rationale
+  shape — fields above), `REQ_F_RAT_003` (rationale frozen +
+  audit-immutable), `REQ_F_RAT_004` (rationale persists alongside
+  the trade for the audit log), `REQ_F_RAT_005` (link to
+  ImprovementReport / RegistryEntry).
+- **SDS:** new `REQ_SDS_RAT_001` — rationale flows through the
+  trade-decision pipeline (REQ_SDS_FLO_001 extension); each layer
+  writes its slice.
+- **SDD:** continuation `REQ_SDD_RAT_001..003` — frozen-dataclass
+  invariants, gate-name vocabulary, persistence wiring.
+- **Test Plan:** new `TC_RAT_*` group covering rationale assembly
+  on every trade, gate-verdict capture, analytics lookup, frozen
+  invariants.
+- **Code modules:** new `models/rationale.py`; extensions to
+  strategies / risk / backtesting / analytics.
+
+### Open questions
+
+1. **Per-gate verdict text.** Free-form vs enum? Recommendation:
+   structured `dict[gate_name, reason_string]` where gate names
+   are pinned (e.g., `tax_gate`, `risk_size`, `risk_class_cap`,
+   `risk_correlation`); reason strings free-form but conventionally
+   `"<metric>=<value>; threshold=<value>; verdict=<pass|reject>"`.
+2. **Storage.** v1 — in-memory list on `BacktestResult`; live —
+   persisted via CR-008 in a `trade_rationales` table keyed on
+   `trade_id`.
+3. **Strategy opt-in.** A strategy without a `rationale_for`
+   override still produces a `TradeRationale` with an empty
+   `signal_reason`. Should we panic on an empty rationale, or
+   accept the empty default? Recommendation: accept; flag in the
+   ImprovementReport so operators see which strategies skipped
+   rationale text.
+
+### Notes / discussion
+
+- **Why now.** Phase-5 demo runs end-to-end but a loss is opaque
+  past the trade table. Phase 6 cannot ship without this — a
+  Phase-6 deployment with 30+ open positions and a drawdown
+  surprise needs the audit trail to triage.
+- **Relationship to other CRs.**
+  - **CR-008 (persistence)** — natural backing store; this CR
+    ships an in-memory version compatible with the SQLite
+    migration.
+  - **CR-002 (hypothesis layer)** — each rationale links back to
+    the hypothesis_id that motivated the strategy if one exists;
+    no new dependency for v1.
+  - **CR-004 (web UI)** — natural consumer; the rationale row is
+    the per-trade drill-down.
 
 ---
 

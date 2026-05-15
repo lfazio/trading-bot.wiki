@@ -695,6 +695,58 @@ algorithms are deferred to the SDD.
   hypothesis-to-strategy linkage as part of the auto-generated table.
 - **Covers:** REQ_F_QNT_001..006, REQ_NF_QNT_001..002.
 
+### 3.27 `regime/` — L3 — Market-regime detector + transition tracker (CR-013)
+- **Purpose:** the canonical source of `MarketRegime` for the runtime. Sits at L3
+  alongside `phase_engine/` / `capital_flow/` (consumers at L3+ — sector rotator,
+  structured-products admission gate, risk-engine regime gate — read from here
+  rather than computing their own classification).
+- **Sub-components:**
+  - `detector.py` — `RegimeDetector.evaluate(bars) -> MarketRegime`. Pure
+    function of the input bar history + the frozen `RegimeConfig`; no
+    portfolio / broker / time-of-day dependencies (REQ_SDS_RGM_002). The
+    tie-break order tuple `RULE_ORDER = ("HIGH_VOL", "BEAR", "BULL", "SIDEWAYS")`
+    SHALL be a public module-level constant so tests can assert on it without
+    instrumenting the implementation.
+  - `transition.py` — `TransitionTracker` carries a `(current_regime,
+    consecutive_count)` cursor; `observe(regime, at)` increments the count
+    when the regime matches the cursor, resets the count + cursor when it
+    flips, and emits `TransitionEvent(from_regime, to_regime, at, confirmation_periods)`
+    when the count reaches `confirmation_periods`. The cursor SHALL be the
+    single mutable element of the package; the rest is pure.
+  - `config.py` — `RegimeConfig` frozen dataclass; `load_or_exit` returns
+    documented defaults when `config/regime.yaml` is absent (REQ_F_RGM_006).
+  - `bar_source.py` — `BarSource` Protocol returning `Sequence[Bar]` for the
+    detector. v1 ships `SyntheticEUComposite` (derives from screener output;
+    no extra data dep) and consumes the existing `MarketDataProvider` for
+    benchmark-index series (operator-configurable in `regime.yaml`).
+- **Wiring:**
+  - The main loop calls `detector.evaluate(bars)` once per tick boundary
+    (after market-data ingestion, before strategies). The resulting
+    `MarketRegime` flows to existing consumers (sector_rotator,
+    structured_products.admit, risk-engine regime gate) unchanged — they
+    just stop receiving hand-set inputs.
+  - `TransitionTracker.observe(regime, at)` runs in the same loop step;
+    any emitted `TransitionEvent` is handed to `safety.SafetyLayer.raise_trigger`
+    with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`.
+    No Protocol changes to `SafetyLayer`.
+- **Persistence:** transition history persists through CR-008. A new
+  `TransitionRepository` slot reserved under `persistence.repositories.regime`
+  for the Phase-5 implementation; schema is `transitions(account_id,
+  from_regime, to_regime, at, confirmation_periods, snapshot_id)` and lands
+  via migration `0002_regime.sql`.
+- **Configuration:** new `config/regime.yaml` — the 12th YAML (REQ_SDS_CFG_001
+  amended in this cascade). Schema: `ma_short` (default 50), `ma_long`
+  (default 200), `vol_window` (default 60), `vol_high_percentile` (default
+  0.90), `vol_low_percentile` (default 0.75), `sideways_threshold` (default
+  0.02), `confirmation_periods` (default 2), `bar_source` (`"synthetic_eu"`
+  default; alternatives loaded from a benchmark-index symbol when
+  CR-009-cached). Loaded once and frozen (REQ_SDS_INT_004).
+- **Determinism / replay:** REQ_NF_RGM_001 — `detector.evaluate(bars)` is a
+  pure function; `TransitionTracker.observe` is deterministic given an
+  identical observation sequence. Round-tripping a `TransitionEvent` through
+  `TransitionRepository` preserves structural equality (REQ_NF_PER_001 family).
+- **Covers:** REQ_F_RGM_001..006, REQ_NF_RGM_001.
+
 ---
 
 ## 4. External Interfaces
@@ -1059,6 +1111,13 @@ CR-002 cascade (design-only — code Phase 6). These design REQs constrain the `
 - **REQ_SDS_QNT_003** — `HypothesisLibrary` SHALL be the read/write surface over CR-008's `HypothesisRepository`. Mutating methods: `store(hypothesis) -> Result[None, str]` (PENDING insertion only — a duplicate id SHALL surface as `Err("hypothesis:duplicate_id:<id>")`); `transition(hypothesis_id, new_state, reason) -> Result[None, str]` (records an audit row). Reading methods: `get(id)`, `list_by_state(state)`, `list_for_strategy(strategy_id)` returning the hypotheses contributing to a shipped strategy. All reads SHALL be sorted by `created_at` ASC for deterministic iteration (REQ_NF_QNT_002). *Derives from: REQ_F_QNT_001, REQ_F_QNT_002, REQ_F_QNT_005, REQ_F_PER_002.* *V: T*
 - **REQ_SDS_QNT_004** — Overfitting gates SHALL be pure functions exposed by `overfitting.py` and consumed by the existing optimizer (`strategy_lab/optimizer.py`). The parameter-to-data ratio cap SHALL be configurable via `config/quant.yaml` (default `0.10`); the IC floor SHALL be configurable (default `0.30`). The optimizer's safe-self-improvement contract (REQ_F_MTO_006) SHALL evaluate gates in this order: existing `new_risk ≤ baseline_risk` + `new_return/risk > baseline` → CR-002's `n_params/n_train_periods ≤ ratio_max` → IC floor → adjusted Sharpe substituted into the score (REQ_F_MTO_003 weights unchanged). *Derives from: REQ_F_QNT_006, REQ_F_MTO_003, REQ_F_MTO_006.* *V: T*
 
+### 8.14 Regime detection — `REQ_SDS_RGM`
+
+CR-013 cascade (full Phase-5 cascade). These design REQs constrain the `regime/` sub-package introduced in §3.27.
+
+- **REQ_SDS_RGM_001** — `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` consumed by the runtime. The sector rotator (REQ_F_SCT_002 / `wealth_ops/sector_rotator/`), structured-products admission (REQ_F_STP_003 / REQ_F_STP_004 / `structured_products/`), and the risk-engine regime gate (`risk/regime_gate.py`) SHALL receive `MarketRegime` as an input rather than computing their own classification. The detector SHALL NOT be imported by L1 / L2 modules; only L3+ runtime layers consume it. *Derives from: REQ_F_RGM_001, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_RGM_002** — `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfolio reference, no broker handle, no clock access. Inputs SHALL be exactly `(bars: Sequence[Bar], config: RegimeConfig)`. The transition tracker's mutable cursor SHALL be the single mutable element of the package; restart-resumability uses CR-008's `TransitionRepository` slot (the cursor is rehydrated from the latest persisted transition + the bars since). *Derives from: REQ_F_RGM_001, REQ_F_RGM_004, REQ_NF_RGM_001, REQ_SDS_MOD_010.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1112,3 +1171,4 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `a243820`     | Re-approved (CR-001 cascade Phase 2 — design-only, code Phase 6: §3.24 added — `notifications/` at L3. Sub-components: `channel` (NotificationChannel Protocol + narrowed AlertChannel sub-Protocol for KS), `payloads` (closed `{KillSwitchEvent, TradeApprovalRequest, Summary, AnomalyAlert, Error}` union), `approval` (ApprovalGate interposed between per-account risk and cross-account risk; default-deny on timeout), `digest` (SummaryPublisher with deterministic canonical body), `fanout` (parallel multi-channel dispatch with per-channel retry mirroring REQ_SDD_ERR_005), `channels/{local_log, email, whatsapp}` adapters. Wiring: `safety/alert_system.py` consumes `NotificationFanOut` so existing KS-only configs keep working (REQ_F_NOT_003). Config: 9th YAML `config/notifications.yaml` (REQ_SDS_CFG_001 amended). Persistence: approval-flow audit slot reserved under `persistence.repositories.approvals` for CR-001 Phase-6. New `REQ_SDS_NOT_001..004` in §8.11: L3 placement with AlertChannel as a narrowed sub-Protocol (REQ_SDS_NOT_001); evaluation order per-account risk → approval → cross-account risk → submit; approval is the only synchronous notification path (REQ_SDS_NOT_002); approval verifier reuses HmacOperatorTokenVerifier with CR-006's account-id claim (REQ_SDS_NOT_003); fan-out parallel + ordered observation + categorised log on failure (REQ_SDS_NOT_004). SRS REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003. SDS gate to SDD reopens for the notifications cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `dd82381`     | Re-approved (CR-004 cascade Phase 2 — design-only, code Phase 6: §3.25 added — `webui/` at L7 alongside `main.py` / `accounts/`. Sub-components: `api` (stdlib HTTP server — wsgiref or http.server; FastAPI / Flask deferred to a separate CR), `auth` (HmacOperatorTokenVerifier wrapper extended with CR-006 account-id claim), `schemas` (frozen-dataclass request/response shapes; canonical JSON serialisation), `routes/{live, summary, registry, backtests, improvements, accounts}` (one read endpoint per concern; one mutating endpoint — registry promotion), `job_queue` (in-process v1; jobs persisted through CR-008 so restart-safe), `idempotency` (CR-008-backed store keyed on (account_id, idempotency_key)), `spa/` (small HTMX bundle by default). Wiring: import-graph audit forbids reaching `execution/` / `BrokerAdapter` (REQ_F_WEB_007 mirror of REQ_F_PER_010); mutations emit CR-001 AnomalyAlerts. Config: 10th YAML `config/webui.yaml` (REQ_SDS_CFG_001 amended). Persistence: reuses CR-008 repositories; new `IdempotencyRepository` slot reserved for Phase-6. New `REQ_SDS_WEB_001..004` in §8.12: L7 placement + no-`execution/` import + stdlib HTTP only (REQ_SDS_WEB_001); promotion delegates to RegistryRepository — no inlined semantics (REQ_SDS_WEB_002); backtest jobs persist through CR-008 + run outside HTTP thread (REQ_SDS_WEB_003); idempotency persisted; canonical bodies for byte-identical replays (REQ_SDS_WEB_004). SRS REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002. SDS gate to SDD reopens for the web-UI cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `88f9569`     | Re-approved (CR-002 cascade Phase 2 — design-only, code Phase 6: §3.26 added — `strategy_lab/quant/` at L6 inside `strategy_lab/` so it inherits the existing offline-only boundary (REQ_NF_QNT_001 — no runtime import). Sub-components: `hypothesis` (Hypothesis dataclass + state enum + HypothesisResult), `library` (HypothesisLibrary over CR-008 HypothesisRepository; append-only; deterministic iteration), `validator` (five-gate ordering: structural / bounds / falsifiable / metric-alignment / dataset-sanity; first-fail short-circuit), `runner` (HypothesisRunner orchestrates validator → backtester → evaluator → library state transition), `generator_v2` (extends REQ_F_MTO_002 step 1 to consume VALIDATED hypotheses; legacy generator behind a config flag during Phase 6 migration), `overfitting` (pure functions: n_params_count, parameter_to_data_ratio, adjusted_sharpe, information_coefficient). Wiring: `strategy_lab/loop_controller.py` gains a step-zero hook; `ImprovementReport` carries hypothesis_ids per REQ_F_QNT_005; rejected hypotheses surface via existing ImprovementReport.rejection_reasons + CR-001 AnomalyAlert. Config: 11th YAML `config/quant.yaml` (REQ_SDS_CFG_001 amended) — bounds_table, parameter_to_data_max (default 0.10), ic_floor (default 0.30). Persistence: CR-008 HypothesisRepository slot reserved; Phase-6 migration 0004_quant.sql. New `REQ_SDS_QNT_001..004` in §8.13: L6 placement + import-graph audit (REQ_SDS_QNT_001); strict five-gate ordering + short-circuit on first fail; state transitions only via the validator path (REQ_SDS_QNT_002); HypothesisLibrary surface — store / transition / list_by_state / list_for_strategy with deterministic ordering (REQ_SDS_QNT_003); overfitting gates as pure functions consumed by the existing optimizer with config-driven thresholds (REQ_SDS_QNT_004). SRS REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002. SDS gate to SDD reopens for the quant-hypothesis cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-15 | Laurent Fazio  | wiki against `92f909f`     | Re-approved (CR-013 cascade Phase 2 — full Phase-5 cascade: §3.27 added — `regime/` at L3 alongside `phase_engine/` / `capital_flow/`. Sub-components: `detector` (pure function over bars + RegimeConfig; public RULE_ORDER constant for tie-break observability), `transition` (single mutable cursor; persistable via CR-008), `config` (frozen RegimeConfig with documented defaults), `bar_source` (Protocol with SyntheticEUComposite default — no extra data dep). Wiring: main loop calls detector.evaluate after market-data ingestion; sector rotator + structured-products + risk-engine regime gate consume the result; TransitionTracker.observe emits TransitionEvent into `safety.SafetyLayer.raise_trigger` with no Protocol changes. Config: 12th YAML `config/regime.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `TransitionRepository` slot reserved; migration 0002_regime.sql lands in the implementation slice. New `REQ_SDS_RGM_001..002` in §8.14: sole runtime regime source — consumers receive `MarketRegime` as input not computed (REQ_SDS_RGM_001); pure-function detector + persistable transition cursor (REQ_SDS_RGM_002). SRS REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001. SDS gate to SDD reopens for the regime cascade only. |

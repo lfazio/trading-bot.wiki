@@ -2021,6 +2021,197 @@ foundation (no Phase-5 migration runs now — schema is design-only).
 
 ---
 
+## 11.9 Web Interface (`webui/`) — REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004 (CR-004, design-only)
+
+Design-only — code lands in Phase 6. This section pins the HTTP server
+shape, the route catalogue, the auth wiring, the async-job pattern, and
+the idempotency / canonical-response invariants so the Phase-6 slice
+opens against settled contracts.
+
+```python
+# trading_system/webui/auth.py — REQ_F_WEB_005 / REQ_SDD_ACC_007
+@dataclass(slots=True)
+class WebAuth:
+    """HMAC-verifier wrapper that knows about CR-006 account-id claims."""
+
+    verifier: HmacOperatorTokenVerifier
+
+    def require_account(self, request: Request, account_id: AccountId)\
+        -> Result[None, str]:
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not self.verifier.verify(token, account_id=account_id):
+            return Err("registry:token_invalid")
+        return Ok(None)
+
+    def require_household(self, request: Request) -> Result[None, str]:
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        # "household" is the sentinel claim defined by REQ_SDD_ACC_007.
+        if not self.verifier.verify(token, account_id="household"):
+            return Err("registry:token_invalid")
+        return Ok(None)
+```
+
+```python
+# trading_system/webui/schemas.py — REQ_NF_WEB_002 canonical serialisation
+@dataclass(frozen=True, slots=True)
+class LiveStateResponse:
+    account_id: AccountId
+    as_of: datetime
+    ks_state: KillSwitchState
+    phase: Phase
+    open_positions_count: int
+    equity_after_tax: str   # canonical Decimal string
+    recent_decisions: tuple[DecisionLine, ...]
+
+# All response dataclasses ship with a render_canonical() helper that
+# produces sorted-key JSON with fixed timestamp + Decimal formatting,
+# so REQ_NF_WEB_002 byte-identical replays are exact.
+```
+
+```python
+# trading_system/webui/routes/registry.py — REQ_F_WEB_004 / REQ_SDS_WEB_002
+def post_promote(
+    request: Request,
+    strategy_id: StrategyId,
+    *,
+    auth: WebAuth,
+    registry: RegistryRepository,
+    verifier: HmacOperatorTokenVerifier,
+    fanout: NotificationFanOut,
+    idempotency: IdempotencyRepository,
+) -> JsonResponse:
+    body = request.json()
+    account_id = AccountId(body["account_id"])
+
+    # Idempotency check (REQ_F_WEB_008).
+    idem_key = request.headers.get("Idempotency-Key", "")
+    if idem_key:
+        prior = idempotency.lookup(account_id=account_id, key=idem_key)
+        if isinstance(prior, Ok):
+            return JsonResponse.from_canonical(prior.value)
+
+    # Auth check (REQ_F_WEB_005 / REQ_SDS_WEB_002).
+    match auth.require_account(request, account_id):
+        case Err(reason):
+            return JsonResponse.error(401, reason)
+        case Ok(_):
+            pass
+
+    operator_token = request.headers["X-Operator-Token"]
+    rationale = body["rationale"]
+
+    # Delegate to the persistence layer; HTTP does NOT inline semantics.
+    res = registry.request_promotion(
+        strategy_id,
+        operator_token,
+        verifier=verifier,
+        operator_id=body["operator_id"],
+        rationale=rationale,
+        account_id=account_id,
+    )
+    match res:
+        case Err(reason):
+            return JsonResponse.error(403 if reason == "registry:token_invalid" else 409, reason)
+        case Ok(_):
+            pass
+
+    # Notify operators (REQ_F_WEB_006).
+    fanout.dispatch(AnomalyAlert(
+        code="webui:registry_promotion",
+        severity="INFO",
+        account_id=account_id,
+        message=f"strategy {strategy_id} validated by {body['operator_id']}",
+        at=now(),
+    ))
+
+    # Build canonical response + record idempotency.
+    response = {"promoted": True, "strategy_id": str(strategy_id)}
+    if idem_key:
+        idempotency.record(account_id=account_id, key=idem_key, response=response)
+    return JsonResponse.from_canonical(response)
+```
+
+```python
+# trading_system/webui/job_queue.py — REQ_F_WEB_009 / REQ_SDS_WEB_003
+@dataclass(slots=True)
+class JobQueue:
+    """In-process v1 (single-operator MVP). Jobs persist through CR-008
+    so the queue survives a restart."""
+
+    repo: BacktestJobRepository           # CR-008 Phase-6 slot
+    backtest_repo: BacktestResultRepository
+    engine: BacktestEngine                # offline; never touches BrokerAdapter
+
+    def submit(self, spec: BacktestSpec, *, account_id: AccountId) -> JobId:
+        job_id = JobId(uuid4().hex)
+        self.repo.create(job_id, spec, account_id=account_id, status="queued")
+        spawn(self._run, job_id)
+        return job_id
+
+    def status(self, job_id: JobId) -> Result[JobStatus, str]:
+        return self.repo.get_status(job_id)
+
+    def _run(self, job_id: JobId) -> None:
+        spec = self.repo.get_spec(job_id).unwrap()
+        self.repo.set_status(job_id, "running")
+        try:
+            result = self.engine.run(spec)
+        except Exception as e:
+            self.repo.set_status(job_id, f"failed:{e}")
+            return
+        # Persist through the existing repository (REQ_F_PER_007).
+        self.backtest_repo.archive(
+            result,
+            strategy_id=spec.strategy_id,
+            git_sha=spec.git_sha,
+            config_hash=spec.config_hash,
+            seed=spec.seed,
+            account_id=spec.account_id,
+        )
+        self.repo.set_status(job_id, "succeeded")
+```
+
+```python
+# trading_system/webui/idempotency.py — REQ_F_WEB_008 / REQ_SDS_WEB_004
+@dataclass(slots=True)
+class IdempotencyStore:
+    """CR-008-backed; survives restarts."""
+
+    repo: IdempotencyRepository           # CR-008 Phase-6 slot
+    ttl_seconds: int = 86_400
+
+    def lookup(
+        self, *, account_id: AccountId, key: str
+    ) -> Result[dict, str]:
+        return self.repo.get(account_id=account_id, key=key, ttl_seconds=self.ttl_seconds)
+
+    def record(
+        self, *, account_id: AccountId, key: str, response: dict
+    ) -> Result[None, str]:
+        return self.repo.put(account_id=account_id, key=key, response=response)
+```
+
+**HTTP server shape (REQ_F_WEB_001 / REQ_SDS_WEB_001).** The bundled
+implementation is `wsgiref.simple_server` (dev) and `http.server` (thin
+worker). The trading process spawns the HTTP server in a child process /
+thread so an HTTP crash does not propagate (REQ_NF_WEB_001). A
+kill-the-webui regression test SHALL kill the HTTP child while the
+trading process runs and verify trade decisions continue unaffected.
+
+**Import-graph audit (REQ_F_WEB_007).** A test SHALL walk every `.py` file
+under `trading_system/webui/` and assert that none of them import from
+`trading_system.execution`, `BrokerAdapter`, or any concrete broker
+adapter class. Mirrors the existing REQ_F_PER_010 audit for the
+persistence layer.
+
+**Persistence integration (REQ_F_WEB_010).** Two new repositories join
+CR-008 in Phase 6: `BacktestJobRepository` (job header / status) and
+`IdempotencyRepository` (idempotency-store). The schema slots are
+reserved here; Phase-6 migration adds `0003_webui.sql` against the
+already-shipped CR-008 foundation. No Phase-5 migration runs now.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -2214,6 +2405,19 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_NOT_007** — `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL load credentials from environment variables only (`.env` discipline, never hardcoded). Channel constructors SHALL accept the variable *name* not the resolved value; on instantiation the channel SHALL read the variable lazily. Log records SHALL NEVER include credential payloads — neither raw nor partial. The `LocalLogChannel` SHALL be the always-available conformance baseline and SHALL pass the Protocol regardless of network state. *Derives from: REQ_F_NOT_002, REQ_NF_NOT_003, REQ_SDS_INT_004.* *V: T, I*
 - **REQ_SDD_NOT_008** — The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended to nine YAMLs) SHALL be loaded at startup via `NotificationsConfig.load_or_exit`. Absent file SHALL synthesise a single-channel `LocalLogChannel` configuration so deployments without remote-notification credentials remain functional. The schema SHALL be loaded once and frozen (REQ_SDS_INT_004); runtime mutation is forbidden. *Derives from: REQ_F_NOT_002, REQ_SDS_CFG_001, REQ_SDS_INT_004.* *V: T*
 
+### 13.19 Web interface — `REQ_SDD_WEB` (CR-004)
+
+Design-only. Code lands in Phase 6.
+
+- **REQ_SDD_WEB_001** — `webui/api.py` SHALL host the HTTP server using a stdlib backend (`wsgiref.simple_server` for dev / single-operator MVP; `http.server` for a thin worker). The trading process SHALL spawn the HTTP server in a child process or thread; an HTTP-side crash SHALL NOT propagate to the trade-execution path. A kill-the-webui regression test SHALL kill the HTTP child while the trading process runs and verify decisions continue. *Derives from: REQ_F_WEB_001, REQ_NF_WEB_001, REQ_SDS_WEB_001.* *V: T*
+- **REQ_SDD_WEB_002** — `webui/auth.py.WebAuth` SHALL expose `require_account(request, account_id)` and `require_household(request)` middlewares. Tokens SHALL arrive in the `Authorization: Bearer <token>` header; the verifier SHALL be `HmacOperatorTokenVerifier` extended with CR-006's `account_id` claim (REQ_SDD_ACC_007). Token verification failures SHALL surface as `Err("registry:token_invalid")` — the existing closed-set error category, no new code. Read endpoints accept either `require_account(target_id)` OR `require_household` per route; the sole mutating endpoint `POST /registry/{strategy_id}/promote` SHALL require `require_account` with matching claim. *Derives from: REQ_F_WEB_005, REQ_SDS_WEB_002, REQ_SDD_ACC_007, REQ_SDD_PER_003.* *V: T*
+- **REQ_SDD_WEB_003** — `POST /registry/{strategy_id}/promote` SHALL delegate to `RegistryRepository.request_promotion` without inlining the promotion semantics; the HTTP layer SHALL only translate JSON ⇄ Python and surface categorised `Err` strings as HTTP error responses (`401` for `registry:token_invalid`, `409` for `registry:already_validated` / `registry:not_found`, `500` for persistence-layer errors). On `Ok`, the route SHALL emit an `AnomalyAlert(code="webui:registry_promotion", severity="INFO", ...)` via `NotificationFanOut` so operators receive a remote notification (REQ_F_WEB_006). *Derives from: REQ_F_WEB_004, REQ_F_WEB_006, REQ_SDS_WEB_002, REQ_F_PER_006.* *V: T*
+- **REQ_SDD_WEB_004** — `IdempotencyStore.lookup(account_id, key)` SHALL return `Ok(prior_response)` if a matching record exists within `ttl_seconds` (default 24 hours); the route SHALL short-circuit and return that response byte-identically without re-executing the mutation. `IdempotencyStore.record(account_id, key, response)` SHALL persist the response through `IdempotencyRepository` (CR-008 Phase-6 slot) so the cache survives a restart. The TTL SHALL be configurable in `config/webui.yaml`. *Derives from: REQ_F_WEB_008, REQ_SDS_WEB_004.* *V: T*
+- **REQ_SDD_WEB_005** — Async backtest submission SHALL go through `JobQueue.submit(spec)` which: (a) creates an entry in `BacktestJobRepository` (CR-008 Phase-6 slot) keyed on a freshly-minted `JobId`, (b) sets status `queued`, (c) spawns the worker. The worker SHALL run the engine offline (no broker call, no live data) and SHALL archive the result through `BacktestResultRepository.archive` keyed on `(strategy_id, git_sha, config_hash, seed)`. `GET /backtests/{job_id}` SHALL serve status by reading the same repository; `GET /backtests/{job_id}/result` SHALL serve the archived `BacktestResult` after the status is `succeeded`. *Derives from: REQ_F_WEB_003, REQ_F_WEB_009, REQ_SDS_WEB_003, REQ_F_PER_007.* *V: T*
+- **REQ_SDD_WEB_006** — Every `webui/routes/*.py` file SHALL satisfy an import-graph audit: AST walk SHALL find zero imports of `trading_system.execution`, `LocalBrokerAdapter`, or any module under `trading_system.execution.*`. The audit SHALL be a regression test (mirrors REQ_F_PER_010's persistence-layer audit). *Derives from: REQ_F_WEB_007, REQ_SDS_WEB_001.* *V: T, I*
+- **REQ_SDD_WEB_007** — Every response dataclass under `webui/schemas.py` SHALL expose a `render_canonical()` helper producing sorted-key JSON with: (a) `Decimal` values via `str(d.normalize())`; (b) `datetime` values in ISO-8601 with UTC offset; (c) `None` omitted (not emitted as `null`) so unspecified fields don't break replay byte-equality. The HTTP envelope's `request_id` and `server_timestamp` fields SHALL be appended OUTSIDE the canonical body so they don't violate REQ_NF_WEB_002's byte-identical replay contract. *Derives from: REQ_NF_WEB_002, REQ_F_WEB_010.* *V: T*
+- **REQ_SDD_WEB_008** — `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended). It SHALL carry `host`, `port`, `tls_cert_path`, `tls_key_path`, `operator_token_ttl_seconds`, `idempotency_ttl_seconds`, `job_queue_max`, `cors_origins` (default: empty — same-origin only). `WebUIConfig.load_or_exit` SHALL load it once and freeze (REQ_SDS_INT_004); runtime mutation forbidden. Absent file SHALL fail-fast at startup — there is no "default" web-UI deployment because operators MUST opt in (TLS cert paths are deployment-specific). *Derives from: REQ_F_WEB_001, REQ_SDS_CFG_001, REQ_SDS_INT_004.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -2295,3 +2499,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-14 | Laurent Fazio  | wiki against `24b1907`     | Re-approved (CR-008 Phase 3: §11.6 added — `persistence/` pseudo-code: `Connection` wrapper (the only sqlite3 caller), `MigrationRunner` (idempotent + SHA-locked + --dry-run), `PortfolioRepository` (append_equity_point / equity_curve / upsert_position / positions per-method), `RegistryRepository` (token-authenticated request_promotion), `BacktestResultRepository` (archive / lookup keyed on sha+config+seed), `KillSwitchSnapshotRepository` (FileSnapshotSink drop-in), `mappers` (Decimal-as-TEXT, datetime-as-ISO-8601), and `0001_init.sql` with account_id columns on every table. New design rules in §13.16: `REQ_SDD_PER_001` (only Connection imports sqlite3 + PRAGMA order pinned), `REQ_SDD_PER_002` (BEGIN IMMEDIATE + COMMIT/ROLLBACK; single writer; reads on per-process connections), `REQ_SDD_PER_003` (pure mappers; Decimal(str()) on read; closed Err-category set), `REQ_SDD_PER_004` (MigrationRunner SHA-locks applied files), `REQ_SDD_PER_005` (request_promotion HMAC verifier + audit row with token-hash, never the token), `REQ_SDD_PER_006` (BacktestResultRepository.lookup round-trips bit-identically), `REQ_SDD_PER_007` (KillSwitchSnapshotRepository as default SnapshotSink behind a config toggle), `REQ_SDD_PER_008` (every table carries `account_id` with `DEFAULT 'default'` so CR-006 Phase-6 is code-only). SRS-level REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004. SDD gate to Test Plan reopens for the persistence cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `d944e73`     | Re-approved (CR-004 Phase 3 — design-only, code Phase 6: §11.9 added — `webui/` pseudo-code: `WebAuth` (HmacOperatorTokenVerifier wrapper with account-id claim parsing; `require_account` / `require_household` middlewares), canonical-JSON response dataclasses (`render_canonical()` produces byte-identical bodies after sort-keys + Decimal-string + UTC ISO normalisation), `routes/registry.post_promote` (delegates to RegistryRepository.request_promotion — no inlined semantics; emits AnomalyAlert on Ok), `JobQueue` (in-process v1; jobs persisted via CR-008 BacktestJobRepository slot; worker archives via BacktestResultRepository), `IdempotencyStore` (CR-008-backed; ttl 24h default). HTTP server is stdlib (wsgiref / http.server); spawned in a child process so HTTP crash doesn't propagate (REQ_NF_WEB_001 kill-the-webui regression test). Import-graph audit forbids reaching execution/ (mirrors REQ_F_PER_010). New design rules in §13.19: `REQ_SDD_WEB_001` (stdlib HTTP, child-process isolation), `REQ_SDD_WEB_002` (Bearer header + WebAuth + existing registry:token_invalid category), `REQ_SDD_WEB_003` (promote delegates; 401/409/500 HTTP mapping; AnomalyAlert on Ok), `REQ_SDD_WEB_004` (idempotency lookup short-circuits with byte-identical replay; persisted), `REQ_SDD_WEB_005` (JobQueue.submit + worker pattern; archive via BacktestResultRepository), `REQ_SDD_WEB_006` (import-graph audit for execution/), `REQ_SDD_WEB_007` (canonical JSON helpers; envelope outside the canonical body), `REQ_SDD_WEB_008` (config/webui.yaml — 10th YAML; absent file fails fast because TLS paths are deployment-specific). SRS-level REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004. SDD gate to Test Plan reopens for the web-UI cascade only. |

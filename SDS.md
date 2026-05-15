@@ -627,6 +627,74 @@ algorithms are deferred to the SDD.
   invariant.
 - **Covers:** REQ_F_WEB_001..010, REQ_NF_WEB_001..002.
 
+### 3.26 `strategy_lab/quant/` — L6 — Hypothesis-driven research (CR-002)
+- **Purpose:** the formal hypothesis stage of the meta-loop. Sits at L6
+  inside `strategy_lab/` so it inherits the existing offline-only
+  boundary (REQ_SDS_MOD_014 / REQ_SDS_FLO_004) — the runtime SHALL never
+  import `strategy_lab/quant/`. Closes the gap between Claude's
+  qualitative reasoning (which can produce overfitted or unfalsifiable
+  claims) and the deterministic Python backtester by interposing a
+  validator + overfitting-aware scorer.
+- **Sub-components:**
+  - `hypothesis.py` — `Hypothesis` frozen dataclass with the fields
+    enumerated in REQ_F_QNT_001; `HypothesisId` newtype; `HypothesisState`
+    StrEnum (`PENDING` / `VALIDATED` / `REJECTED`); `HypothesisResult`
+    frozen dataclass carrying `(hypothesis_id, outcome, confidence_band,
+    decided_at, rejection_reason)`.
+  - `library.py` — `HypothesisLibrary` over CR-008's
+    `HypothesisRepository`; insertion is append-only, state transitions
+    record audit rows; reads are sorted by `created_at` for deterministic
+    iteration.
+  - `validator.py` — `HypothesisValidator` runs the five gates in order
+    (structural → bounds → falsifiable → metric-alignment →
+    dataset-sanity); each gate is a pure function over `Hypothesis`
+    content + the operator-loaded bounds tables (`config/quant.yaml`).
+    Errors surface as the closed set defined in REQ_F_QNT_004.
+  - `runner.py` — `HypothesisRunner` orchestrates validator → backtester
+    → evaluator → library state update. Wraps the existing
+    `strategy_lab/backtester` so the runtime view of the meta-loop is
+    unchanged.
+  - `generator_v2.py` — extends the existing generator (REQ_F_MTO_002
+    step 1) to consume VALIDATED hypotheses instead of raw operator
+    intent. The legacy generator path stays available behind a config
+    flag during Phase 6 migration.
+  - `overfitting.py` — pure functions: `n_params_count(strategy)`,
+    `parameter_to_data_ratio(metrics)`, `adjusted_sharpe(metrics)`,
+    `information_coefficient(train, oos)`. The optimizer's
+    safe-self-improvement gate (REQ_F_MTO_006) consumes the adjusted
+    Sharpe and the IC.
+- **Wiring:**
+  - `strategy_lab/loop_controller.py` SHALL gain a step-zero hook:
+    every cycle starts by polling `HypothesisLibrary` for any PENDING
+    hypotheses, running them through `HypothesisRunner`, and then
+    proceeding into the existing pipeline with the now-VALIDATED set.
+  - `ImprovementReport` (REQ_F_MTO_007) SHALL carry the
+    `hypothesis_ids` tuple introduced by REQ_F_QNT_005.
+- **Configuration:** new `config/quant.yaml` — the 11th YAML
+  (REQ_SDS_CFG_001 amended). Schema: `bounds_table` (mapping field
+  names to plausible ranges, e.g., `dividend_yield: [0.0, 0.5]`);
+  `parameter_to_data_max` (default `0.10`); `ic_floor` (default `0.30`).
+  Loaded once at startup; frozen (REQ_SDS_INT_004).
+- **Persistence:** v1 consumes CR-008's `HypothesisRepository` slot
+  reserved in §3.22; the table schema (hypothesis row + state-transition
+  audit rows) is finalised by the Phase-6 migration `0004_quant.sql`.
+  No Phase-5 migration runs now — design-only.
+- **Determinism / replay:** REQ_NF_QNT_002 — `HypothesisRunner.run(
+  hypothesis, dataset, seed)` SHALL produce a `HypothesisResult` that
+  is bit-identical across replays for the same triple. Validator
+  outcomes are pure functions of `Hypothesis` content + the frozen
+  bounds tables.
+- **Offline-only invariant:** REQ_NF_QNT_001 — no runtime module SHALL
+  import `strategy_lab/quant/`. Enforced by an import-graph audit
+  mirroring REQ_F_PER_010 / REQ_F_WEB_007.
+- **Operator visibility:** rejected hypotheses surface to operators
+  through the existing `ImprovementReport.rejection_reasons` channel
+  AND the CR-001 notification fan-out (an `AnomalyAlert` with
+  `severity="INFO"` is emitted when a hypothesis is rejected by the
+  validator). The wiki Traceability report SHALL display the
+  hypothesis-to-strategy linkage as part of the auto-generated table.
+- **Covers:** REQ_F_QNT_001..006, REQ_NF_QNT_001..002.
+
 ---
 
 ## 4. External Interfaces
@@ -982,6 +1050,15 @@ CR-004 cascade (design-only — code Phase 6). These design REQs constrain the `
 - **REQ_SDS_WEB_003** — Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which persists the job header through CR-008 so a process restart does not lose pending work. Job execution SHALL run outside the HTTP request thread (background worker) and SHALL write its result through `BacktestResultRepository.archive` (REQ_F_PER_007) keyed on `(strategy_id, git_sha, config_hash, seed)`. The HTTP `GET /backtests/{job_id}` endpoint SHALL serve status + result by reading the same repositories — no duplicate state in `webui/`. *Derives from: REQ_F_WEB_003, REQ_F_WEB_009, REQ_F_PER_007.* *V: T*
 - **REQ_SDS_WEB_004** — Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be keyed on `(account_id, idempotency_key)`; retries with the same key within the TTL SHALL return the original response body byte-identically without re-executing the mutation. The HTTP envelope (server timestamp, request id) SHALL be the only allowed difference across replays — REQ_NF_WEB_002 covers the canonical-body invariant. Read responses SHALL also be canonicalised so a fixed `(account_id, as_of)` produces byte-identical bodies. *Derives from: REQ_F_WEB_008, REQ_NF_WEB_002, REQ_F_PER_010.* *V: T*
 
+### 8.13 Quant hypothesis layer — `REQ_SDS_QNT`
+
+CR-002 cascade (design-only — code Phase 6). These design REQs constrain the `strategy_lab/quant/` sub-package introduced in §3.26.
+
+- **REQ_SDS_QNT_001** — `strategy_lab/quant/` SHALL sit at L6 inside `strategy_lab/`. The runtime (L7 `main.py` + L7 `webui/` + lower layers) SHALL NEVER import any module under `strategy_lab/quant/` — verified by an import-graph audit mirroring REQ_F_PER_010 / REQ_F_WEB_007. The package SHALL inherit the existing meta-loop's offline-only contract (REQ_SDS_MOD_014 / REQ_SDS_FLO_004). *Derives from: REQ_F_QNT_003, REQ_NF_QNT_001, REQ_SDS_MOD_014, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_QNT_002** — `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL invoke the five validator gates in the strict order `structural → bounds → falsifiable → metric_alignment → dataset_sanity`. The first failing gate SHALL short-circuit; subsequent gates SHALL NOT execute. A rejected hypothesis SHALL transition `PENDING → REJECTED` and persist with the rejection reason; the backtester SHALL NOT run. A passing hypothesis SHALL move to the backtester + evaluator pipeline (REQ_F_MTO_002 steps 3-7) and SHALL transition `PENDING → VALIDATED` only if the evaluator's overfitting gates (REQ_F_QNT_006) also pass. *Derives from: REQ_F_QNT_003, REQ_F_QNT_004, REQ_F_MTO_002.* *V: T*
+- **REQ_SDS_QNT_003** — `HypothesisLibrary` SHALL be the read/write surface over CR-008's `HypothesisRepository`. Mutating methods: `store(hypothesis) -> Result[None, str]` (PENDING insertion only — a duplicate id SHALL surface as `Err("hypothesis:duplicate_id:<id>")`); `transition(hypothesis_id, new_state, reason) -> Result[None, str]` (records an audit row). Reading methods: `get(id)`, `list_by_state(state)`, `list_for_strategy(strategy_id)` returning the hypotheses contributing to a shipped strategy. All reads SHALL be sorted by `created_at` ASC for deterministic iteration (REQ_NF_QNT_002). *Derives from: REQ_F_QNT_001, REQ_F_QNT_002, REQ_F_QNT_005, REQ_F_PER_002.* *V: T*
+- **REQ_SDS_QNT_004** — Overfitting gates SHALL be pure functions exposed by `overfitting.py` and consumed by the existing optimizer (`strategy_lab/optimizer.py`). The parameter-to-data ratio cap SHALL be configurable via `config/quant.yaml` (default `0.10`); the IC floor SHALL be configurable (default `0.30`). The optimizer's safe-self-improvement contract (REQ_F_MTO_006) SHALL evaluate gates in this order: existing `new_risk ≤ baseline_risk` + `new_return/risk > baseline` → CR-002's `n_params/n_train_periods ≤ ratio_max` → IC floor → adjusted Sharpe substituted into the score (REQ_F_MTO_003 weights unchanged). *Derives from: REQ_F_QNT_006, REQ_F_MTO_003, REQ_F_MTO_006.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1034,3 +1111,4 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `fc4df1c`     | Re-approved (CR-006 cascade Phase 2 — design-only, code Phase 6: §3.23 added — `accounts/` as L7 multi-account orchestration; sub-components `account`, `registry`, `tax_model` (TaxModel Protocol + FranceCTOTaxModel default), `group` (PortfolioGroup read-only aggregator), `cross_account_risk` (single-asset concentration gate), `household_drawdown_trigger`. Backwards compatibility pinned: no `accounts.yaml` ⇒ single `Account("default")` from existing `system.yaml`/`phases.yaml`/`risk.yaml`; dashboard view unchanged. New `REQ_SDS_ACC_001..004` in §8.10: L7-only placement so lower modules stay account-unaware (REQ_SDS_ACC_001); deterministic lex-by-id tick fan-out with household aggregation computed once per tick boundary (REQ_SDS_ACC_002); `TaxModel` Protocol with France CTO as default and per-account binding loaded at startup (REQ_SDS_ACC_003); cross-account concentration gate runs after per-account risk gates and is a no-op in single-account deployments (REQ_SDS_ACC_004). SRS REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001. SDS gate to SDD reopens for the multi-account cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `a243820`     | Re-approved (CR-001 cascade Phase 2 — design-only, code Phase 6: §3.24 added — `notifications/` at L3. Sub-components: `channel` (NotificationChannel Protocol + narrowed AlertChannel sub-Protocol for KS), `payloads` (closed `{KillSwitchEvent, TradeApprovalRequest, Summary, AnomalyAlert, Error}` union), `approval` (ApprovalGate interposed between per-account risk and cross-account risk; default-deny on timeout), `digest` (SummaryPublisher with deterministic canonical body), `fanout` (parallel multi-channel dispatch with per-channel retry mirroring REQ_SDD_ERR_005), `channels/{local_log, email, whatsapp}` adapters. Wiring: `safety/alert_system.py` consumes `NotificationFanOut` so existing KS-only configs keep working (REQ_F_NOT_003). Config: 9th YAML `config/notifications.yaml` (REQ_SDS_CFG_001 amended). Persistence: approval-flow audit slot reserved under `persistence.repositories.approvals` for CR-001 Phase-6. New `REQ_SDS_NOT_001..004` in §8.11: L3 placement with AlertChannel as a narrowed sub-Protocol (REQ_SDS_NOT_001); evaluation order per-account risk → approval → cross-account risk → submit; approval is the only synchronous notification path (REQ_SDS_NOT_002); approval verifier reuses HmacOperatorTokenVerifier with CR-006's account-id claim (REQ_SDS_NOT_003); fan-out parallel + ordered observation + categorised log on failure (REQ_SDS_NOT_004). SRS REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003. SDS gate to SDD reopens for the notifications cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `dd82381`     | Re-approved (CR-004 cascade Phase 2 — design-only, code Phase 6: §3.25 added — `webui/` at L7 alongside `main.py` / `accounts/`. Sub-components: `api` (stdlib HTTP server — wsgiref or http.server; FastAPI / Flask deferred to a separate CR), `auth` (HmacOperatorTokenVerifier wrapper extended with CR-006 account-id claim), `schemas` (frozen-dataclass request/response shapes; canonical JSON serialisation), `routes/{live, summary, registry, backtests, improvements, accounts}` (one read endpoint per concern; one mutating endpoint — registry promotion), `job_queue` (in-process v1; jobs persisted through CR-008 so restart-safe), `idempotency` (CR-008-backed store keyed on (account_id, idempotency_key)), `spa/` (small HTMX bundle by default). Wiring: import-graph audit forbids reaching `execution/` / `BrokerAdapter` (REQ_F_WEB_007 mirror of REQ_F_PER_010); mutations emit CR-001 AnomalyAlerts. Config: 10th YAML `config/webui.yaml` (REQ_SDS_CFG_001 amended). Persistence: reuses CR-008 repositories; new `IdempotencyRepository` slot reserved for Phase-6. New `REQ_SDS_WEB_001..004` in §8.12: L7 placement + no-`execution/` import + stdlib HTTP only (REQ_SDS_WEB_001); promotion delegates to RegistryRepository — no inlined semantics (REQ_SDS_WEB_002); backtest jobs persist through CR-008 + run outside HTTP thread (REQ_SDS_WEB_003); idempotency persisted; canonical bodies for byte-identical replays (REQ_SDS_WEB_004). SRS REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002. SDS gate to SDD reopens for the web-UI cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-15 | Laurent Fazio  | wiki against `88f9569`     | Re-approved (CR-002 cascade Phase 2 — design-only, code Phase 6: §3.26 added — `strategy_lab/quant/` at L6 inside `strategy_lab/` so it inherits the existing offline-only boundary (REQ_NF_QNT_001 — no runtime import). Sub-components: `hypothesis` (Hypothesis dataclass + state enum + HypothesisResult), `library` (HypothesisLibrary over CR-008 HypothesisRepository; append-only; deterministic iteration), `validator` (five-gate ordering: structural / bounds / falsifiable / metric-alignment / dataset-sanity; first-fail short-circuit), `runner` (HypothesisRunner orchestrates validator → backtester → evaluator → library state transition), `generator_v2` (extends REQ_F_MTO_002 step 1 to consume VALIDATED hypotheses; legacy generator behind a config flag during Phase 6 migration), `overfitting` (pure functions: n_params_count, parameter_to_data_ratio, adjusted_sharpe, information_coefficient). Wiring: `strategy_lab/loop_controller.py` gains a step-zero hook; `ImprovementReport` carries hypothesis_ids per REQ_F_QNT_005; rejected hypotheses surface via existing ImprovementReport.rejection_reasons + CR-001 AnomalyAlert. Config: 11th YAML `config/quant.yaml` (REQ_SDS_CFG_001 amended) — bounds_table, parameter_to_data_max (default 0.10), ic_floor (default 0.30). Persistence: CR-008 HypothesisRepository slot reserved; Phase-6 migration 0004_quant.sql. New `REQ_SDS_QNT_001..004` in §8.13: L6 placement + import-graph audit (REQ_SDS_QNT_001); strict five-gate ordering + short-circuit on first fail; state transitions only via the validator path (REQ_SDS_QNT_002); HypothesisLibrary surface — store / transition / list_by_state / list_for_strategy with deterministic ordering (REQ_SDS_QNT_003); overfitting gates as pure functions consumed by the existing optimizer with config-driven thresholds (REQ_SDS_QNT_004). SRS REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002. SDS gate to SDD reopens for the quant-hypothesis cascade only — all prior groups remain at their previously-approved revisions. |

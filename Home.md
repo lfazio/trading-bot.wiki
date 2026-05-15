@@ -60,7 +60,7 @@ to its section.
 | [CR-008](Change-Requests#cr-008--persistence-layer-sqlite--orm) | Persistence layer (SQLite) | ✅ Done | Shipped 2026-05-14 across 2 commits; 23 PER REQs at TEST |
 | [CR-009](Change-Requests#cr-009--yahoo-finance-backtest-data-feed-yfinance-cached) | Yahoo Finance backtest data feed | ✅ Done | Shipped 2026-05-08 |
 | [CR-010](Change-Requests#cr-010--sector-rotation-phase-5) | Sector rotation (Phase 5) | ✅ Done | Shipped 2026-05-14 |
-| [CR-011](Change-Requests#cr-011--currency-hedging-phase-5) | Currency hedging (Phase 5) | 🟢 Accepted (full cascade) | Phase-5 cascade; closes the last Phase-5 hedging gap from CLAUDE.md |
+| [CR-011](Change-Requests#cr-011--currency-hedging-phase-5) | Currency hedging (Phase 5) | ✅ Done | Shipped 2026-05-15; 14 FXH REQs at TEST; closes the Phase-5 implementation queue |
 | [CR-012](Change-Requests#cr-012--hedge-overlay-manager-phase-6) | Hedge overlay manager (Phase 6) | ⚪ Proposed | Awaiting triage |
 | [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | ✅ Done | Shipped 2026-05-15 across 2 commits; 14 RGM REQs at TEST |
 | [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | ✅ Done | Shipped 2026-05-15; 10 FND REQs at TEST |

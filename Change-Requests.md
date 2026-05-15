@@ -1770,9 +1770,11 @@ new SDS section under §3 documenting the L3 sub-package.
 
 ## CR-011 — Currency hedging (Phase 5)
 
-*Status:* **Accepted (full Phase-5 cascade)**
+*Status:* **Done**
 *Proposed:* 2026-05-08 by Laurent Fazio
 *Accepted:* 2026-05-15 by Laurent Fazio (full Phase-5 cascade — closes the last open Phase-5 hedging gap from CLAUDE.md's wealth-preservation list; design **and** Phase-5 code)
+*Lifecycle gates re-approved:* SRS @ `9ea3637`, SDS @ `1936020`, SDD @ `45d94f0`, Test Plan @ `2be25a8` (all 2026-05-15)
+*Implemented:* 2026-05-15 in one main-repo commit. 14 FXH REQs at TEST; 50 tests across policy + forward + exposure + hedger + ledger + structural audits.
 *Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_CAP_010 (Phase 5 mandates hedging),
 REQ_F_RSK_004 (Phase 5+ portfolio-level vol cap),
@@ -1894,6 +1896,50 @@ into the SRS / SDS discussion. Sequencing: CR-001 / CR-004 /
 CR-002 finish their design-only cascades first; then CR-013 /
 CR-014 / CR-015 / **CR-011** start their Phase-5 implementation
 slices in the order they were accepted.
+
+**2026-05-15 — Done.** Implementation landed in one main-repo
+commit after the four design wiki commits:
+
+- SRS @ `9ea3637` — `REQ_F_FXH_001..006` + `REQ_NF_FXH_001`.
+- SDS @ `1936020` — §3.30 `wealth_ops/fx_hedger/` (L3) +
+  `REQ_SDS_FXH_001..002`.
+- SDD @ `45d94f0` — §11.14 pseudo-code + `REQ_SDD_FXH_001..005`.
+- Test Plan @ `2be25a8` — `§3.15j TC_FXH_001..010`.
+- Code: `trading_system/wealth_ops/fx_hedger/{__init__, policy,
+  forward, exposure, hedger, ledger}.py`:
+  - `HedgePolicy` frozen dataclass — defaults `threshold_pct=5%` /
+    `target_hedge_ratio=80%` / `monthly`.
+  - `FXForward` + `FXForwardState` + `HedgeProposal` frozen rows
+    with the SRS-pinned invariants (currency != base, positive
+    rates, CLOSED requires exit fields, OPEN forbids exit fields).
+  - `compute_fx_exposure` pure aggregator — caller marks positions
+    to base before invocation; zero-share + base currency filtered.
+  - `FXHedger.propose_hedges` strict-above-threshold + alphabetical
+    `Currency.value` ordering for replay determinism.
+  - `FXHedgeLedger` append-only with `open` / `close` / `mark` /
+    `realized_pnl_gross` / `realized_pnl_after_tax` (the latter
+    taxes gains at 30%; losses pass through pre-tax per
+    REQ_F_FXH_006).
+- Tests (50 total across 6 files):
+  - TC_FXH_001 policy invariants + defaults; TC_FXH_002 forward
+    invariants; TC_FXH_003 pure exposure semantics; TC_FXH_004
+    strict-above-threshold gating; TC_FXH_005 notional formula;
+    TC_FXH_006 deterministic Currency.value ordering; TC_FXH_007
+    ledger open/close happy path; TC_FXH_008 categorised Err on
+    not_found / already_closed; TC_FXH_009 pure mark formula;
+    TC_FXH_010 tax treatment (gain × 0.70 / loss pass-through).
+  - Plus structural audits for REQ_F_FXH_001 (public surface
+    exports) + REQ_SDS_FXH_001 (no `InstrumentClass.FX` extension;
+    no imports of `risk` / `screener` / `structured_products`) +
+    REQ_SDS_FXH_002 (every public dataclass is frozen).
+
+All 14 FXH REQs at TEST. Total tracked REQs: 431. Full suite:
+1149 passed.
+
+**Phase-5 implementation queue closed.** CR-011 is the last
+Phase-5 implementation; the queue now consists only of Phase-6
+work (CR-001 / CR-002 / CR-004 / CR-006 design cascades — their
+implementation slices open in Phase 6).
 
 ---
 

@@ -4,14 +4,14 @@
 
 ## Coverage Summary
 
-**Total requirements:** 417
+**Total requirements:** 431
 
-- **Reached TEST:** 216 / 417 (51%)
-- **Reached CODE:** 273 / 417 (65%)
-- **Reached TP:** 417 / 417 (100%)
-- **Reached SDD:** 417 / 417 (100%)
-- **Reached SDS:** 417 / 417 (100%)
-- **Reached SRS:** 417 / 417 (100%)
+- **Reached TEST:** 231 / 431 (53%)
+- **Reached CODE:** 287 / 431 (66%)
+- **Reached TP:** 431 / 431 (100%)
+- **Reached SDD:** 431 / 431 (100%)
+- **Reached SDS:** 431 / 431 (100%)
+- **Reached SRS:** 431 / 431 (100%)
 
 ## Requirements by Status
 
@@ -164,13 +164,12 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (57)
+### CODE (56)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_C_BHV_001` | Prefer stocks over turbos | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_C_CLA_002` | Claude forbidden actions | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_C_TAX_001` | France CTO PFU only | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_002` | Mock adapter end-to-end | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -226,13 +225,14 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (216)
+### TEST (231)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_C_BHV_002` | Avoid overtrading | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_C_BHV_003` | Auto-reject marginal trades | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_C_CLA_001` | Claude allowed actions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_C_TAX_001` | France CTO PFU only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_001` | Deterministic backtest | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_002` | Simulate broker fees | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_003` | Simulate slippage | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -270,6 +270,12 @@
 | `REQ_F_FND_003` | Every CSV row SHALL carry an `as_of_date` field (ISO-8601 date). Rows… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FND_004` | The system SHALL ship a `CompositeFundamentalsProvider` that chains t… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FND_005` | The CSV is the system of record for replay (REQ_NF_REP_001 family): f… | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_F_FXH_001` | The system SHALL ship a `wealth_ops/fx_hedger/` module containing: an… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FXH_002` | `compute_fx_exposure(portfolio, *, base_currency, fx_rates) -> Mappin… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FXH_003` | `FXHedger.propose_hedges(exposures, policy, *, base_currency) -> tupl… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FXH_004` | `HedgePolicy(threshold_pct, target_hedge_ratio, rebalance_frequency)`… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FXH_005` | FX hedge positions SHALL live in a separate `FXHedgeLedger` (NOT in `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FXH_006` | FX hedge P&L SHALL be tax-treated as a separate line item under REQ_C… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_001` | Configurable milestone list | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_002` | Milestone validation conditions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_003` | Gradual scaling at milestone | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -337,6 +343,7 @@
 | `REQ_NF_DAT_001` | Once a `(symbol, timeframe, start, end)` tuple is cached by the histo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DET_001` | Deterministic backtest engine | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_REP_001` | Strategy reproducibility | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -388,6 +395,11 @@
 | `REQ_SDD_FND_001` | `CSVFundamentalsProvider.__post_init__` SHALL load the CSV via stdlib… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FND_002` | `_as_of_date` SHALL be parsed via `datetime.date.fromisoformat`. Rows… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FND_003` | `CompositeFundamentalsProvider` SHALL hold its delegates as a `tuple[… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FXH_001` | `FXForward` SHALL be a `@dataclass(frozen=True, slots=True)` whose `_… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FXH_002` | `FXHedger.propose_hedges(exposures, *, household_equity, base_currenc… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FXH_003` | `compute_fx_exposure` SHALL be a pure function with no hidden state.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FXH_004` | `FXHedgeLedger.open(proposal, *, entry_fx_rate, opened_at)` SHALL app… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FXH_005` | `mark(forward, current_fx_rate)` SHALL be a pure function returning `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_003` | `RiskEngine.pre_trade()` SHALL execute in O(P) where P is the number… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -426,6 +438,8 @@
 | `REQ_SDS_FLO_002` | `phase_engine` SHALL distribute `PhaseConstraints` to `risk/`, `strat… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FLO_003` | Backtests SHALL use the same trade-decision pipeline as live runs, sw… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FND_001` | `data/fundamentals/` SHALL sit at L2 inside `data/` and SHALL satisfy… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_FXH_001` | `wealth_ops/fx_hedger/` SHALL sit at L3 inside `wealth_ops/` alongsid… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_FXH_002` | `compute_fx_exposure` and `FXHedger.propose_hedges` SHALL be pure fun… | SDS | ✓ | · | · | ✓ | ✓ |
 | `REQ_SDS_INT_002` | The `MarketDataProvider` interface SHALL specify `bars`, `latest`, `d… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_005` | `capital_flow/` SHALL expose an "equity excluding injections" series… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_006` | Every concrete strategy SHALL implement a single `evaluate(state) ->… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

@@ -51,7 +51,7 @@ to its section.
 | CR | Title | Status | Notes |
 |---|---|---|---|
 | [CR-001](Change-Requests#cr-001--remote-notification-channels-email-whatsapp-) | Remote notifications (email / WhatsApp / ...) | 🟡 Accepted (design cascade done 2026-05-15) | 23 REQs at TP; code Phase 6 |
-| [CR-002](Change-Requests#cr-002--quant-hypothesis-layer) | Quant hypothesis layer | 🟡 Accepted (design-only) | Code Phase 6; includes 2026-05-14 validator + overfitting amendments |
+| [CR-002](Change-Requests#cr-002--quant-hypothesis-layer) | Quant hypothesis layer | 🟡 Accepted (design cascade done 2026-05-15) | 20 REQs at TP; code Phase 6; closes the design-only batch |
 | [CR-003](Change-Requests#cr-003--news-feed-secondary-signal) | News-feed secondary signal | ⚪ Proposed | Phase 7 candidate |
 | [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design cascade done 2026-05-15) | 24 REQs at TP; code Phase 6 |
 | [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ⚪ Proposed | Phase 7 candidate |

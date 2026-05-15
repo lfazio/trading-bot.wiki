@@ -278,10 +278,11 @@ layer) closes out the design-only batch.
 
 ## CR-002 — Quant hypothesis layer
 
-*Status:* **Accepted**
+*Status:* **Accepted (design cascade complete; implementation Phase 6)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; includes the 2026-05-14 validator + overfitting amendments below)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `88f9569`, SDS @ `222c83c`, SDD @ `8b78c4a`, Test Plan @ `de0470d` (all 2026-05-15)
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_MTO_001 (bounded research engine — Claude
 proposes strategy candidates, Python tests them), REQ_F_MTO_002 (8-step
 pipeline), REQ_F_MTO_003 (scoring), REQ_F_MTO_004 (walk-forward gate),
@@ -429,6 +430,62 @@ design surface to relitigate. Cascade ordering in the wider batch
 puts CR-002 last (CR-008 → CR-006 → CR-001 → CR-004 → CR-002);
 this CR is functionally independent of the others, so its design
 slice is unblocked the moment the other four design slices land.
+
+**2026-05-15 — Design cascade complete.** Four wiki commits closed
+out the design-only batch:
+- **SRS** @ wiki `88f9569` — §3.21 added; new `REQ_F_QNT_001..006`
+  introduce the `Hypothesis` frozen dataclass with PENDING /
+  VALIDATED / REJECTED lifecycle, the `HypothesisLibrary` append-
+  only registry over CR-008's `HypothesisRepository`, the
+  validator's five-gate set with the closed `Err` category set
+  `{hypothesis:structural, hypothesis:bounds, hypothesis:
+  not_falsifiable, hypothesis:metric_mismatch, hypothesis:
+  bad_window}`, the `ImprovementReport.hypothesis_ids` traceability
+  field, and the overfitting-aware `StrategyMetrics` extension
+  (`n_params`, `n_train_periods`, `information_coefficient` +
+  parameter-to-data ratio gate + adjusted Sharpe). `REQ_NF_QNT_001`
+  pins offline-only; `REQ_NF_QNT_002` pins determinism. §6.2
+  `REQ_C_CLA_001` amended to cite CR-002's hypothesis-emitting role.
+- **SDS** @ wiki `222c83c` — §3.26 added; `strategy_lab/quant/` at
+  L6 inside `strategy_lab/` so it inherits the existing offline-only
+  boundary. Sub-components: `hypothesis`, `library`, `validator`,
+  `runner`, `generator_v2` (legacy generator behind a config flag
+  during migration), `overfitting`. 11th YAML `config/quant.yaml`
+  (bounds table + parameter-to-data ratio + IC floor +
+  metric_vocabulary). New `REQ_SDS_QNT_001..004`.
+- **SDD** @ wiki `8b78c4a` — §11.10 added with Python pseudo-code:
+  `Hypothesis` + `HypothesisState` StrEnum + `HypothesisResult`,
+  `HypothesisValidator.validate(h)` (five gates strict order +
+  first-fail short-circuit), `HypothesisLibrary` over CR-008
+  `HypothesisRepository` (rejects revert-to-PENDING + duplicate
+  ids; deterministic created_at ASC iteration), `HypothesisRunner`
+  (validator → backtester → evaluator → state transition +
+  CR-001 `AnomalyAlert` on rejection), `overfitting` helpers
+  (Decimal('Infinity') for degenerate inputs; Decimal.sqrt for
+  adjusted Sharpe; Pearson IC). New `REQ_SDD_QNT_001..008` in
+  §13.20 including the optimizer gate ordering, the new
+  `registry:no_hypothesis_link` Err category for promotions, and
+  the offline-only import-graph audit.
+- **Test Plan** @ wiki `de0470d` — §3.15f added with 10 new TCs
+  (TC_QNT_001..010): construction validation, validator gate
+  ordering + closed Err set, library state machine rejections,
+  deterministic reads, runner orchestration, overfitting-helper
+  edge cases, optimizer gate ordering with unchanged
+  REQ_F_MTO_003 weights, registry-promotion rejection for
+  hypothesis-less reports, offline-only AST audit.
+
+20 new design REQs (`REQ_F_QNT_001..006`, `REQ_NF_QNT_001..002`,
+`REQ_SDS_QNT_001..004`, `REQ_SDD_QNT_001..008`) land at status
+`TP`. They advance to CODE / TEST when CR-002 Phase-6
+implementation lands. CR-002 inherits CR-008's
+`HypothesisRepository` slot, CR-001's `AnomalyAlert` fan-out
+(rejected-hypothesis notifications), and CR-006's account-aware
+audit pattern. No Phase-5 code change is required.
+
+**The design-only batch is closed.** Phase-5 implementation queue
+opens next: CR-013 (regime detector) → CR-014 (fundamentals
+provider) → CR-015 (trade rationale audit trail) → CR-011
+(currency hedging).
 
 ---
 

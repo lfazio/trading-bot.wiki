@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 384
+**Total requirements:** 398
 
-- **Reached TEST:** 181 / 384 (47%)
-- **Reached CODE:** 239 / 384 (62%)
-- **Reached TP:** 384 / 384 (100%)
-- **Reached SDD:** 384 / 384 (100%)
-- **Reached SDS:** 384 / 384 (100%)
-- **Reached SRS:** 384 / 384 (100%)
+- **Reached TEST:** 197 / 398 (49%)
+- **Reached CODE:** 254 / 398 (63%)
+- **Reached TP:** 398 / 398 (100%)
+- **Reached SDD:** 398 / 398 (100%)
+- **Reached SDS:** 398 / 398 (100%)
+- **Reached SRS:** 398 / 398 (100%)
 
 ## Requirements by Status
 
-### TP (145)
+### TP (144)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -146,7 +146,6 @@
 | `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_006` | System integrity triggers | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_S_KS_008` | Degraded mode behavior | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_012` | Prefer stopping incorrectly | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_TP_COV_001` | Branch coverage SHALL meet §2.5 thresholds; CI SHALL block merges bel… | TP | · | · | ✓ | · | · |
 | `REQ_TP_COV_002` | `tools/traceability.py --check` SHALL exit 0 in CI; any drift, unknow… | TP | · | · | ✓ | · | · |
@@ -165,7 +164,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (58)
+### CODE (57)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -220,7 +219,6 @@
 | `REQ_SDS_MOD_013` | The backtesting engine SHALL accept an explicit seed and SHALL produc… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_MOD_014` | `strategy_lab/` SHALL be offline-only; runtime modules SHALL import o… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_001` | Three states | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_S_KS_002` | Override priority | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_003` | Financial triggers | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_005` | Execution anomaly triggers | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_007` | Kill actions | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -228,7 +226,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (181)
+### TEST (197)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -292,6 +290,12 @@
 | `REQ_F_PRT_001` | Track cash/positions/gains/dividends/equity | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_002` | Phase 6 NAV+attribution | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_003` | Diversification enforced | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RGM_001` | The system SHALL define a `regime/` module exposing a single canonica… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RGM_002` | Regime classification SHALL apply an MA-crossover + vol-band rule ove… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RGM_003` | Regime tie-break order on conflicting signals SHALL be strict: `HIGH_… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RGM_004` | The system SHALL define a `TransitionTracker` that consumes successiv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RGM_005` | Each confirmed `TransitionEvent` SHALL raise a `KillSwitchTrigger(cat… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RGM_006` | `RegimeConfig` SHALL carry the parameters enumerated in REQ_F_RGM_002… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCR_001` | EU dividend screener criteria | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCR_002` | Scored ranking output | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCT_001` | The system SHALL ship a sector rotator under `wealth_ops/sector_rotat… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -325,6 +329,7 @@
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_REP_001` | Strategy reproducibility | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_RGM_001` | Replay determinism: for identical bar history + identical `RegimeConf… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_001` | The repository SHALL deliver a runnable Python project with no pseudo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_002` | `main.py` SHALL demonstrate end-to-end: connect (mock or selected bro… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -377,6 +382,11 @@
 | `REQ_SDD_PER_006` | `BacktestResultRepository.lookup(strategy_id, git_sha, config_hash, s… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_007` | `KillSwitchSnapshotRepository.write(snapshot)` SHALL be the default `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_008` | Every schema table SHALL carry an `account_id` column with `DEFAULT '… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RGM_001` | `regime/detector.py` SHALL expose a public module-level constant `RUL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL return `Err("regime:insufficien… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RGM_003` | `TransitionTracker` SHALL be the single mutable element of `regime/`.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RGM_004` | Every `TransitionEvent` SHALL be paired with a `safety.SafetyLayer.ra… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RGM_005` | `TransitionRepository` SHALL persist every emitted `TransitionEvent`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_001` | `RegimeSectorBias.table` weights SHALL sum to `1.0 +/- 1e-9` per regi… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_002` | `SectorRotator.evaluate(state, phase)` SHALL short-circuit to `()` wh… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_003` | `SectorTaxonomy.validate(sector)` SHALL return `Err("data:unknown_sec… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -409,9 +419,13 @@
 | `REQ_SDS_PER_002` | Every repository SHALL expose: a constructor that takes the `Connecti… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_PER_003` | The migration runner SHALL be invoked once at process startup, before… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PER_004` | The DB connection SHALL be opened with `journal_mode=WAL`, `synchrono… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_RGM_001` | `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` co… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_SCT_001` | `wealth_ops/sector_rotator/` SHALL sit at L4 alongside `strategies/`;… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_002` | The phase engine SHALL be the single authority that activates the rot… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_003` | Holding-period and rotation-cap state SHALL live on the rotator's fro… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_S_KS_002` | Override priority | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_S_KS_008` | Degraded mode behavior | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |
 
 ## Legend

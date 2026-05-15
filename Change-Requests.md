@@ -2006,10 +2006,12 @@ A new layer-4 module `institutional/hedge_overlay/` with:
 
 ## CR-013 — Regime Detector + Transition Trigger
 
-*Status:* **Accepted**
+*Status:* **Done**
 *Proposed:* 2026-05-14 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (full Phase-5 cascade)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `92f909f`, SDS @ `752f691`, SDD @ `c3a80c6`, Test Plan @ `bcba672` (all 2026-05-15)
+*Implemented:* 2026-05-15 across main-repo commits `bb25b71` (foundation: detector + tracker + RegimeConfig + BarSource Protocol + 30 tests) and the closeout commit (RegimeOrchestrator + TransitionRepository + 0002_regime.sql migration + 15 more tests). 14 RGM REQs at TEST.
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_CAP_002 (phase / regime feed
 phase-engine constraints), REQ_F_STP_003 / REQ_F_STP_004
 (structured products regime-gated), REQ_F_SCT_002 (sector rotator
@@ -2137,6 +2139,44 @@ its transition history in the persistence layer
 detector unblocks CR-010's runtime regime input — without it the
 already-implemented sector rotator is dead-on-arrival in
 production.
+
+**2026-05-15 — Done.** Implementation landed in two main-repo
+commits:
+
+- `bb25b71` (foundation) — `regime/` package with the pure core:
+  `RegimeDetector.evaluate(bars)` over the MA-crossover + vol-band
+  rule with the documented public `RULE_ORDER` constant
+  `("HIGH_VOL", "BEAR", "BULL", "SIDEWAYS")`; `TransitionTracker`
+  with the single mutable cursor + confirmation window +
+  flip-back reset + `from_seed` restart hook; `RegimeConfig`
+  with all invariants enforced at construction; `BarSource`
+  Protocol skeleton. 30 tests cover TC_RGM_001..007 + TC_RGM_010.
+- closeout — `RegimeOrchestrator` wires the pure core into the
+  rest of the runtime: on a confirmed transition it builds a
+  `KillSwitchTrigger(category=STRATEGY, code="regime_transition",
+  severity="DEGRADE", ...)` and calls
+  `safety.SafetyLayer.raise_trigger` — never `KillSwitch.set_state`
+  directly (REQ_S_KS_002, enforced by an AST audit). The event is
+  also persisted through the new `TransitionRepository` for
+  restart rehydration. CR-008 follow-up: new
+  `persistence/repositories/transition.py` over the
+  `transitions(account_id, at, from_regime, to_regime,
+  confirmation_periods, snapshot_id)` table; migration
+  `0002_regime.sql`; `transition_event_to_row` /
+  `row_to_transition_event` mappers in `persistence/mappers.py`.
+  15 more tests (orchestrator + TransitionRepository) plus the
+  bundled migration sanity-check.
+
+All 14 RGM REQs now sit at status `TEST`: `REQ_F_RGM_001..006`,
+`REQ_NF_RGM_001`, `REQ_SDS_RGM_001..002`, `REQ_SDD_RGM_001..005`.
+The detector is the runtime's sole `MarketRegime` source —
+consumers (sector rotator, structured-products admission gate,
+risk-engine regime gate) receive the regime as input through the
+orchestrator's tick boundary, not by computing or hand-setting
+their own.
+
+CR-013 closes. CR-014 (fundamentals provider) is next in the
+Phase-5 implementation queue.
 
 ---
 

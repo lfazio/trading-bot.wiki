@@ -2212,6 +2212,295 @@ already-shipped CR-008 foundation. No Phase-5 migration runs now.
 
 ---
 
+## 11.10 Quant Hypothesis Layer (`strategy_lab/quant/`) — REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004 (CR-002, design-only)
+
+Design-only — code lands in Phase 6. This section pins the dataclass
+shapes, the five-gate validator ordering, the overfitting helpers, and
+the library state machine so Phase-6 implementation has zero design
+surface to relitigate.
+
+```python
+# trading_system/strategy_lab/quant/hypothesis.py — REQ_F_QNT_001
+HypothesisId = NewType("HypothesisId", str)
+
+class HypothesisState(StrEnum):
+    PENDING = "pending"
+    VALIDATED = "validated"
+    REJECTED = "rejected"
+
+class Direction(StrEnum):
+    POSITIVE = "positive"
+    NEGATIVE = "negative"
+    TWO_TAILED = "two_tailed"
+
+@dataclass(frozen=True, slots=True)
+class DatasetWindow:
+    start: datetime
+    end: datetime
+    frequency: str    # e.g. "1d", "1h"
+
+@dataclass(frozen=True, slots=True)
+class Hypothesis:
+    id: HypothesisId
+    claim: str                         # operator-readable claim
+    falsification_criterion: str       # what would falsify the claim
+    dataset_window: DatasetWindow
+    metric: str                        # e.g., "adjusted_sharpe"
+    expected_direction: Direction
+    operator_rationale: str
+    created_at: datetime
+    state: HypothesisState = HypothesisState.PENDING
+
+    def __post_init__(self) -> None:
+        for f in ("claim", "falsification_criterion", "metric",
+                  "operator_rationale"):
+            if not getattr(self, f).strip():
+                raise ValueError(f"Hypothesis.{f} must be non-empty")
+        if self.dataset_window.end <= self.dataset_window.start:
+            raise ValueError("DatasetWindow.end must be > start")
+
+@dataclass(frozen=True, slots=True)
+class HypothesisResult:
+    hypothesis_id: HypothesisId
+    outcome: HypothesisState           # always VALIDATED or REJECTED
+    confidence_band: tuple[Decimal, Decimal]  # lower / upper
+    decided_at: datetime
+    rejection_reason: str = ""          # empty when outcome=VALIDATED
+```
+
+```python
+# trading_system/strategy_lab/quant/validator.py — REQ_F_QNT_004 / REQ_SDS_QNT_002
+@dataclass(slots=True)
+class HypothesisValidator:
+    """Five gates in strict order — first-fail short-circuits the rest."""
+
+    bounds_table: Mapping[str, tuple[Decimal, Decimal]]
+    metric_vocabulary: frozenset[str]   # legal `Hypothesis.metric` values
+    min_window_for_intraday_days: int = 1
+
+    def validate(self, h: Hypothesis) -> Result[None, str]:
+        # Gate 1: structural — every required field non-empty (enforced
+        # by Hypothesis.__post_init__, but re-verified here for defence
+        # in depth and to surface a categorised Err rather than a panic).
+        if not _structural_ok(h):
+            return Err(f"hypothesis:structural:{_missing_field(h)}")
+        # Gate 2: bounds — every numeric parameter cited in claim is in
+        # the operator-configured plausible range.
+        match _check_bounds(h, self.bounds_table):
+            case Err(field):
+                return Err(f"hypothesis:bounds:{field}")
+            case Ok(_):
+                pass
+        # Gate 3: falsifiable — criterion is testable.
+        if not _is_falsifiable(h):
+            return Err("hypothesis:not_falsifiable")
+        # Gate 4: metric alignment — claim metric matches Hypothesis.metric
+        # and is in the engine's metric vocabulary.
+        if h.metric not in self.metric_vocabulary:
+            return Err(f"hypothesis:metric_mismatch:unknown_metric:{h.metric}")
+        if not _claim_mentions_metric(h):
+            return Err(f"hypothesis:metric_mismatch:claim_metric_drift")
+        # Gate 5: dataset sanity — window non-empty, ends ≤ now, long enough.
+        if h.dataset_window.end > now():
+            return Err("hypothesis:bad_window:future_end")
+        if _window_too_short(h, self.min_window_for_intraday_days):
+            return Err("hypothesis:bad_window:too_short_for_timescale")
+        return Ok(None)
+```
+
+```python
+# trading_system/strategy_lab/quant/library.py — REQ_F_QNT_002 / REQ_SDS_QNT_003
+@dataclass(slots=True)
+class HypothesisLibrary:
+    """Append-only registry over CR-008's HypothesisRepository."""
+
+    repo: HypothesisRepository
+
+    def store(self, h: Hypothesis) -> Result[None, str]:
+        match self.repo.get(h.id):
+            case Ok(Some(_)):
+                return Err(f"hypothesis:duplicate_id:{h.id}")
+            case _:
+                pass
+        # Only PENDING insertions are allowed at this entry point.
+        if h.state is not HypothesisState.PENDING:
+            return Err(f"hypothesis:bad_initial_state:{h.state}")
+        return self.repo.append(h)
+
+    def transition(
+        self,
+        hypothesis_id: HypothesisId,
+        new_state: HypothesisState,
+        reason: str,
+    ) -> Result[None, str]:
+        if new_state is HypothesisState.PENDING:
+            return Err("hypothesis:bad_transition:cannot_revert_to_pending")
+        # Persisted as a new audit row linked to the original id.
+        return self.repo.record_transition(hypothesis_id, new_state, reason)
+
+    def get(self, hypothesis_id: HypothesisId) -> Result[Option[Hypothesis], str]:
+        return self.repo.get(hypothesis_id)
+
+    def list_by_state(
+        self, state: HypothesisState
+    ) -> Result[tuple[Hypothesis, ...], str]:
+        # Deterministic iteration by created_at ASC (REQ_NF_QNT_002).
+        return self.repo.list_by_state(state, order_by="created_at ASC")
+
+    def list_for_strategy(
+        self, strategy_id: StrategyId
+    ) -> Result[tuple[Hypothesis, ...], str]:
+        # Cross-join through the ImprovementReport.hypothesis_ids tuple
+        # persisted alongside RegistryEntry.
+        return self.repo.list_for_strategy(strategy_id)
+```
+
+```python
+# trading_system/strategy_lab/quant/runner.py — REQ_SDS_QNT_002
+@dataclass(slots=True)
+class HypothesisRunner:
+    """Orchestrates validator → backtester → evaluator → library
+    transition. Wraps the existing strategy_lab.backtester so the
+    runtime view of the meta-loop is unchanged."""
+
+    validator: HypothesisValidator
+    backtester: BacktesterWrapper       # offline; reuses backtesting/
+    evaluator: Evaluator                # consumes REQ_F_QNT_006 overfitting metrics
+    library: HypothesisLibrary
+
+    def run(
+        self, hypothesis: Hypothesis, *, dataset: Dataset, seed: int
+    ) -> Result[HypothesisResult, str]:
+        # Step 1: validator (REQ_F_QNT_004) — first-fail short-circuit.
+        match self.validator.validate(hypothesis):
+            case Err(reason):
+                self.library.transition(
+                    hypothesis.id, HypothesisState.REJECTED, reason
+                )
+                return Ok(HypothesisResult(
+                    hypothesis_id=hypothesis.id,
+                    outcome=HypothesisState.REJECTED,
+                    confidence_band=(Decimal(0), Decimal(0)),
+                    decided_at=now(),
+                    rejection_reason=reason,
+                ))
+            case Ok(_):
+                pass
+        # Step 2: backtester — deterministic Python simulation.
+        bt_result = self.backtester.run(hypothesis, dataset=dataset, seed=seed)
+        # Step 3: evaluator — applies REQ_F_QNT_006 overfitting gates.
+        metrics = self.evaluator.evaluate(bt_result, hypothesis)
+        # Step 4: classify outcome.
+        decided = _decide(metrics, hypothesis)        # PASS / FAIL / INCONCLUSIVE
+        if decided is HypothesisState.VALIDATED:
+            self.library.transition(
+                hypothesis.id, HypothesisState.VALIDATED,
+                f"backtest passed; adjusted_sharpe={metrics.adjusted_sharpe}",
+            )
+        else:
+            reason = f"overfitting_or_metric_fail:{_decision_reason(metrics)}"
+            self.library.transition(
+                hypothesis.id, HypothesisState.REJECTED, reason
+            )
+        return Ok(HypothesisResult(
+            hypothesis_id=hypothesis.id,
+            outcome=decided,
+            confidence_band=metrics.confidence_band(),
+            decided_at=now(),
+            rejection_reason=("" if decided is HypothesisState.VALIDATED
+                              else reason),
+        ))
+```
+
+```python
+# trading_system/strategy_lab/quant/overfitting.py — REQ_F_QNT_006 / REQ_SDS_QNT_004
+def parameter_to_data_ratio(metrics: StrategyMetrics) -> Decimal:
+    """Returns n_params / n_train_periods; the optimizer rejects > ratio_max."""
+    if metrics.n_train_periods <= 0:
+        return Decimal("Infinity")
+    return Decimal(metrics.n_params) / Decimal(metrics.n_train_periods)
+
+def adjusted_sharpe(metrics: StrategyMetrics) -> Decimal:
+    """Degrees-of-freedom Sharpe adjustment per REQ_F_QNT_006."""
+    ratio = parameter_to_data_ratio(metrics)
+    denom_sq = Decimal(1) + Decimal("0.5") * ratio
+    return metrics.sharpe / denom_sq.sqrt()
+
+def information_coefficient(
+    train_metrics: StrategyMetrics, oos_metrics: StrategyMetrics
+) -> Decimal:
+    """Pearson IC between train and OOS for the metric vector."""
+    return _pearson(
+        _vector(train_metrics),
+        _vector(oos_metrics),
+    )
+
+def overfitting_gate(
+    metrics: StrategyMetrics,
+    *,
+    ratio_max: Decimal = Decimal("0.10"),
+    ic_floor: Decimal = Decimal("0.30"),
+) -> Result[None, str]:
+    if parameter_to_data_ratio(metrics) > ratio_max:
+        return Err(f"overfitting:parameter_to_data_ratio:{ratio_max}")
+    if metrics.information_coefficient < ic_floor:
+        return Err(f"overfitting:low_information_coefficient:{ic_floor}")
+    return Ok(None)
+```
+
+**StrategyMetrics extension (REQ_F_QNT_006).** Three new fields land on
+`StrategyMetrics` in Phase 6: `n_params: int` (count of free parameters),
+`n_train_periods: int` (sample size of the training window),
+`information_coefficient: Decimal` (Pearson IC between train and OOS).
+Existing fields are unchanged; the `parameter_sensitivity` field
+becomes computable from the IC instead of being hand-set.
+
+**`ImprovementReport.hypothesis_ids` (REQ_F_QNT_005).** The
+`ImprovementReport` dataclass gains a `hypothesis_ids: tuple[HypothesisId,
+...]` field. The registry promotion path SHALL refuse to promote a
+strategy whose backing `ImprovementReport` has an empty `hypothesis_ids`
+tuple — enforced server-side in `RegistryRepository.request_promotion`
+when CR-002 Phase-6 code lands. The traceability matrix gains a
+warning for any registry entry whose `hypothesis_ids` is empty.
+
+**Loop integration (REQ_SDS_QNT_002).** `strategy_lab/loop_controller.py`
+gains a step-zero hook:
+
+```python
+def cycle(self) -> Result[ImprovementReport, str]:
+    # Step 0 (new, CR-002): drain PENDING hypotheses through the runner.
+    pending = self.library.list_by_state(HypothesisState.PENDING).unwrap()
+    for h in pending:
+        self.runner.run(h, dataset=self.dataset, seed=self.seed)
+    # Steps 1-8 unchanged — generator now consumes VALIDATED hypotheses.
+    ...
+```
+
+**Operator notification (REQ_NF_QNT_001 / CR-001 integration).** A
+rejected hypothesis SHALL trigger a CR-001 `AnomalyAlert` with
+`code="mto:hypothesis_rejected"`, `severity="INFO"`, and a body
+carrying `(hypothesis_id, rejection_reason)`. The fan-out is
+fire-and-forget — meta-loop cycles SHALL NOT block on the
+notification.
+
+**Persistence schema (Phase 6 migration 0004_quant.sql).** Two tables:
+`hypotheses` (id PRIMARY KEY, account_id, claim, falsification_criterion,
+dataset_window_start, dataset_window_end, dataset_window_frequency,
+metric, expected_direction, operator_rationale, created_at, current_state);
+`hypothesis_transitions` (audit log: hypothesis_id, new_state, reason,
+transitioned_at, PRIMARY KEY (hypothesis_id, transitioned_at)). The
+schema slot is reserved here; no Phase-5 migration runs.
+
+**Offline-only invariant (REQ_NF_QNT_001).** An import-graph audit
+SHALL walk every `.py` file in `trading_system/` and assert that no
+file outside `trading_system/strategy_lab/` imports
+`trading_system.strategy_lab.quant`. Mirrors the existing
+`strategy_lab/` runtime boundary (REQ_SDS_MOD_014). The traceability
+tool's `--check` mode SHALL include this audit when the Phase-6 code
+lands.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -2418,6 +2707,19 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_WEB_007** — Every response dataclass under `webui/schemas.py` SHALL expose a `render_canonical()` helper producing sorted-key JSON with: (a) `Decimal` values via `str(d.normalize())`; (b) `datetime` values in ISO-8601 with UTC offset; (c) `None` omitted (not emitted as `null`) so unspecified fields don't break replay byte-equality. The HTTP envelope's `request_id` and `server_timestamp` fields SHALL be appended OUTSIDE the canonical body so they don't violate REQ_NF_WEB_002's byte-identical replay contract. *Derives from: REQ_NF_WEB_002, REQ_F_WEB_010.* *V: T*
 - **REQ_SDD_WEB_008** — `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended). It SHALL carry `host`, `port`, `tls_cert_path`, `tls_key_path`, `operator_token_ttl_seconds`, `idempotency_ttl_seconds`, `job_queue_max`, `cors_origins` (default: empty — same-origin only). `WebUIConfig.load_or_exit` SHALL load it once and freeze (REQ_SDS_INT_004); runtime mutation forbidden. Absent file SHALL fail-fast at startup — there is no "default" web-UI deployment because operators MUST opt in (TLS cert paths are deployment-specific). *Derives from: REQ_F_WEB_001, REQ_SDS_CFG_001, REQ_SDS_INT_004.* *V: T*
 
+### 13.20 Quant hypothesis layer — `REQ_SDD_QNT` (CR-002)
+
+Design-only. Code lands in Phase 6.
+
+- **REQ_SDD_QNT_001** — `Hypothesis` SHALL be a `@dataclass(frozen=True, slots=True)` whose `__post_init__` rejects empty `claim` / `falsification_criterion` / `metric` / `operator_rationale` strings and rejects a `DatasetWindow` whose `end <= start`. `HypothesisState` and `Direction` SHALL be `StrEnum` (REQ_SDD_TYP_003). The Phase-5 `Decimal` discipline (REQ_SDD_TYP_001) extends to the `confidence_band` tuple on `HypothesisResult`. *Derives from: REQ_F_QNT_001, REQ_SDD_DAT_001, REQ_SDD_TYP_003.* *V: T*
+- **REQ_SDD_QNT_002** — `HypothesisValidator.validate(h)` SHALL invoke the five gates strictly in the documented order (structural → bounds → falsifiable → metric_alignment → dataset_sanity). The first failing gate SHALL `return Err("hypothesis:<gate>:<detail>")`; subsequent gates SHALL NOT execute. The validator SHALL be deterministic — identical `Hypothesis` content + identical bounds table SHALL produce identical outcomes (REQ_NF_QNT_002). The metric_alignment gate SHALL consult a `metric_vocabulary` frozen at startup; admitting a new metric requires a Phase-6 code change. *Derives from: REQ_F_QNT_004, REQ_SDS_QNT_002, REQ_NF_QNT_002.* *V: T*
+- **REQ_SDD_QNT_003** — `HypothesisLibrary.store(h)` SHALL reject `h.state != PENDING` with `Err("hypothesis:bad_initial_state:<state>")` and reject duplicate ids with `Err("hypothesis:duplicate_id:<id>")`. `HypothesisLibrary.transition` SHALL reject any transition back to `PENDING` (no resurrection — `Err("hypothesis:bad_transition:cannot_revert_to_pending")`). Reads SHALL return rows in `created_at ASC` order for deterministic iteration; the underlying SQL `ORDER BY created_at ASC` SHALL be specified at the repository layer. *Derives from: REQ_F_QNT_002, REQ_SDS_QNT_003, REQ_NF_QNT_002.* *V: T*
+- **REQ_SDD_QNT_004** — `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL: (a) validate; (b) on `Err`, transition `REJECTED` and return `HypothesisResult(outcome=REJECTED, rejection_reason=...)`; (c) on `Ok`, run the backtester offline (REQ_NF_QNT_001 — never touches `BrokerAdapter` / `MarketDataProvider.live_*`); (d) evaluate with overfitting gates; (e) transition `VALIDATED` only if every overfitting gate passes; (f) emit a CR-001 `AnomalyAlert(code="mto:hypothesis_rejected", severity="INFO")` on rejection. Steps (a)-(f) SHALL be deterministic given the `(hypothesis, dataset, seed)` triple. *Derives from: REQ_F_QNT_004, REQ_F_QNT_006, REQ_SDS_QNT_002, REQ_NF_QNT_001, REQ_F_NOT_007.* *V: T*
+- **REQ_SDD_QNT_005** — `overfitting.parameter_to_data_ratio(metrics)` SHALL return `Decimal('Infinity')` when `n_train_periods <= 0` to make the over-ratio gate trigger on degenerate inputs (rather than dividing by zero). `overfitting.adjusted_sharpe(metrics)` SHALL compute `sharpe / sqrt(1 + 0.5 × ratio)` using `Decimal.sqrt()`; the helper SHALL be pure (no globals, no I/O). `overfitting.information_coefficient(train, oos)` SHALL compute Pearson correlation across the metric vector; both arguments SHALL come from the same evaluator pass to ensure shape alignment. *Derives from: REQ_F_QNT_006, REQ_SDD_TYP_001.* *V: T*
+- **REQ_SDD_QNT_006** — The optimizer's safe-self-improvement gate SHALL invoke `overfitting.overfitting_gate(metrics, ratio_max, ic_floor)` AFTER the existing `new_risk ≤ baseline_risk` and `new_return / new_risk > baseline` checks (REQ_F_MTO_006). Gate ordering: existing-MTO checks → ratio_max → ic_floor → adjusted_sharpe substituted into the score. The `REQ_F_MTO_003` weights (0.4 / 0.3 / 0.2 / 0.1) remain unchanged; only the Sharpe input feeding the 0.3 weight switches from raw to adjusted. *Derives from: REQ_F_QNT_006, REQ_SDS_QNT_004, REQ_F_MTO_003, REQ_F_MTO_006.* *V: T*
+- **REQ_SDD_QNT_007** — `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId, ...]`. `RegistryRepository.request_promotion(strategy_id, ...)` (REQ_F_PER_006) SHALL reject promotions whose backing `ImprovementReport.hypothesis_ids` is empty with `Err("registry:no_hypothesis_link:<strategy_id>")` — a new entry in the closed Err set defined by REQ_SDD_PER_003, added under the `registry:` prefix to keep the existing structure. The traceability tool SHALL emit a `--check` warning for registry rows whose `hypothesis_ids` is empty. *Derives from: REQ_F_QNT_005, REQ_F_PER_006, REQ_SDD_PER_003.* *V: T*
+- **REQ_SDD_QNT_008** — `config/quant.yaml` SHALL be the 11th YAML (REQ_SDS_CFG_001 amended). It SHALL carry `bounds_table` (mapping field name to `[low, high]` Decimal tuple), `parameter_to_data_max` (default `0.10`), `ic_floor` (default `0.30`), `metric_vocabulary` (frozenset of metric names — at minimum: `net_after_tax_return`, `sharpe`, `adjusted_sharpe`, `max_drawdown`, `stability`). `QuantConfig.load_or_exit` SHALL load it once and freeze (REQ_SDS_INT_004). Absent file SHALL synthesise the defaults so backtests / tests work without operator configuration. *Derives from: REQ_F_QNT_004, REQ_F_QNT_006, REQ_SDS_CFG_001, REQ_SDS_INT_004.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -2500,3 +2802,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `d944e73`     | Re-approved (CR-004 Phase 3 — design-only, code Phase 6: §11.9 added — `webui/` pseudo-code: `WebAuth` (HmacOperatorTokenVerifier wrapper with account-id claim parsing; `require_account` / `require_household` middlewares), canonical-JSON response dataclasses (`render_canonical()` produces byte-identical bodies after sort-keys + Decimal-string + UTC ISO normalisation), `routes/registry.post_promote` (delegates to RegistryRepository.request_promotion — no inlined semantics; emits AnomalyAlert on Ok), `JobQueue` (in-process v1; jobs persisted via CR-008 BacktestJobRepository slot; worker archives via BacktestResultRepository), `IdempotencyStore` (CR-008-backed; ttl 24h default). HTTP server is stdlib (wsgiref / http.server); spawned in a child process so HTTP crash doesn't propagate (REQ_NF_WEB_001 kill-the-webui regression test). Import-graph audit forbids reaching execution/ (mirrors REQ_F_PER_010). New design rules in §13.19: `REQ_SDD_WEB_001` (stdlib HTTP, child-process isolation), `REQ_SDD_WEB_002` (Bearer header + WebAuth + existing registry:token_invalid category), `REQ_SDD_WEB_003` (promote delegates; 401/409/500 HTTP mapping; AnomalyAlert on Ok), `REQ_SDD_WEB_004` (idempotency lookup short-circuits with byte-identical replay; persisted), `REQ_SDD_WEB_005` (JobQueue.submit + worker pattern; archive via BacktestResultRepository), `REQ_SDD_WEB_006` (import-graph audit for execution/), `REQ_SDD_WEB_007` (canonical JSON helpers; envelope outside the canonical body), `REQ_SDD_WEB_008` (config/webui.yaml — 10th YAML; absent file fails fast because TLS paths are deployment-specific). SRS-level REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004. SDD gate to Test Plan reopens for the web-UI cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |

@@ -4,14 +4,14 @@
 
 ## Coverage Summary
 
-**Total requirements:** 408
+**Total requirements:** 417
 
-- **Reached TEST:** 207 / 408 (50%)
-- **Reached CODE:** 264 / 408 (64%)
-- **Reached TP:** 408 / 408 (100%)
-- **Reached SDD:** 408 / 408 (100%)
-- **Reached SDS:** 408 / 408 (100%)
-- **Reached SRS:** 408 / 408 (100%)
+- **Reached TEST:** 216 / 417 (51%)
+- **Reached CODE:** 273 / 417 (65%)
+- **Reached TP:** 417 / 417 (100%)
+- **Reached SDD:** 417 / 417 (100%)
+- **Reached SDS:** 417 / 417 (100%)
+- **Reached SRS:** 417 / 417 (100%)
 
 ## Requirements by Status
 
@@ -226,7 +226,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (207)
+### TEST (216)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -295,6 +295,11 @@
 | `REQ_F_PRT_001` | Track cash/positions/gains/dividends/equity | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_002` | Phase 6 NAV+attribution | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_003` | Diversification enforced | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RAT_001` | Every `Trade` emitted by the system SHALL carry an associated `TradeR… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RAT_002` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` wit… | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_F_RAT_003` | `TradeRationale` SHALL be frozen + audit-immutable. The dataclass SHA… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RAT_004` | `BacktestResult` SHALL carry a `rationales: tuple[TradeRationale, ...… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RAT_005` | `TradeRationale.improvement_report_id` SHALL link back to the `Improv… | SRS | · | ✓ | ✓ | · | ✓ |
 | `REQ_F_RGM_001` | The system SHALL define a `regime/` module exposing a single canonica… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RGM_002` | Regime classification SHALL apply an MA-crossover + vol-band rule ove… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RGM_003` | Regime tie-break order on conflicting signals SHALL be strict: `HIGH_… | SRS | · | ✓ | ✓ | ✓ | ✓ |
@@ -391,6 +396,9 @@
 | `REQ_SDD_PER_006` | `BacktestResultRepository.lookup(strategy_id, git_sha, config_hash, s… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_007` | `KillSwitchSnapshotRepository.write(snapshot)` SHALL be the default `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_008` | Every schema table SHALL carry an `account_id` column with `DEFAULT '… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RAT_001` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` who… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RAT_002` | The risk engine's `risk_approval` mapping SHALL use a closed gate-nam… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RAT_003` | `BacktestResult.rationales` SHALL default to an empty tuple `()` so e… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RGM_001` | `regime/detector.py` SHALL expose a public module-level constant `RUL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL return `Err("regime:insufficien… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RGM_003` | `TransitionTracker` SHALL be the single mutable element of `regime/`.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -429,6 +437,7 @@
 | `REQ_SDS_PER_002` | Every repository SHALL expose: a constructor that takes the `Connecti… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_PER_003` | The migration runner SHALL be invoked once at process startup, before… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PER_004` | The DB connection SHALL be opened with `journal_mode=WAL`, `synchrono… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_RAT_001` | The rationale SHALL flow through the trade-decision pipeline as each… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_001` | `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` co… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_SCT_001` | `wealth_ops/sector_rotator/` SHALL sit at L4 alongside `strategies/`;… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

@@ -2326,10 +2326,12 @@ implementation queue.
 
 ## CR-015 — Trade Rationale Audit Trail
 
-*Status:* **Accepted**
+*Status:* **Done**
 *Proposed:* 2026-05-14 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (full Phase-5 cascade)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `0575943`, SDS @ `2772a3b`, SDD @ `73aa62f`, Test Plan @ `92873b4` (all 2026-05-15)
+*Implemented:* 2026-05-15 in one main-repo commit. 9 RAT REQs at TEST; 27 tests including the CR-008 round-trip verification.
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_NF_LOG_001 (timestamped logs),
 REQ_NF_AUD_001 (full state snapshot on KS events),
 REQ_NF_REP_001 (reproducibility), REQ_SDD_DAT_005 (`Trade.fees`
@@ -2438,6 +2440,44 @@ trade-decision pipeline:
     no new dependency for v1.
   - **CR-004 (web UI)** — natural consumer; the rationale row is
     the per-trade drill-down.
+
+**2026-05-15 — Done.** Implementation landed in one main-repo
+commit after the four design wiki commits:
+
+- SRS @ `0575943` — `REQ_F_RAT_001..005`.
+- SDS @ `2772a3b` — §3.29 cross-layer rationale flow + `REQ_SDS_RAT_001`.
+- SDD @ `73aa62f` — §11.13 pseudo-code + `REQ_SDD_RAT_001..003`
+  including the closed gate-name vocabulary.
+- Test Plan @ `92873b4` — `§3.15i TC_RAT_001..010`.
+- Code:
+  - `trading_system/models/rationale.py` — `TradeRationale` frozen
+    dataclass with non-empty trade_id/strategy_id invariants;
+    hashable + structurally equal across Mapping types
+    (`dict` ↔ `MappingProxyType`); `GATE_VOCABULARY` constant +
+    `validate_gate_vocabulary` audit helper.
+  - `trading_system/backtesting/result.py` — new
+    `rationales: tuple[TradeRationale, ...] = ()` field; existing
+    constructors keep working; when non-empty,
+    `len(rationales) == len(trades)` enforced.
+  - `trading_system/persistence/mappers.py` — extends
+    `backtest_result_to_json` / `_from_json` with rationale
+    round-trip; older archives without the field round-trip as
+    `rationales=()` for backwards compat.
+  - `trading_system/analytics/rationale.py` — public
+    `rationale_for(result, trade_id) -> Option[TradeRationale]`
+    read surface (REQ_SDS_RAT_001).
+- Tests: 27 covering invariants (TC_RAT_001), hashable +
+  cross-mapping equality (TC_RAT_002), default empty tuple
+  (TC_RAT_003), aligned-length invariant (TC_RAT_004), Some/Nothing
+  lookup semantics (TC_RAT_005), improvement_report_id semantics
+  (TC_RAT_006), closed gate-name vocabulary +
+  `validate_gate_vocabulary` audit helper (TC_RAT_007),
+  determinism (TC_RAT_008), JSON round-trip readiness (TC_RAT_009),
+  full BacktestResultRepository archive → lookup with rationales
+  preserved (TC_RAT_010).
+
+All 9 RAT REQs at TEST. Total tracked REQs: 417. Full suite:
+1099 passed.
 
 **2026-05-14 — Accepted (full Phase-5 cascade).** Operator
 decision: CR-015 takes the full lifecycle path in Phase 5. The

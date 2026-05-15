@@ -920,11 +920,13 @@ CR-001 cascade (design-only — code Phase 6). These design REQs constrain the `
 | `REQ_C_*`   | 8 | §3.5, §3.17, §7.4 |
 | `REQ_O_*`   | 3 | §3.20, §6 |
 
-Verification: run `python tools/traceability.py --report` after approval —
-every SRS requirement (108) SHALL be referenced from `docs/sds.md`, and the
-SDS itself contributes 37 design-level requirements (`REQ_SDS_*` defined in
-§8) for a total of 145 tracked items. Coverage summary at this gate:
-`reached SDS: 100%` (every requirement has at least an SDS landing zone).
+Verification: run `python tools/traceability-report.py --report` after
+approval — every SRS requirement (108) SHALL be referenced from `docs/sds.md`,
+and the SDS itself contributes 37 design-level requirements (`REQ_SDS_*`
+defined in §8) for a total of 145 tracked items. Coverage summary at this
+gate: `reached SDS: 100%` (every requirement has at least an SDS landing
+zone). The auto-generated [`Traceability`](Traceability) wiki page is the
+human-readable view of the same data.
 
 ---
 

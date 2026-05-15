@@ -24,7 +24,7 @@
 Define how every approved requirement (SRS / SDS / SDD — 217 items) is
 verified before the system is allowed to trade. Each test case is mapped
 explicitly to one or more requirements, and the gate condition for opening
-Phase 5 is `reached TP: 100%` from `tools/traceability.py --report`.
+Phase 5 is `reached TP: 100%` from `tools/traceability-report.py --report`.
 
 ### 1.2 Scope
 Covers unit, integration, property, and end-to-end tests; backtesting
@@ -72,7 +72,7 @@ Inherited from SRS §1.3:
 - `mypy --strict` (type checking)
 - `ruff` (linting + naming conventions per REQ_SDD_NAM_*)
 - Custom: `tools/check_imports.py` (acyclic-imports gate per REQ_SDD_IMP_003)
-- Custom: `tools/traceability.py --check` (CI gate)
+- Custom: `tools/traceability-report.py --check` (CI gate)
 
 ### 2.3 Test environment & determinism
 - All randomness seeded; default seed `0xCAFE` for reproducibility.
@@ -108,7 +108,7 @@ A change merges only when ALL of the following hold:
 2. `mypy --strict` clean.
 3. `pytest` 100% pass.
 4. Coverage thresholds met (§2.5).
-5. `tools/traceability.py --check` exits 0 (no drift; no warnings).
+5. `tools/traceability-report.py --check` exits 0 (no drift; no warnings).
 6. `tools/check_imports.py` clean (no cycles, no forbidden imports).
 7. Performance benchmarks within budgets (REQ_SDD_PER_*).
 8. Adapter conformance suite passes for every shipped concrete adapter.
@@ -583,7 +583,7 @@ These tests are scheduled for Phase 6 alongside the `notifications/` implementat
 
 ### 3.21 Lifecycle & traceability — `TC_LIF_*`
 
-- **TC_LIF_001** — Every approved REQ id is referenced from at least one downstream artifact (SDS / SDD / TP), enforced by `tools/traceability.py --check`.
+- **TC_LIF_001** — Every approved REQ id is referenced from at least one downstream artifact (SDS / SDD / TP), enforced by `tools/traceability-report.py --check`.
   *Verifies:* REQ_NF_TRC_001, REQ_NF_LIF_001, REQ_NF_LIF_002. *Method:* T (CI gate). *Tier:* integration.
 - **TC_LIF_002** — Dashboard exposes no trade-execution actions.
   *Verifies:* REQ_F_DSH_001, REQ_SDS_MOD_015. *Method:* T (introspection). *Tier:* integration.
@@ -610,7 +610,7 @@ test code SHALL satisfy them — they are not redundant with `REQ_SDD_TST_*`
 ### 4.2 Coverage & gates — `REQ_TP_COV`
 
 - **REQ_TP_COV_001** — Branch coverage SHALL meet §2.5 thresholds; CI SHALL block merges below threshold. *Derives from: REQ_NF_TRC_001.* *V: T*
-- **REQ_TP_COV_002** — `tools/traceability.py --check` SHALL exit 0 in CI; any drift, unknown REQ reference, or duplicate definition SHALL block the merge. *Derives from: REQ_NF_TRC_001, REQ_NF_LIF_002.* *V: T*
+- **REQ_TP_COV_002** — `tools/traceability-report.py --check` SHALL exit 0 in CI; any drift, unknown REQ reference, or duplicate definition SHALL block the merge. *Derives from: REQ_NF_TRC_001, REQ_NF_LIF_002.* *V: T*
 - **REQ_TP_COV_003** — Every approved SRS / SDS / SDD requirement SHALL be referenced by at least one test case in this plan; the gate condition for opening Phase 5 is `reached TP: 100%`. *Derives from: REQ_NF_TRC_001.* *V: T*
 - **REQ_TP_COV_004** — Phase 6 test execution SHALL achieve `reached TEST: 100%` before any live or paper-trading deployment. *Derives from: REQ_NF_LIF_001, REQ_NF_TRC_001.* *V: T*
 
@@ -630,13 +630,13 @@ test code SHALL satisfy them — they are not redundant with `REQ_SDD_TST_*`
 ### 4.5 Test-of-the-test-plan — `REQ_TP_INT`
 
 - **REQ_TP_INT_001** — A meta-test SHALL parse this document, extract every `TC_*` and its "Verifies" list, and assert that every approved REQ is named in at least one TC. *Derives from: REQ_NF_TRC_001.* *V: T*
-- **REQ_TP_INT_002** — `tools/traceability.py --report` output SHALL be archived in CI as a build artifact for every commit. *Derives from: REQ_NF_LIF_001.* *V: T*
+- **REQ_TP_INT_002** — `tools/traceability-report.py --report` output SHALL be archived in CI as a build artifact for every commit. *Derives from: REQ_NF_LIF_001.* *V: T*
 
 ---
 
 ## 5. Coverage
 
-Verification: `python tools/traceability.py --report` after approval —
+Verification: `python tools/traceability-report.py --report` after approval —
 `reached TP: 100%` is required at this Phase 4 → Phase 5 gate. The CSV
 status column SHALL show `TP` (or deeper) for every requirement.
 
@@ -692,3 +692,4 @@ text with `cd Documentations && git show <sha>:Test-Plan.md`.
 | 2026-05-14 | Laurent Fazio  | wiki against `dbbb125`     | Re-approved (CR-008 Phase 4: 12 new TCs in §3.15b — TC_PER_001 (Connection PRAGMAs + multi-reader), TC_PER_002 (MigrationRunner idempotent), TC_PER_003 (SHA-lock rejects edited migration), TC_PER_004 (--dry-run is read-only), TC_PER_005 (Portfolio repo Decimal round-trip), TC_PER_006 (BEGIN IMMEDIATE rollback on failure), TC_PER_007 (BacktestResult archive bit-identical round-trip), TC_PER_008 (registry promotion HMAC + audit row stores token-hash not token), TC_PER_009 (KS snapshot repo round-trip + filesystem-backend toggle), TC_PER_010 (account_id propagation; cross-account isolation), TC_PER_011 (only persistence/connection.py imports sqlite3), TC_PER_012 (WAL concurrent readers + writer). REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004, REQ_SDD_PER_001..008. Phase 4 → 5 gate reopens for the persistence cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `ccbe24d`     | Re-approved (CR-006 Phase 4 — design-only, code Phase 6: 10 new TCs in §3.15c — TC_ACC_001 (legacy single-account bit-identical regression — no `accounts.yaml` ⇒ `Account("default")`), TC_ACC_002 (lex-by-id fan-out + replay determinism), TC_ACC_003 (per-account phase resolution), TC_ACC_004 (TaxModel Protocol conformance; France CTO default; second model admissible without touching `tax/`), TC_ACC_005 (RiskConfig overlay tightens; loosening fails config validation), TC_ACC_006 (PortfolioGroup read-only AST audit; FX-missing categorised Err), TC_ACC_007 (cross-account concentration gate; single-account no-op), TC_ACC_008 (household drawdown trigger DEGRADE / KILL thresholds), TC_ACC_009 (operator-token account-id claim + household-scoped read sentinel), TC_ACC_010 (persistence layer reads/writes account_id; no schema migration needed for Phase 6). REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004, REQ_SDD_ACC_001..008. Tests are written-but-skipped during Phase 5; they land green when CR-006 Phase-6 code lands. Phase 4 → 5 gate reopens for the multi-account cascade only — implementation is Phase 6, not Phase 5. |
 | 2026-05-15 | Laurent Fazio  | wiki against `ba3db40`     | Re-approved (CR-001 Phase 4 — design-only, code Phase 6: 10 new TCs in §3.15d — TC_NOT_001 (NotificationChannel Protocol conformance + narrowed AlertChannel sub-Protocol), TC_NOT_002 (KS-event legacy backwards-compat with NotificationFanOut shim), TC_NOT_003 (approval-gate default-deny on timeout; no broker call), TC_NOT_004 (account_id-claim mismatch ⇒ registry:token_invalid; no new error category), TC_NOT_005 (audit row stores SHA-256(token), raw token never persisted), TC_NOT_006 (digest determinism — byte-identical body for seeded inputs), TC_NOT_007 (fan-out retry with exponential backoff; per-channel structured log lines), TC_NOT_008 (channel failure never blocks trading), TC_NOT_009 (anomaly alert wiring — degraded entry, broker rejection spike, walk-forward collapse), TC_NOT_010 (privacy: env-var credentials, no raw logging, minimum-necessary payloads). REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004, REQ_SDD_NOT_001..008. Tests are written-but-skipped during Phase 5; they land green when CR-001 Phase-6 code lands. Phase 4 → 5 gate reopens for the notifications cascade only — implementation is Phase 6, not Phase 5. |
+| 2026-05-15 | Laurent Fazio  | wiki against `c803b82`     | Re-approved (tooling rename — no behavioral change to the gate): the traceability tool was renamed `tools/traceability.py` → `tools/traceability-report.py` and extended to also emit a human-readable Markdown report at `Documentations/Traceability.md` alongside the existing `docs/traceability.csv`. The `--check` and `--report` modes are unchanged in semantics; `--check` now validates both the CSV and the Markdown report against what would be generated. Updated text in §1 (verification), §2 (CI gate), §5 entry 5 (CI shape), §5 verification line, TC_LIF_001 ("enforced by … --check"), REQ_TP_COV_002 ("`tools/traceability-report.py --check` SHALL exit 0 in CI …"), REQ_TP_INT_002 ("`tools/traceability-report.py --report` output …"). No REQ id renumbered; no algorithmic change. Companion SDS §9 + SDD §14 verification lines updated in the same wiki batch. |

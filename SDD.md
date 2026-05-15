@@ -2218,10 +2218,12 @@ Design-only. Code lands in Phase 6.
 
 ## 14. Coverage
 
-Verification: run `python tools/traceability.py --report` after approval —
-`reached SDD: 100%` is required at this gate. Total tracked items are the
-union of SRS, SDS, and SDD-defined requirements; no SRS or SDS requirement
-remains at status SRS or SDS after this SDD is approved.
+Verification: run `python tools/traceability-report.py --report` after
+approval — `reached SDD: 100%` is required at this gate. Total tracked
+items are the union of SRS, SDS, and SDD-defined requirements; no SRS or
+SDS requirement remains at status SRS or SDS after this SDD is approved.
+The [`Traceability`](Traceability) wiki page is the canonical
+requirements-by-status view.
 
 ### 14.1 Cross-references picked up elsewhere in this SDD
 

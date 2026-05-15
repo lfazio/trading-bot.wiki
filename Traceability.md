@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 340
+**Total requirements:** 364
 
-- **Reached TEST:** 181 / 340 (53%)
-- **Reached CODE:** 239 / 340 (70%)
-- **Reached TP:** 340 / 340 (100%)
-- **Reached SDD:** 340 / 340 (100%)
-- **Reached SDS:** 340 / 340 (100%)
-- **Reached SRS:** 340 / 340 (100%)
+- **Reached TEST:** 181 / 364 (49%)
+- **Reached CODE:** 239 / 364 (65%)
+- **Reached TP:** 364 / 364 (100%)
+- **Reached SDD:** 364 / 364 (100%)
+- **Reached SDS:** 364 / 364 (100%)
+- **Reached SRS:** 364 / 364 (100%)
 
 ## Requirements by Status
 
-### TP (101)
+### TP (125)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -48,12 +48,24 @@
 | `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_002` | Read endpoints SHALL expose: (a) live state — kill-switch state, curr… | SRS | · | · | ✓ | · | · |
+| `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_004` | Mutation surface SHALL be limited to: (a) `POST /registry/{strategy_i… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_005` | Authentication SHALL reuse `HmacOperatorTokenVerifier` (REQ_S_KS_009)… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_006` | Every mutation SHALL emit a CR-001 `AnomalyAlert` payload through `No… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_007` | The HTTP layer SHALL NEVER import `execution/` or call `BrokerAdapter… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_008` | Mutation endpoints SHALL accept an `Idempotency-Key` HTTP header (rec… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_009` | Backtest jobs SHALL be asynchronous: submission SHALL return immediat… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_ACC_001` | Single-account deployments SHALL be 100% backwards-compatible: the ex… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ACC_001` | `Account` SHALL be a `@dataclass(frozen=True, slots=True)` with the e… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate `sorted(self._accounts)` an… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_ACC_003` | `TaxModel.apply_realized(gain, position_meta)` SHALL return `Ok(gross… | SDD | · | ✓ | ✓ | · | · |
@@ -84,6 +96,14 @@
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_005` | Kill-switch tests SHALL cover every trigger code (financial, strategy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_006` | Backtest reproducibility SHALL be asserted by running each shipped st… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_001` | `webui/api.py` SHALL host the HTTP server using a stdlib backend (`ws… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_002` | `webui/auth.py.WebAuth` SHALL expose `require_account(request, accoun… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_003` | `POST /registry/{strategy_id}/promote` SHALL delegate to `RegistryRep… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_004` | `IdempotencyStore.lookup(account_id, key)` SHALL return `Ok(prior_res… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_005` | Async backtest submission SHALL go through `JobQueue.submit(spec)` wh… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_006` | Every `webui/routes/*.py` file SHALL satisfy an import-graph audit: A… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_007` | Every response dataclass under `webui/schemas.py` SHALL expose a `ren… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB_008` | `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDS_ACC_001` | `accounts/` SHALL sit at L7 alongside `main.py`; it SHALL compose low… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate accounts in lexicographic o… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ACC_003` | The `TaxModel` Protocol SHALL define `apply_realized(gain, position_m… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -100,6 +120,10 @@
 | `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_003` | Approval-response verification SHALL reuse `HmacOperatorTokenVerifier… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL invoke every configured… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_006` | System integrity triggers | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_008` | Degraded mode behavior | SRS | ✓ | ✓ | ✓ | · | · |

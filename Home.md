@@ -63,7 +63,7 @@ to its section.
 | [CR-011](Change-Requests#cr-011--currency-hedging-phase-5) | Currency hedging (Phase 5) | 🟢 Accepted (full cascade) | Phase-5 cascade; closes the last Phase-5 hedging gap from CLAUDE.md |
 | [CR-012](Change-Requests#cr-012--hedge-overlay-manager-phase-6) | Hedge overlay manager (Phase 6) | ⚪ Proposed | Awaiting triage |
 | [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | ✅ Done | Shipped 2026-05-15 across 2 commits; 14 RGM REQs at TEST |
-| [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | 🟢 Accepted (full cascade) | Phase-5 cascade |
+| [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | ✅ Done | Shipped 2026-05-15; 10 FND REQs at TEST |
 | [CR-015](Change-Requests#cr-015--trade-rationale-audit-trail) | Trade rationale audit trail | 🟢 Accepted (full cascade) | Phase-5 cascade |
 
 Legend: ⚪ Proposed · 🟡 Accepted (design-only, code Phase 6) · 🟢 Accepted (full cascade, code Phase 5) · 🔵 In-Progress · ✅ Done · 🔴 Rejected / Deferred.

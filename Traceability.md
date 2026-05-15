@@ -4,14 +4,14 @@
 
 ## Coverage Summary
 
-**Total requirements:** 398
+**Total requirements:** 408
 
-- **Reached TEST:** 197 / 398 (49%)
-- **Reached CODE:** 254 / 398 (63%)
-- **Reached TP:** 398 / 398 (100%)
-- **Reached SDD:** 398 / 398 (100%)
-- **Reached SDS:** 398 / 398 (100%)
-- **Reached SRS:** 398 / 398 (100%)
+- **Reached TEST:** 207 / 408 (50%)
+- **Reached CODE:** 264 / 408 (64%)
+- **Reached TP:** 408 / 408 (100%)
+- **Reached SDD:** 408 / 408 (100%)
+- **Reached SDS:** 408 / 408 (100%)
+- **Reached SRS:** 408 / 408 (100%)
 
 ## Requirements by Status
 
@@ -226,7 +226,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (197)
+### TEST (207)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -265,6 +265,11 @@
 | `REQ_F_DAT_009` | The adapter SHALL be forbidden from being instantiated when the syste… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_DAT_010` | The adapter SHALL NOT introduce a new fundamentals source; `Fundament… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_DSH_001` | Dashboard fields | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FND_001` | The system SHALL ship a `CSVFundamentalsProvider` under `trading_syst… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FND_002` | `CSVFundamentalsProvider` SHALL keep `Decimal` as the boundary type f… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FND_003` | Every CSV row SHALL carry an `as_of_date` field (ISO-8601 date). Rows… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FND_004` | The system SHALL ship a `CompositeFundamentalsProvider` that chains t… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FND_005` | The CSV is the system of record for replay (REQ_NF_REP_001 family): f… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_MIL_001` | Configurable milestone list | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_002` | Milestone validation conditions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_003` | Gradual scaling at milestone | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -326,6 +331,7 @@
 | `REQ_NF_AUD_001` | Snapshot on KS event | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DAT_001` | Once a `(symbol, timeframe, start, end)` tuple is cached by the histo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DET_001` | Deterministic backtest engine | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_REP_001` | Strategy reproducibility | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -374,6 +380,9 @@
 | `REQ_SDD_ERR_002` | `BrokerAdapter` and `MarketDataProvider` errors SHALL be mapped to `R… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_004` | Configuration validation errors SHALL include the file path, the offe… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_ERR_005` | A failed `AlertChannel.deliver` SHALL retry with exponential backoff… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FND_001` | `CSVFundamentalsProvider.__post_init__` SHALL load the CSV via stdlib… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FND_002` | `_as_of_date` SHALL be parsed via `datetime.date.fromisoformat`. Rows… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FND_003` | `CompositeFundamentalsProvider` SHALL hold its delegates as a `tuple[… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_003` | `RiskEngine.pre_trade()` SHALL execute in O(P) where P is the number… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -408,6 +417,7 @@
 | `REQ_SDS_DAT_004` | The provider SHALL panic at construction if `system.yaml`'s `run_mode… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FLO_002` | `phase_engine` SHALL distribute `PhaseConstraints` to `risk/`, `strat… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FLO_003` | Backtests SHALL use the same trade-decision pipeline as live runs, sw… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_FND_001` | `data/fundamentals/` SHALL sit at L2 inside `data/` and SHALL satisfy… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_INT_002` | The `MarketDataProvider` interface SHALL specify `bars`, `latest`, `d… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_005` | `capital_flow/` SHALL expose an "equity excluding injections" series… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_006` | Every concrete strategy SHALL implement a single `evaluate(state) ->… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

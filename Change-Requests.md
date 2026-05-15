@@ -2182,10 +2182,12 @@ Phase-5 implementation queue.
 
 ## CR-014 — Fundamentals Provider (CSV-seeded v1)
 
-*Status:* **Accepted**
+*Status:* **Done**
 *Proposed:* 2026-05-14 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (full Phase-5 cascade)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `6cd233b`, SDS @ `c13bfab`, SDD @ `f87821f`, Test Plan @ `7e19ab6` (all 2026-05-15)
+*Implemented:* 2026-05-15 in one main-repo commit. 10 FND REQs at TEST; 26 tests including the bundled-seed smoke test.
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_SCR_001 (screener consumes
 `Fundamentals`), REQ_F_DAT_010 (CR-009 explicitly deferred a
 fundamentals source), REQ_SDS_INT_002 (`MarketDataProvider`
@@ -2291,6 +2293,34 @@ already in CR-008's SDD §11.6), CR-014's CSV-backed provider
 writes into it on bootstrap; the screener consumes via the
 existing `MarketDataProvider.fundamentals(...)` Protocol — no
 Protocol changes.
+
+**2026-05-15 — Done.** Implementation landed in a single main-repo
+commit after the four design wiki commits:
+
+- SRS @ `6cd233b` — `REQ_F_FND_001..005` + `REQ_NF_FND_001`.
+- SDS @ `c13bfab` — `§3.28 data/fundamentals/` (L2) +
+  `REQ_SDS_FND_001`.
+- SDD @ `f87821f` — `§11.12` pseudo-code + `REQ_SDD_FND_001..003`.
+- Test Plan @ `7e19ab6` — `§3.15h TC_FND_001..010`.
+- Code — `trading_system/data/fundamentals/{__init__, config,
+  csv_provider, composite}.py`; `data/seed_fundamentals.csv` ships
+  14 EU dividend stocks; `tools/fundamentals_csv_template.py` emits
+  a header-only stub for the operator's universe. 26 tests:
+  config invariants, happy-path round-trip, Protocol satisfaction,
+  Decimal-at-the-boundary, unsupported-methods fail-fast, schema
+  drift abort, malformed numeric + currency + duplicate-id +
+  invariant rejection, stale-row aggregation (one operator cycle
+  per fix), `refresh()` reloads + categorised Err on broken
+  refresh, composite first-Ok + last-Err + empty-composite
+  category, replay determinism, bundled-seed smoke test.
+
+All 10 FND REQs at status TEST. The Phase-5 dividend-aristocrat
+backtest can now run end-to-end: CR-009's yfinance OHLCV +
+CR-014's CSV fundamentals + the existing dividend simulator. The
+`CompositeFundamentalsProvider` is the public composition point.
+
+CR-015 (trade rationale audit trail) is next in the Phase-5
+implementation queue.
 
 ---
 

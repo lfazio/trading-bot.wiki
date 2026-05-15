@@ -4,14 +4,14 @@
 
 ## Coverage Summary
 
-**Total requirements:** 431
+**Total requirements:** 445
 
-- **Reached TEST:** 231 / 431 (53%)
-- **Reached CODE:** 287 / 431 (66%)
-- **Reached TP:** 431 / 431 (100%)
-- **Reached SDD:** 431 / 431 (100%)
-- **Reached SDS:** 431 / 431 (100%)
-- **Reached SRS:** 431 / 431 (100%)
+- **Reached TEST:** 245 / 445 (55%)
+- **Reached CODE:** 301 / 445 (67%)
+- **Reached TP:** 445 / 445 (100%)
+- **Reached SDD:** 445 / 445 (100%)
+- **Reached SDS:** 445 / 445 (100%)
+- **Reached SRS:** 445 / 445 (100%)
 
 ## Requirements by Status
 
@@ -225,7 +225,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (231)
+### TEST (245)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -298,6 +298,14 @@
 | `REQ_F_PER_008` | `KillSwitchSnapshotRepository` SHALL replace the existing `FileSnapsh… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_009` | Every persisted aggregate SHALL carry an `account_id` column (CR-006)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_010` | The persistence layer SHALL be the ONLY component that imports `sqlit… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_001` | The system SHALL ship a `portfolio_manager/` module containing four p… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_002` | `Rebalancer.propose(portfolio, *, phase_targets, drift_band)` SHALL e… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_003` | `SectorRotatorFacade.propose(rotation_proposals, *, portfolio, instru… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_004` | `TaxHarvesterFacade.propose(harvest_suggestions, *, portfolio)` SHALL… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_005` | `attribution_decomposition(portfolio, *, scopes)` SHALL extend the ex… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_006` | Every proposal SHALL carry a `cadence: Literal["intraday", "daily", "… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PMG_007` | The `portfolio_manager/` package SHALL be **read-only** with respect… | SRS | ✓ | · | ✓ | · | ✓ |
+| `REQ_F_PMG_008` | The runtime wiring (`strategies/` → `portfolio_manager/` → `risk/` →… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_001` | Track cash/positions/gains/dividends/equity | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_002` | Phase 6 NAV+attribution | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_003` | Diversification enforced | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -367,7 +375,7 @@
 | `REQ_SDD_ALG_017` | `CapitalFlow.observe` SHALL maintain `injections` sorted by `at` asce… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_018` | `Screener` SHALL evaluate filters in this order (cheapest first): yie… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_019` | `Backtest` tick ordering SHALL be deterministic by `(timestamp ASC, i… | SDD | · | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDD_ALG_020` | `PhaseConstraints.allocation_targets` SHALL sum to `1.0 ± 1e-9`; devi… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ALG_020` | `PhaseConstraints.allocation_targets` SHALL sum to `1.0 ± 1e-9`; devi… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_021` | Screener filter rules SHALL be exposed as a public immutable `FILTER_… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_022` | `screen(universe, data, cfg)` SHALL treat an `Err` from `data.fundame… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_023` | Screener score helpers (`stability_score`, `yield_quality_score`, `va… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -408,6 +416,10 @@
 | `REQ_SDD_PER_006` | `BacktestResultRepository.lookup(strategy_id, git_sha, config_hash, s… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_007` | `KillSwitchSnapshotRepository.write(snapshot)` SHALL be the default `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_008` | Every schema table SHALL carry an `account_id` column with `DEFAULT '… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PMG_001` | `Rebalancer.propose(portfolio, *, phase_targets)` SHALL iterate `phas… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PMG_002` | `TaxHarvesterFacade.propose` SHALL silently drop suggestions whose `i… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PMG_003` | `SectorRotatorFacade.propose` SHALL return `()` when `rotation_propos… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PMG_004` | `AttributionDecomposition.__post_init__` SHALL verify each scope sums… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_001` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` who… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_002` | The risk engine's `risk_approval` mapping SHALL use a closed gate-nam… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_003` | `BacktestResult.rationales` SHALL default to an empty tuple `()` so e… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -451,6 +463,8 @@
 | `REQ_SDS_PER_002` | Every repository SHALL expose: a constructor that takes the `Connecti… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_PER_003` | The migration runner SHALL be invoked once at process startup, before… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PER_004` | The DB connection SHALL be opened with `journal_mode=WAL`, `synchrono… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_PMG_001` | `portfolio_manager/` SHALL sit at L4 between `strategies/` (L4 / L5)… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_PMG_002` | `attribution_decomposition(portfolio, *, scopes)` SHALL extend the ex… | SDS | ✓ | · | · | ✓ | ✓ |
 | `REQ_SDS_RAT_001` | The rationale SHALL flow through the trade-decision pipeline as each… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_001` | `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` co… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | · | ✓ | ✓ |

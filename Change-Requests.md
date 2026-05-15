@@ -736,9 +736,11 @@ next.
 
 ## CR-005 — Portfolio management (rebalancing, attribution)
 
-*Status:* **Accepted (full Phase-5 cascade — algorithmic core; runtime wiring Phase 6)**
+*Status:* **Done (algorithmic core; runtime wiring Phase 6 follow-up)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-15 by Laurent Fazio (full Phase-5 cascade for the algorithmic core; the strategies→risk runtime wiring is deferred to a Phase-6 follow-up — same v1 / live-wiring split that CR-011 / CR-013 / CR-014 / CR-015 used.)
+*Lifecycle gates re-approved:* SRS @ `3fa884b`, SDS @ `ae6dc93`, SDD @ `8795e3d`, Test Plan @ `878309b` (all 2026-05-15)
+*Implemented:* 2026-05-15 in one main-repo commit. 14 PMG REQs at TEST; 37 tests across rebalancer + facades + attribution + structural audits.
 *Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping today —
 cash / positions / realized / dividends / after-tax curve),
@@ -824,6 +826,46 @@ the tax-aware gate; the existing flow is unchanged otherwise.
 3. **Attribution complexity.** Per-sector requires sector tagging
    on every instrument — already present (`Stock.sector`) but
    thinly populated for non-equity buckets.
+
+**2026-05-15 — Done (algorithmic core).** Implementation landed
+in one main-repo commit after the four design wiki commits:
+
+- SRS @ `3fa884b` — `REQ_F_PMG_001..008`.
+- SDS @ `ae6dc93` — §3.31 `portfolio_manager/` (L4) +
+  `REQ_SDS_PMG_001..002`.
+- SDD @ `8795e3d` — §11.15 pseudo-code + `REQ_SDD_PMG_001..004`.
+- Test Plan @ `878309b` — `§3.15k TC_PMG_001..010`.
+- Code: `trading_system/portfolio_manager/{__init__, proposal,
+  rebalancer, sector_rotator_facade, tax_harvester_facade,
+  attribution}.py`. `Rebalancer.propose` is pure — alphabetical
+  `AllocationBucket.value` ordering; non-strict band on the edge.
+  `SectorRotatorFacade.propose` is a no-op when input is empty
+  (phase-1..4); otherwise emits one `TradeProposal` per instrument
+  in each rebalancing sector. `TaxHarvesterFacade.propose`
+  silently drops stale suggestions for non-held positions; surviving
+  rows produce SELL proposals with negative `expected_net_profit`.
+  `AttributionDecomposition` enforces sum-to-NAV `± 1e-9` at
+  construction. The package is read-only with respect to Portfolio
+  (enforced by an AST audit that asserts no portfolio_manager/
+  module imports the Portfolio mutators or the execution layer).
+- 37 tests: TC_PMG_001 invariants; TC_PMG_002 non-strict band on
+  the edge; TC_PMG_003 deterministic AllocationBucket.value order;
+  TC_PMG_004 sector facade empty no-op + per-instrument BUY/SELL;
+  TC_PMG_005 tax harvester silently drops stale + SELL shape;
+  TC_PMG_006 attribution sum-to-NAV invariant; TC_PMG_007 multi-
+  scope row-shapes including `"other"` sector bucket; TC_PMG_008
+  Cadence Literal + defaults; TC_PMG_009 read-only AST audit;
+  TC_PMG_010 main.py keeps working without portfolio_manager in
+  the pipeline (deferred-wiring smoke).
+
+All 14 PMG REQs at TEST. Total tracked REQs: 445. Full suite:
+1187 passed (up from 1149 + 1 integration drill).
+
+The Phase-6 follow-up will rewire `Backtest.assemble` + `main.py`
+to call the proposal generators between `strategies/` and
+`risk/`; CR-006 (multi-account) is the natural place to land that
+wiring since the account-aware portfolio view shapes are what the
+manager will consume.
 
 **2026-05-15 — Accepted (full Phase-5 cascade, algorithmic core).**
 Operator decision: CR-005 takes the full Phase-5 cascade but ships

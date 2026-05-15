@@ -54,7 +54,7 @@ to its section.
 | [CR-002](Change-Requests#cr-002--quant-hypothesis-layer) | Quant hypothesis layer | 🟡 Accepted (design cascade done 2026-05-15) | 20 REQs at TP; code Phase 6; closes the design-only batch |
 | [CR-003](Change-Requests#cr-003--news-feed-secondary-signal) | News-feed secondary signal | ⚪ Proposed | Phase 7 candidate |
 | [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design cascade done 2026-05-15) | 24 REQs at TP; code Phase 6 |
-| [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ⚪ Proposed | Phase 7 candidate |
+| [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ✅ Done (algorithmic core) | Shipped 2026-05-15; 14 PMG REQs at TEST; runtime wiring deferred to Phase 6 |
 | [CR-006](Change-Requests#cr-006--multi-account-management) | Multi-account management | 🟡 Accepted (design cascade done 2026-05-15) | 23 REQs at TP; code Phase 6; CR-008 already laid the schema surface |
 | [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | ⚪ Proposed | Phase 7 candidate (Python-only v1 viable) |
 | [CR-008](Change-Requests#cr-008--persistence-layer-sqlite--orm) | Persistence layer (SQLite) | ✅ Done | Shipped 2026-05-14 across 2 commits; 23 PER REQs at TEST |

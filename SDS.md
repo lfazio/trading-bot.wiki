@@ -430,6 +430,68 @@ algorithms are deferred to the SDD.
   REQ_F_PER_004, REQ_F_PER_005, REQ_F_PER_006, REQ_F_PER_007,
   REQ_F_PER_008, REQ_F_PER_009, REQ_F_PER_010, REQ_NF_PER_001.
 
+### 3.23 `accounts/` — L7 — Multi-account orchestration (CR-006)
+- **Purpose:** the runtime's account fan-out. Owns the collection of
+  `Account` aggregates (each holding its own broker / portfolio /
+  capital_flow / phase_engine / tax_model / risk-overlay), dispatches
+  every market-data tick to every account's decisioning pipeline, and
+  surfaces household-level read views for the dashboard and the
+  cross-account risk gate. Sits at L7 alongside `main.py` because it
+  composes lower layers without owning their algorithms.
+- **Backwards compatibility:** a deployment with no `accounts.yaml`
+  SHALL run as a single `Account("default")` constructed from the
+  existing `system.yaml` + `phases.yaml` + `risk.yaml` files;
+  `main.py`'s orchestration loop SHALL traverse the registry without
+  the operator needing to touch any config. The dashboard SHALL render
+  the same single-account view it does today (REQ_F_ACC_003 /
+  REQ_NF_ACC_001).
+- **Sub-components:**
+  - `account.py` — the `Account` aggregate (frozen identity; mutable
+    cursor for the broker handle, portfolio, capital_flow). Carries
+    the canonical `AccountId` from `models/identifiers.py` so the
+    persistence layer's `account_id` columns join cleanly (REQ_F_ACC_001).
+  - `registry.py` — `AccountRegistry`; owns the collection, dispatches
+    ticks in lexicographic-by-`account_id` order so multi-account
+    backtests stay deterministic under REQ_NF_DET_001 (REQ_F_ACC_002).
+  - `tax_model.py` — `TaxModel` Protocol plus `FranceCTOTaxModel` as
+    the default implementation. The tax engine (`tax/`) gains a
+    per-account dispatch so future models (PEA, foreign tax-holiday,
+    paper / zero-tax) register without amending `tax/`'s public
+    surface (REQ_F_ACC_005). REQ_C_TAX_001 stays the canonical default.
+  - `group.py` — `PortfolioGroup`, the read-only household aggregator;
+    exposes `household_equity()`, `household_drawdown()`,
+    `exposure_by_instrument()`, currency-normalised equity series.
+    No write methods (REQ_F_ACC_007).
+  - `cross_account_risk.py` — single-asset concentration gate that
+    runs before order submission; consults the household's aggregate
+    position in the candidate instrument across all accounts and
+    rejects with categorised `Err("risk:cross_account_concentration:<symbol>")`
+    when the configured cap is breached (REQ_F_ACC_008).
+  - `household_drawdown_trigger.py` — kill-switch trigger producer
+    that watches `PortfolioGroup.household_drawdown()` and emits
+    `KillSwitchTrigger` rows on cap breach. Wires into `safety/`'s
+    existing trigger surface (REQ_F_ACC_009).
+- **Configuration:** new `config/accounts.yaml` lists every account
+  with its `account_id`, broker adapter selection, starting capital,
+  tax model id, phase config overlay (or inherits system default),
+  risk overlay, and operator-token public material. Absent file =
+  single-account legacy mode.
+- **Persistence:** the persistence layer's `account_id` columns
+  (REQ_F_PER_009 / REQ_SDD_PER_008) already exist; no schema migration
+  is required when CR-006's code lands in Phase 6 — repositories
+  simply start passing real `account_id` values instead of the
+  `"default"` sentinel.
+- **Operator-token scope:** token verification at write boundaries
+  (KS recovery, registry promotion, capital injection) consumes the
+  embedded `account_id` claim and rejects mismatches; the existing
+  `HmacOperatorTokenVerifier` gains an `account_id` slot. Read paths
+  authorise at the household level (REQ_F_ACC_010).
+- **Determinism / replay:** REQ_NF_ACC_001 — replays across multiple
+  accounts SHALL produce bit-identical results given the same
+  per-account inputs (broker fixture, capital-flow seed, screener
+  output). Tick fan-out order is deterministic per REQ_F_ACC_002.
+- **Covers:** REQ_F_ACC_001..010, REQ_NF_ACC_001.
+
 ---
 
 ## 4. External Interfaces
@@ -757,6 +819,16 @@ sub-package introduced in §3.22.
 - **REQ_SDS_PER_003** — The migration runner SHALL be invoked once at process startup, before any repository accepts traffic. It SHALL be idempotent (re-running with no new migration files SHALL be a no-op) and SHALL refuse to proceed if a previously-applied migration's SHA-256 has changed (the file was edited post-hoc); the only legal way to evolve an applied migration is a new forward file. The runner SHALL also support `--dry-run` so the operator can inspect pending migrations before commit. *Derives from: REQ_F_PER_004, REQ_NF_PER_001, REQ_SDS_CFG_002.* *V: T*
 - **REQ_SDS_PER_004** — The DB connection SHALL be opened with `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, and a configurable `busy_timeout` (default 5 seconds). The trading process SHALL hold one writer connection and one reader connection; web-UI / inspection processes SHALL open their own reader connections (CR-004). *Derives from: REQ_F_PER_001, REQ_F_PER_003.* *V: T*
 
+### 8.10 Multi-account orchestration — `REQ_SDS_ACC`
+
+CR-006 cascade (design-only — code Phase 6). These design REQs
+constrain the `accounts/` sub-package introduced in §3.23.
+
+- **REQ_SDS_ACC_001** — `accounts/` SHALL sit at L7 alongside `main.py`; it SHALL compose lower-layer instances (`BrokerAdapter` L2, `Portfolio` / `MilestoneController` L4, `PhaseEngine` L3, `CapitalFlow` L3, `TaxModel` L3) without owning any of their algorithms. Lower layers SHALL remain account-unaware; the per-account dispatch SHALL happen at L7. The L7 dependency on a fan-out helper SHALL be the only structural change for CR-006; existing L0..L6 modules SHALL NOT gain an `account_id` parameter beyond the persistence boundary already covered by REQ_F_PER_009. *Derives from: REQ_F_ACC_001, REQ_F_ACC_002, REQ_SDS_ARC_001, REQ_F_PER_009.* *V: I, T*
+- **REQ_SDS_ACC_002** — `AccountRegistry.tick(now)` SHALL iterate accounts in lexicographic order of `account_id` and dispatch the tick to each account's pipeline sequentially. A multi-account backtest SHALL produce bit-identical results to a sequence of single-account backtests run in that same order against the same inputs. The household-level `PortfolioGroup` aggregation SHALL be computed after every account's pipeline completes, never interleaved, so cross-account state observable inside a tick is the *previous* tick's snapshot. *Derives from: REQ_F_ACC_002, REQ_F_ACC_007, REQ_NF_DET_001.* *V: T*
+- **REQ_SDS_ACC_003** — The `TaxModel` Protocol SHALL define `apply_realized(gain, position_meta) -> Money` and `apply_dividend(amount, position_meta) -> Money` with `Result`-typed error returns for boundary failures. France CTO SHALL be the default implementation (REQ_C_TAX_001) and SHALL retain its existing tax-engine algorithm unchanged. Additional models register through the Protocol — implementing the two methods SHALL be sufficient; no other module SHALL be touched to admit a new model. The per-account binding SHALL be loaded from `accounts.yaml` once at startup and SHALL NOT be mutable at runtime (REQ_SDS_INT_004). *Derives from: REQ_F_ACC_005, REQ_C_TAX_001, REQ_SDS_INT_004.* *V: T*
+- **REQ_SDS_ACC_004** — `cross_account_risk.gate(proposal, registry)` SHALL run BEFORE order submission and AFTER per-account risk gates. It SHALL aggregate the household's open position in the candidate instrument across every account, compute the household exposure percentage against `PortfolioGroup.household_equity()`, and reject with `Err("risk:cross_account_concentration:<symbol>")` when the configured cap is exceeded. The gate SHALL be a no-op (skipped) in a single-account deployment where the registry holds exactly one account — backwards compatibility per REQ_NF_ACC_001. *Derives from: REQ_F_ACC_008, REQ_NF_ACC_001, REQ_SDS_FLO_001.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -804,3 +876,4 @@ renumbered) and re-approved.
 | 2026-05-08 | Laurent Fazio  | wiki against `9f10915`     | Re-approved (CR-009 cascade Phase 2: §3.3 expanded with the `data/yfinance/` sub-package — provider, cache, mappers, symbols; new flow §5.6 documents the cache-first fetch path; new `REQ_SDS_DAT_001..004` in §8.7 pin the design constraints — Protocol-only dependency, cache as system of record, Decimal-only mapper layer, panic-on-live-mode. SRS REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001. SDS gate to SDD reopens for the data-layer cascade only.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `190d040`     | Re-approved (CR-010 cascade Phase 2: §3.21 added — `wealth_ops/sector_rotator/` as L4, off below phase 5; sub-components `regime_sector_bias`, `policy`, `rotator`, `taxonomy`. New `REQ_SDS_SCT_001..003` in §8.8: rotator emits `RotationProposal` rows consumed by the strategy layer (no internals imported by runtime); phase engine is the single authority that activates the rotator (no rotator-side `enabled` knob); holding / rotation-cap state on a single mutable cursor, persistable to bridge restarts. SRS REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001. SDS gate to SDD reopens for the sector-rotation cascade only. |
 | 2026-05-14 | Laurent Fazio  | wiki against `fcbaf9d`     | Re-approved (CR-008 cascade Phase 2: §3.22 added — `persistence/` as L2 sub-package; sub-components `schema`, `mappers`, `repositories`, `migrations/`, `connection`. New `REQ_SDS_PER_001..004` in §8.9: import-graph boundary (engine SHALL NOT import sqlite3); per-aggregate repository surface returning `Result[T, str]` with categorised `Err`; migration runner is idempotent + SHA-locked + supports `--dry-run`; connection opened with WAL + foreign_keys=ON + busy_timeout. SRS REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001. SDS gate to SDD reopens for the persistence cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `fc4df1c`     | Re-approved (CR-006 cascade Phase 2 — design-only, code Phase 6: §3.23 added — `accounts/` as L7 multi-account orchestration; sub-components `account`, `registry`, `tax_model` (TaxModel Protocol + FranceCTOTaxModel default), `group` (PortfolioGroup read-only aggregator), `cross_account_risk` (single-asset concentration gate), `household_drawdown_trigger`. Backwards compatibility pinned: no `accounts.yaml` ⇒ single `Account("default")` from existing `system.yaml`/`phases.yaml`/`risk.yaml`; dashboard view unchanged. New `REQ_SDS_ACC_001..004` in §8.10: L7-only placement so lower modules stay account-unaware (REQ_SDS_ACC_001); deterministic lex-by-id tick fan-out with household aggregation computed once per tick boundary (REQ_SDS_ACC_002); `TaxModel` Protocol with France CTO as default and per-account binding loaded at startup (REQ_SDS_ACC_003); cross-account concentration gate runs after per-account risk gates and is a no-op in single-account deployments (REQ_SDS_ACC_004). SRS REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001. SDS gate to SDD reopens for the multi-account cascade only — all prior groups remain at their previously-approved revisions. |

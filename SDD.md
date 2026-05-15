@@ -2501,6 +2501,195 @@ lands.
 
 ---
 
+## 11.11 Regime Detection (`regime/`) — REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002 (CR-013)
+
+Pseudo-code for the Phase-5 implementation slice. The detector is a
+pure function over bars + config; the transition tracker carries the
+single mutable cursor; the only side effect is the
+`SafetyLayer.raise_trigger` call when a transition is confirmed.
+
+```python
+# trading_system/regime/config.py — REQ_F_RGM_006
+@dataclass(frozen=True, slots=True)
+class RegimeConfig:
+    ma_short: int = 50
+    ma_long: int = 200
+    vol_window: int = 60
+    vol_high_percentile: Decimal = Decimal("0.90")
+    vol_low_percentile: Decimal = Decimal("0.75")
+    sideways_threshold: Decimal = Decimal("0.02")
+    confirmation_periods: int = 2
+    bar_source: str = "synthetic_eu"
+
+    def __post_init__(self) -> None:
+        if self.ma_short >= self.ma_long:
+            raise ValueError(
+                f"RegimeConfig.ma_short ({self.ma_short}) must be < ma_long ({self.ma_long})"
+            )
+        if not (Decimal(0) <= self.vol_low_percentile <= self.vol_high_percentile <= Decimal(1)):
+            raise ValueError("RegimeConfig vol percentile ordering invalid")
+        if self.confirmation_periods < 1:
+            raise ValueError(
+                f"RegimeConfig.confirmation_periods must be >= 1, got {self.confirmation_periods}"
+            )
+```
+
+```python
+# trading_system/regime/detector.py — REQ_F_RGM_001..003, REQ_NF_RGM_001
+# Public tie-break ordering — tests assert on this constant directly.
+RULE_ORDER: tuple[str, ...] = ("HIGH_VOL", "BEAR", "BULL", "SIDEWAYS")
+
+@dataclass(slots=True)
+class RegimeDetector:
+    config: RegimeConfig
+
+    def evaluate(self, bars: Sequence[Bar]) -> Result[MarketRegime, str]:
+        if len(bars) < self.config.ma_long:
+            return Err(f"regime:insufficient_bars:{len(bars)}<{self.config.ma_long}")
+        closes = [b.close for b in bars]
+        ma_s = _mean(closes[-self.config.ma_short:])
+        ma_l = _mean(closes[-self.config.ma_long:])
+        vol_today = _realized_volatility(closes[-self.config.vol_window:])
+        vol_hist = _rolling_vol_series(closes, self.config.vol_window)
+        vol_high = _percentile(vol_hist, self.config.vol_high_percentile)
+        latest_price = closes[-1]
+        # Tie-break order: HIGH_VOL > BEAR > BULL > SIDEWAYS.
+        if vol_today > vol_high:
+            return Ok(MarketRegime.HIGH_VOL)
+        if ma_s < ma_l:
+            return Ok(MarketRegime.BEAR)
+        # BULL gate: MA crossover up AND vol below the "noisy" band.
+        vol_low = _percentile(vol_hist, self.config.vol_low_percentile)
+        if ma_s > ma_l and vol_today < vol_low:
+            return Ok(MarketRegime.BULL)
+        # SIDEWAYS: tight MA convergence relative to price.
+        if abs(ma_s - ma_l) < self.config.sideways_threshold * latest_price:
+            return Ok(MarketRegime.SIDEWAYS)
+        # Default fall-through: BULL if MA up (even with vol mid-band), else BEAR.
+        return Ok(MarketRegime.BULL if ma_s >= ma_l else MarketRegime.BEAR)
+```
+
+```python
+# trading_system/regime/transition.py — REQ_F_RGM_004, REQ_F_RGM_005
+@dataclass(frozen=True, slots=True)
+class TransitionEvent:
+    from_regime: MarketRegime
+    to_regime: MarketRegime
+    at: datetime
+    confirmation_periods: int
+
+@dataclass(slots=True)
+class TransitionTracker:
+    """Single mutable cursor over (current_regime, consecutive_count).
+    REQ_SDS_RGM_002 — only mutable element of the package."""
+
+    confirmation_periods: int
+    _current: MarketRegime | None = None
+    _candidate: MarketRegime | None = None
+    _candidate_count: int = 0
+
+    def observe(self, regime: MarketRegime, at: datetime) -> Option[TransitionEvent]:
+        if self._current is None:
+            # First observation: seed cursor; no transition yet.
+            self._current = regime
+            return Nothing()
+        if regime == self._current:
+            # Stable — reset the candidate window.
+            self._candidate = None
+            self._candidate_count = 0
+            return Nothing()
+        # Different from current — count consecutive same-flavour observations.
+        if self._candidate == regime:
+            self._candidate_count += 1
+        else:
+            self._candidate = regime
+            self._candidate_count = 1
+        if self._candidate_count >= self.confirmation_periods:
+            event = TransitionEvent(
+                from_regime=self._current,
+                to_regime=regime,
+                at=at,
+                confirmation_periods=self.confirmation_periods,
+            )
+            self._current = regime
+            self._candidate = None
+            self._candidate_count = 0
+            return Some(event)
+        return Nothing()
+```
+
+```python
+# trading_system/regime/bar_source.py — REQ_F_RGM_006 default source
+@runtime_checkable
+class BarSource(Protocol):
+    def bars(self, *, end: datetime, window: int) -> Sequence[Bar]: ...
+
+@dataclass(slots=True)
+class SyntheticEUComposite:
+    """Derives a synthetic 'EU equity composite' from the screener's
+    universe — equal-weight average of the screener's top-N stocks
+    over the requested window. No extra data dependency."""
+    screener: Screener
+    universe: tuple[Stock, ...]
+    data: MarketDataProvider
+    top_n: int = 20
+
+    def bars(self, *, end: datetime, window: int) -> Sequence[Bar]:
+        scored = self.screener.screen(self.universe, self.data, ...)
+        top = scored[: self.top_n]
+        # Average close of the top-N stocks per timestamp; OHLCV
+        # aggregated likewise.
+        return _composite_bars(top, self.data, end=end, window=window)
+```
+
+```python
+# Wiring into safety/ — REQ_F_RGM_005
+# main.py / loop step (executed after market-data ingestion, before strategies):
+bars = bar_source.bars(end=clock.now(), window=detector.config.ma_long + detector.config.vol_window)
+match detector.evaluate(bars):
+    case Ok(regime):
+        match transition_tracker.observe(regime, at=clock.now()):
+            case Some(event):
+                safety_layer.raise_trigger(KillSwitchTrigger(
+                    category=TriggerCategory.STRATEGY,
+                    code="regime_transition",
+                    message=f"regime transitioned from {event.from_regime} to {event.to_regime}",
+                    severity="DEGRADE",
+                    snapshot_id=safety.snapshot.write(...).unwrap(),
+                ))
+            case Nothing():
+                pass
+        # Hand the regime to the rest of the runtime.
+        sector_rotator.evaluate(market_state.with_regime(regime), phase=...)
+        structured_products.admit(product, regime=regime, ...)
+    case Err(reason):
+        # Insufficient history → skip regime gating this tick.
+        log_structured(reason=reason, category="regime:insufficient_history")
+```
+
+**Persistence integration.** A new `TransitionRepository` joins CR-008
+under `persistence.repositories.regime` in the implementation slice.
+Schema (`0002_regime.sql`):
+```sql
+CREATE TABLE transitions (
+    account_id            TEXT NOT NULL DEFAULT 'default',
+    at                    TEXT NOT NULL,
+    from_regime           TEXT NOT NULL,
+    to_regime             TEXT NOT NULL,
+    confirmation_periods  INTEGER NOT NULL,
+    snapshot_id           TEXT NOT NULL,
+    PRIMARY KEY (account_id, at)
+);
+```
+
+**Restart rehydration.** On startup, `TransitionTracker.from_persistence(repo,
+account_id)` SHALL read the most-recent transition row and seed
+`_current` with that row's `to_regime`. Subsequent bars run through
+the detector + tracker normally — no special handling for the first
+tick after restart beyond seeding the cursor.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -2720,6 +2909,14 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_QNT_007** — `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId, ...]`. `RegistryRepository.request_promotion(strategy_id, ...)` (REQ_F_PER_006) SHALL reject promotions whose backing `ImprovementReport.hypothesis_ids` is empty with `Err("registry:no_hypothesis_link:<strategy_id>")` — a new entry in the closed Err set defined by REQ_SDD_PER_003, added under the `registry:` prefix to keep the existing structure. The traceability tool SHALL emit a `--check` warning for registry rows whose `hypothesis_ids` is empty. *Derives from: REQ_F_QNT_005, REQ_F_PER_006, REQ_SDD_PER_003.* *V: T*
 - **REQ_SDD_QNT_008** — `config/quant.yaml` SHALL be the 11th YAML (REQ_SDS_CFG_001 amended). It SHALL carry `bounds_table` (mapping field name to `[low, high]` Decimal tuple), `parameter_to_data_max` (default `0.10`), `ic_floor` (default `0.30`), `metric_vocabulary` (frozenset of metric names — at minimum: `net_after_tax_return`, `sharpe`, `adjusted_sharpe`, `max_drawdown`, `stability`). `QuantConfig.load_or_exit` SHALL load it once and freeze (REQ_SDS_INT_004). Absent file SHALL synthesise the defaults so backtests / tests work without operator configuration. *Derives from: REQ_F_QNT_004, REQ_F_QNT_006, REQ_SDS_CFG_001, REQ_SDS_INT_004.* *V: T*
 
+### 13.21 Regime detection — `REQ_SDD_RGM` (CR-013)
+
+- **REQ_SDD_RGM_001** — `regime/detector.py` SHALL expose a public module-level constant `RULE_ORDER: tuple[str, ...] = ("HIGH_VOL", "BEAR", "BULL", "SIDEWAYS")`. The detector SHALL evaluate gates in this order; the first matching rule SHALL determine the returned regime. Tests SHALL be able to assert on `RULE_ORDER` directly without instrumenting `evaluate()`. *Derives from: REQ_F_RGM_003.* *V: T*
+- **REQ_SDD_RGM_002** — `RegimeDetector.evaluate(bars)` SHALL return `Err("regime:insufficient_bars:<n><limit>")` when `len(bars) < ma_long`. The default fall-through (MA crossover sign without matching the four primary rules) SHALL return `BULL` when `ma_short >= ma_long`, else `BEAR`. The function SHALL be deterministic — identical `(bars, config)` SHALL produce identical outputs (REQ_NF_RGM_001). *Derives from: REQ_F_RGM_001, REQ_F_RGM_002, REQ_NF_RGM_001, REQ_SDD_ERR_002.* *V: T*
+- **REQ_SDD_RGM_003** — `TransitionTracker` SHALL be the single mutable element of `regime/`. Its cursor SHALL be `(_current, _candidate, _candidate_count)`. `observe(regime, at)` SHALL: (a) seed `_current` on the first observation and return `Nothing()`; (b) reset the candidate window when `regime == _current`; (c) increment `_candidate_count` when `regime == _candidate`; (d) emit `TransitionEvent` when `_candidate_count >= confirmation_periods` and advance `_current`. A regime that flips back before reaching the confirmation threshold SHALL NOT emit a transition. *Derives from: REQ_F_RGM_004, REQ_SDS_RGM_002.* *V: T*
+- **REQ_SDD_RGM_004** — Every `TransitionEvent` SHALL be paired with a `safety.SafetyLayer.raise_trigger(KillSwitchTrigger(category=STRATEGY, code="regime_transition", severity="DEGRADE", ...))` call in the main loop. The trigger's `snapshot_id` SHALL be written through the existing `SnapshotSink` (CR-008's `KillSwitchSnapshotRepository` if `safety.snapshot_backend: persistence`; the legacy `FileSnapshotSink` if `filesystem`). The regime layer SHALL NEVER call `KillSwitch.set_state` directly — only the SafetyLayer can do so per REQ_S_KS_002. *Derives from: REQ_F_RGM_005, REQ_S_KS_002, REQ_S_KS_007, REQ_SDD_PER_007.* *V: T*
+- **REQ_SDD_RGM_005** — `TransitionRepository` SHALL persist every emitted `TransitionEvent` through CR-008's connection. Schema is `transitions(account_id, at, from_regime, to_regime, confirmation_periods, snapshot_id, PRIMARY KEY (account_id, at))`. On startup, `TransitionTracker.from_persistence(repo, account_id)` SHALL seed `_current` from the most recent persisted row; the tracker then resumes evaluation from the next tick's bar history. The schema lands via migration `0002_regime.sql`. *Derives from: REQ_NF_RGM_001, REQ_F_PER_002, REQ_SDD_PER_008.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -2802,4 +2999,5 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `d944e73`     | Re-approved (CR-004 Phase 3 — design-only, code Phase 6: §11.9 added — `webui/` pseudo-code: `WebAuth` (HmacOperatorTokenVerifier wrapper with account-id claim parsing; `require_account` / `require_household` middlewares), canonical-JSON response dataclasses (`render_canonical()` produces byte-identical bodies after sort-keys + Decimal-string + UTC ISO normalisation), `routes/registry.post_promote` (delegates to RegistryRepository.request_promotion — no inlined semantics; emits AnomalyAlert on Ok), `JobQueue` (in-process v1; jobs persisted via CR-008 BacktestJobRepository slot; worker archives via BacktestResultRepository), `IdempotencyStore` (CR-008-backed; ttl 24h default). HTTP server is stdlib (wsgiref / http.server); spawned in a child process so HTTP crash doesn't propagate (REQ_NF_WEB_001 kill-the-webui regression test). Import-graph audit forbids reaching execution/ (mirrors REQ_F_PER_010). New design rules in §13.19: `REQ_SDD_WEB_001` (stdlib HTTP, child-process isolation), `REQ_SDD_WEB_002` (Bearer header + WebAuth + existing registry:token_invalid category), `REQ_SDD_WEB_003` (promote delegates; 401/409/500 HTTP mapping; AnomalyAlert on Ok), `REQ_SDD_WEB_004` (idempotency lookup short-circuits with byte-identical replay; persisted), `REQ_SDD_WEB_005` (JobQueue.submit + worker pattern; archive via BacktestResultRepository), `REQ_SDD_WEB_006` (import-graph audit for execution/), `REQ_SDD_WEB_007` (canonical JSON helpers; envelope outside the canonical body), `REQ_SDD_WEB_008` (config/webui.yaml — 10th YAML; absent file fails fast because TLS paths are deployment-specific). SRS-level REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004. SDD gate to Test Plan reopens for the web-UI cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `752f691` [chronologically follows the CR-002 Phase 3 row below — committed after `8b78c4a` / `222c83c`]     | Re-approved (CR-013 Phase 3 — full Phase-5 cascade: §11.11 added — `regime/` pseudo-code: `RegimeConfig` (frozen, ma_short < ma_long invariant, vol percentile ordering invariant), `RegimeDetector.evaluate(bars)` (pure function over bars + config; public `RULE_ORDER` constant for tie-break observability; `Err("regime:insufficient_bars:...")` on degenerate input), `TransitionTracker` (single mutable cursor `(_current, _candidate, _candidate_count)`; seeds on first observation; resets on stable matches; advances `_current` only after `confirmation_periods` consecutive same-regime observations), `BarSource` Protocol + `SyntheticEUComposite` default (derives composite from screener output — no extra data dep). Wiring: main loop calls detector then tracker after market-data ingestion; `Some(event)` → `safety.SafetyLayer.raise_trigger` with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`; the trigger's snapshot_id flows through CR-008's KillSwitchSnapshotRepository (or legacy FileSnapshotSink behind the toggle). Persistence: `TransitionRepository` slot + migration `0002_regime.sql` (transitions table with account_id + at primary key). Restart rehydration: `TransitionTracker.from_persistence(repo)` seeds `_current` from the latest persisted transition. New design rules in §13.21: `REQ_SDD_RGM_001` (public RULE_ORDER constant), `REQ_SDD_RGM_002` (insufficient-bars Err + default fall-through + determinism), `REQ_SDD_RGM_003` (TransitionTracker state machine semantics), `REQ_SDD_RGM_004` (trigger goes through SafetyLayer.raise_trigger — never set_state directly per REQ_S_KS_002), `REQ_SDD_RGM_005` (TransitionRepository persistence schema + startup rehydration). SRS-level REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002. SDD gate to Test Plan reopens for the regime cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |

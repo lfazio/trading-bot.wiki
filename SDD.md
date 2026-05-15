@@ -1621,6 +1621,186 @@ Phase 6).
 
 ---
 
+## 11.7 Multi-Account Orchestration (`accounts/`) — REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004 (CR-006, design-only)
+
+`accounts/` is the L7 fan-out introduced by CR-006. The Phase-6
+implementation lands the code; this section pins the data shapes,
+the dispatch algorithm, and the Protocol boundaries so the Phase-6
+slice can begin without re-litigating design.
+
+```python
+# trading_system/accounts/account.py
+@dataclass(frozen=True, slots=True)
+class Account:
+    """Top-level container for a single account's pipeline.
+
+    The frozen-identity fields are immutable; the runtime references
+    cursors (broker handle, portfolio, capital_flow, milestone state)
+    live on separately-owned mutable objects whose lifecycle is
+    bounded by the AccountRegistry.
+    """
+    id: AccountId                       # REQ_F_ACC_001
+    broker: BrokerAdapter
+    portfolio: Portfolio
+    capital_flow: CapitalFlow
+    phase_engine: PhaseEngine           # per-account phase (REQ_F_ACC_004)
+    tax_model: TaxModel                 # per-account tax (REQ_F_ACC_005)
+    risk_overlay: RiskConfig            # tightenable; floored by system (REQ_F_ACC_006)
+    operator_token_account_id: str      # token-claim binding (REQ_F_ACC_010)
+```
+
+```python
+# trading_system/accounts/tax_model.py — REQ_SDS_ACC_003
+@runtime_checkable
+class TaxModel(Protocol):
+    def apply_realized(self, gain: Money, position_meta: PositionMeta)\
+        -> Result[Money, str]: ...
+    def apply_dividend(self, amount: Money, position_meta: PositionMeta)\
+        -> Result[Money, str]: ...
+
+@dataclass(frozen=True, slots=True)
+class FranceCTOTaxModel:
+    """REQ_C_TAX_001 default — 30% flat PFU on realized gains and
+    dividends. Unchanged from Phase-5 tax/ semantics; the dataclass
+    is the Protocol-conforming wrapper so per-account dispatch picks
+    the right implementation."""
+    rate: Decimal = Decimal("0.30")
+    def apply_realized(self, gain, _meta):
+        if gain.amount <= 0:
+            return Ok(gain)           # losses pass through gross
+        net = gain * (Decimal(1) - self.rate)
+        return Ok(net)
+    def apply_dividend(self, amount, _meta):
+        net = amount * (Decimal(1) - self.rate)
+        return Ok(net)
+```
+
+```python
+# trading_system/accounts/registry.py — REQ_F_ACC_002, REQ_SDS_ACC_002
+@dataclass(slots=True)
+class AccountRegistry:
+    _accounts: dict[AccountId, Account]
+
+    def tick(self, now: datetime) -> None:
+        # Deterministic lex-by-id fan-out (REQ_F_ACC_002).
+        for acct_id in sorted(self._accounts):
+            acct = self._accounts[acct_id]
+            run_account_pipeline(acct, now)
+        # Household aggregation runs AFTER every per-account tick
+        # so cross-account state observable inside the tick is the
+        # previous tick's snapshot (REQ_SDS_ACC_002).
+        self._refresh_portfolio_group()
+
+    def add(self, account: Account) -> Result[None, str]:
+        if account.id in self._accounts:
+            return Err(f"accounts:duplicate_id:{account.id}")
+        self._accounts[account.id] = account
+        return Ok(None)
+
+    def get(self, account_id: AccountId) -> Option[Account]:
+        a = self._accounts.get(account_id)
+        return Some(a) if a is not None else Nothing()
+```
+
+```python
+# trading_system/accounts/group.py — REQ_F_ACC_007, REQ_SDS_ACC_002
+@dataclass(slots=True)
+class PortfolioGroup:
+    """Read-only household aggregator. No mutation methods —
+    rebuilds from the registry on each call so it cannot drift
+    from per-account state."""
+    registry: AccountRegistry
+
+    def household_equity(self) -> Money:
+        # Currency-normalised sum across accounts. The base currency
+        # is the system default (config/system.yaml); per-account
+        # values are converted via FX at the household tick boundary.
+        total = Money(Decimal(0), system_base_currency())
+        for acct in self.registry.list():
+            total = total + fx_convert(
+                acct.portfolio.equity_after_tax(), system_base_currency()
+            )
+        return total
+
+    def household_drawdown(self) -> Decimal:
+        curve = self._aggregate_curve()
+        return drawdown_from_curve(curve)
+
+    def exposure_by_instrument(self) -> dict[InstrumentId, Decimal]:
+        out: dict[InstrumentId, Decimal] = {}
+        for acct in self.registry.list():
+            for inst_id, exposure in acct.portfolio.exposure_by_instrument():
+                out[inst_id] = out.get(inst_id, Decimal(0)) + exposure
+        return out
+```
+
+```python
+# trading_system/accounts/cross_account_risk.py — REQ_F_ACC_008, REQ_SDS_ACC_004
+def gate(
+    proposal: TradeProposal,
+    *,
+    target_account: Account,
+    group: PortfolioGroup,
+    cap_pct: Decimal,
+) -> Result[None, str]:
+    """Single-asset concentration check across the household.
+
+    Runs AFTER per-account RiskEngine.pre_trade so the per-account
+    gates short-circuit cheaper failures first. In a single-account
+    deployment (one entry in the registry) the function is a no-op
+    — REQ_NF_ACC_001 backwards compatibility.
+    """
+    if group.registry.size() == 1:
+        return Ok(None)
+    instr = proposal.instrument.id
+    current = group.exposure_by_instrument().get(instr, Decimal(0))
+    projected = current + proposal.signed_exposure()
+    eq = group.household_equity().amount
+    if eq <= 0:
+        return Err(f"risk:cross_account_concentration:{instr}:zero_equity")
+    if abs(projected) / eq > cap_pct:
+        return Err(f"risk:cross_account_concentration:{instr}")
+    return Ok(None)
+```
+
+```python
+# trading_system/accounts/household_drawdown_trigger.py — REQ_F_ACC_009
+@dataclass(slots=True)
+class HouseholdDrawdownTrigger:
+    group: PortfolioGroup
+    degrade_pct: Decimal     # default 0.12
+    kill_pct: Decimal        # min of active accounts' phase drawdown floors
+
+    def evaluate(self) -> Option[KillSwitchTrigger]:
+        dd = self.group.household_drawdown()
+        if dd >= self.kill_pct:
+            return Some(KillSwitchTrigger(
+                category=TriggerCategory.FINANCIAL,
+                severity="KILL",
+                code="financial:household_drawdown:kill",
+                message=f"household dd {dd} >= {self.kill_pct}",
+            ))
+        if dd >= self.degrade_pct:
+            return Some(KillSwitchTrigger(
+                category=TriggerCategory.FINANCIAL,
+                severity="DEGRADE",
+                code="financial:household_drawdown:degrade",
+                message=f"household dd {dd} >= {self.degrade_pct}",
+            ))
+        return Nothing()
+```
+
+**Single-account backwards compatibility (REQ_F_ACC_003 / REQ_NF_ACC_001).**
+On startup `main.py` looks for `config/accounts.yaml`; when absent,
+it constructs a single `Account(id=AccountId("default"), …)` from
+the legacy `system.yaml` + `phases.yaml` + `risk.yaml` files and
+registers it. The dashboard's existing single-account view renders
+unchanged. The persistence layer's `account_id` columns already hold
+`"default"` (REQ_F_PER_009 / REQ_SDD_PER_008), so no migration runs
+when CR-006's Phase-6 code lands.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -1787,6 +1967,20 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_PER_007** — `KillSwitchSnapshotRepository.write(snapshot)` SHALL be the default `SnapshotSink` Protocol implementation (replacing `FileSnapshotSink`); `KillSwitchSnapshotRepository.get(snapshot_id)` SHALL retrieve the snapshot by id. The migration from `FileSnapshotSink` SHALL be a configuration toggle (`safety.snapshot_backend: filesystem | persistence`) so the old JSON-lines path remains available as an export option. *Derives from: REQ_F_PER_008, REQ_NF_AUD_001.* *V: T*
 - **REQ_SDD_PER_008** — Every schema table SHALL carry an `account_id` column with `DEFAULT 'default'`. Repositories SHALL accept an `account_id` parameter on every read and write; the single-account default fills `'default'`. CR-006's Phase-6 implementation SHALL be a code-only change to the repository call sites (no schema migration). *Derives from: REQ_F_PER_009.* *V: T*
 
+### 13.17 Multi-account orchestration — `REQ_SDD_ACC` (CR-006)
+
+Design-only. Code lands in Phase 6; these rules constrain the
+Phase-6 implementation slice.
+
+- **REQ_SDD_ACC_001** — `Account` SHALL be a `@dataclass(frozen=True, slots=True)` with the eight identity fields enumerated in §11.7. Mutable per-account state (open positions, equity curve, capital ledger, milestone cursor) SHALL live on the referenced objects (`Portfolio`, `CapitalFlow`, `MilestoneController`), not on `Account` itself; `Account` SHALL never gain a mutating method. *Derives from: REQ_F_ACC_001, REQ_SDD_DAT_001.* *V: I, T*
+- **REQ_SDD_ACC_002** — `AccountRegistry.tick(now)` SHALL iterate `sorted(self._accounts)` and call each account's pipeline sequentially. `PortfolioGroup` snapshots SHALL be rebuilt by `_refresh_portfolio_group()` AFTER the last per-account pipeline returns. A snapshot read by an account during its own pipeline SHALL therefore observe the previous tick's household state — never the in-flight one. *Derives from: REQ_F_ACC_002, REQ_SDS_ACC_002, REQ_NF_DET_001.* *V: T*
+- **REQ_SDD_ACC_003** — `TaxModel.apply_realized(gain, position_meta)` SHALL return `Ok(gross)` unchanged when `gain.amount <= 0` (losses pass through pre-tax in every model). Models SHALL NOT consult any state outside their own constructed fields and `position_meta`; runtime swaps of the model are forbidden (the per-account binding is fixed at startup per REQ_SDS_ACC_003). `FranceCTOTaxModel.rate` SHALL default to `Decimal("0.30")`. *Derives from: REQ_F_ACC_005, REQ_C_TAX_001.* *V: T*
+- **REQ_SDD_ACC_004** — `PortfolioGroup` SHALL expose READ methods only — `household_equity`, `household_drawdown`, `exposure_by_instrument`, `exposure_by_class`, and `equity_curve`. Any attempt to add a write method SHALL fail design review. Currency normalisation SHALL happen at the household-tick boundary against `config.system.base_currency`; missing FX rates SHALL surface as `Err("accounts:fx_missing:<from>:<to>")` from the household-level FX helper, never as a silent zero. *Derives from: REQ_F_ACC_007.* *V: T, I*
+- **REQ_SDD_ACC_005** — `cross_account_risk.gate(proposal, target_account, group, cap_pct)` SHALL run AFTER the per-account `RiskEngine.pre_trade` and BEFORE order submission. When `group.registry.size() == 1` the function SHALL return `Ok(None)` without computing aggregates (single-account no-op, REQ_NF_ACC_001). Otherwise it SHALL sum the household's `exposure_by_instrument()` for the candidate symbol, add `proposal.signed_exposure()`, and reject with `Err("risk:cross_account_concentration:<symbol>")` when `|projected| / household_equity > cap_pct`. *Derives from: REQ_F_ACC_008, REQ_SDS_ACC_004, REQ_SDS_FLO_001.* *V: T*
+- **REQ_SDD_ACC_006** — `HouseholdDrawdownTrigger.evaluate()` SHALL be called from `safety/` at the end of every tick boundary (after `_refresh_portfolio_group()`). The DEGRADE threshold SHALL default to `0.12`; the KILL threshold SHALL be the minimum of every active account's per-phase drawdown floor (so a household with one Phase-1 account and one Phase-5 account uses the Phase-1 15% floor, not the Phase-5 15% / Phase-6 12% mix). Operator may tighten via `config/accounts.yaml`; loosening SHALL be rejected at config-validation time. *Derives from: REQ_F_ACC_009, REQ_S_KS_003, REQ_SDS_FLO_005.* *V: T*
+- **REQ_SDD_ACC_007** — Operator-token verification SHALL extend `HmacOperatorTokenVerifier` to embed an `account_id` claim. The token payload SHALL be `<iso_timestamp>:<account_id>:<hex_signature>`; the verifier SHALL reject a token whose embedded `account_id` does not equal the targeted account, returning `Err("registry:token_invalid")` (REQ_SDD_PER_003 closed error set, no new category). Read endpoints (dashboard, household reports) SHALL accept a household-scoped token whose `account_id` slot is the literal sentinel `"household"`. *Derives from: REQ_F_ACC_010, REQ_S_KS_009, REQ_SDD_PER_005.* *V: T*
+- **REQ_SDD_ACC_008** — `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConfig.load_or_exit`; when the file is absent it SHALL synthesise a single `Account(id=AccountId("default"), …)` from the existing system / phases / risk configs and register it. The legacy CLI invocation SHALL produce bit-identical decisions to the pre-CR-006 entry point given the same inputs — verified by `TC_ACC_001`. *Derives from: REQ_F_ACC_003, REQ_NF_ACC_001, REQ_O_002.* *V: T, D*
+
 ---
 
 ## 14. Coverage
@@ -1864,3 +2058,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-08 | Laurent Fazio  | wiki against `422ce10`     | Re-approved (CR-009 Phase 3: §3.5 added — `YFinanceMarketDataProvider` pseudo-code (provider, cache, mappers, symbols) implementing `MarketDataProvider` cache-first; `Bar.close` carries the unadjusted close, dividends are per-share with the simulator multiplying by holdings; constructor panics on `run_mode == "live"`; `fundamentals` returns `Err("data:not_supported:...")` per REQ_F_DAT_010. New design rules: `REQ_SDD_DAT_010` (CacheKey shape), `REQ_SDD_DAT_011` (Yahoo-suffix mapping coverage), `REQ_SDD_DAT_012` (closed error-category set with retry policy), `REQ_SDD_DAT_013` (`latest` is offline-only). SRS-level REQs covered: REQ_F_DAT_001..010, REQ_NF_DAT_001 + the four `REQ_SDS_DAT_*` design rules. SDD gate to Test Plan reopens for the data-layer cascade only.) |
 | 2026-05-08 | Laurent Fazio  | wiki against `721c216`     | Re-approved (CR-010 Phase 3: §11.5 added — `wealth_ops/sector_rotator/` pseudo-code (taxonomy, regime_sector_bias, policy + HoldingState, RotationProposal, SectorRotator.evaluate). Pipeline: phase guard -> regime->bias lookup -> taxonomy validation -> whipsaw dampener -> rotation-cap check -> holding-period check -> emit RotationProposal with full provenance. New design rules in §13.15: `REQ_SDD_SCT_001` (regime weights sum to 1 ± 1e-9), `REQ_SDD_SCT_002` (`evaluate` short-circuits when phase < 5), `REQ_SDD_SCT_003` (unknown sector drops the rotation cycle), `REQ_SDD_SCT_004` (RotationProposal is frozen), `REQ_SDD_SCT_005` (HoldingState is the single mutable cursor; quarter rollover resets the rotation count), `REQ_SDD_SCT_006` (regime-episode interval semantics + dampener reset), `REQ_SDD_SCT_007` (any flagged exit below min_holding_days skips the cycle). SRS-level REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003. SDD gate to Test Plan reopens for the sector-rotation cascade only.) |
 | 2026-05-14 | Laurent Fazio  | wiki against `24b1907`     | Re-approved (CR-008 Phase 3: §11.6 added — `persistence/` pseudo-code: `Connection` wrapper (the only sqlite3 caller), `MigrationRunner` (idempotent + SHA-locked + --dry-run), `PortfolioRepository` (append_equity_point / equity_curve / upsert_position / positions per-method), `RegistryRepository` (token-authenticated request_promotion), `BacktestResultRepository` (archive / lookup keyed on sha+config+seed), `KillSwitchSnapshotRepository` (FileSnapshotSink drop-in), `mappers` (Decimal-as-TEXT, datetime-as-ISO-8601), and `0001_init.sql` with account_id columns on every table. New design rules in §13.16: `REQ_SDD_PER_001` (only Connection imports sqlite3 + PRAGMA order pinned), `REQ_SDD_PER_002` (BEGIN IMMEDIATE + COMMIT/ROLLBACK; single writer; reads on per-process connections), `REQ_SDD_PER_003` (pure mappers; Decimal(str()) on read; closed Err-category set), `REQ_SDD_PER_004` (MigrationRunner SHA-locks applied files), `REQ_SDD_PER_005` (request_promotion HMAC verifier + audit row with token-hash, never the token), `REQ_SDD_PER_006` (BacktestResultRepository.lookup round-trips bit-identically), `REQ_SDD_PER_007` (KillSwitchSnapshotRepository as default SnapshotSink behind a config toggle), `REQ_SDD_PER_008` (every table carries `account_id` with `DEFAULT 'default'` so CR-006 Phase-6 is code-only). SRS-level REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004. SDD gate to Test Plan reopens for the persistence cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `dbbb125`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |

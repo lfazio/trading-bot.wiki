@@ -747,6 +747,49 @@ algorithms are deferred to the SDD.
   `TransitionRepository` preserves structural equality (REQ_NF_PER_001 family).
 - **Covers:** REQ_F_RGM_001..006, REQ_NF_RGM_001.
 
+### 3.28 `data/fundamentals/` — L2 — CSV-seeded fundamentals provider (CR-014)
+- **Purpose:** the operator-curated `Fundamentals` source consumed by the
+  screener (REQ_F_SCR_001). Sits at L2 inside `data/` alongside
+  `data/yfinance/` (which deferred fundamentals per REQ_F_DAT_010). Loaded
+  once at construction; in-memory mapping is frozen for replay determinism.
+- **Sub-components:**
+  - `csv_provider.py` — `CSVFundamentalsProvider`:
+    - `__init__(path, *, max_age_days=547)` reads `data/seed_fundamentals.csv`;
+      validates header columns; rejects stale / malformed rows; freezes the
+      result.
+    - `fundamentals(instr) -> Result[Fundamentals, str]` returns the cached
+      snapshot for the instrument id, or `Err("data:not_found:<instr_id>")`.
+    - `bars` / `latest` / `dividends` return `Err("data:not_supported:csv_only")`
+      so a mis-wired caller fails fast (REQ_F_FND_001).
+    - `refresh()` re-reads the file; the only mutation hook (REQ_NF_FND_001).
+  - `composite.py` — `CompositeFundamentalsProvider`:
+    - Wraps an ordered tuple of `MarketDataProvider` delegates.
+    - For each method: try each delegate; return the first `Ok`; if all fail,
+      return the LAST delegate's `Err` so the operator sees the most-specific
+      reason (REQ_F_FND_004).
+    - Used by the demo / Phase-5 backtests to chain yfinance OHLCV + CSV
+      fundamentals.
+  - `config.py` — `FundamentalsConfig` frozen dataclass loaded from
+    `config/fundamentals.yaml`. Schema: `csv_path` (default
+    `data/seed_fundamentals.csv`), `max_age_days` (default 547).
+    `load_or_exit` synthesises the defaults when the YAML is absent.
+- **Configuration:** new `config/fundamentals.yaml` — the 13th YAML (REQ_SDS_CFG_001
+  amended in this cascade). Loaded once at startup and frozen
+  (REQ_SDS_INT_004).
+- **Seed CSV:** the bundled `data/seed_fundamentals.csv` ships ~50 EU
+  dividend stocks; the operator extends it via the
+  `tools/fundamentals_csv_template.py` script that emits a header-only
+  CSV for a given universe.
+- **Persistence:** CR-008's `FundamentalsRepository` slot (already
+  reserved in §3.22) becomes the long-term home in a follow-up CR; the
+  v1 CSV path remains canonical for replay determinism (REQ_F_FND_005).
+- **Determinism / replay:** REQ_NF_FND_001 — once the CSV is loaded, the
+  in-memory mapping is frozen. Two providers constructed from the same
+  CSV + same config produce identical `Fundamentals` for every
+  instrument id. Schema-drift errors land at construction time, not at
+  query time.
+- **Covers:** REQ_F_FND_001..005, REQ_NF_FND_001.
+
 ---
 
 ## 4. External Interfaces
@@ -1118,6 +1161,12 @@ CR-013 cascade (full Phase-5 cascade). These design REQs constrain the `regime/`
 - **REQ_SDS_RGM_001** — `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` consumed by the runtime. The sector rotator (REQ_F_SCT_002 / `wealth_ops/sector_rotator/`), structured-products admission (REQ_F_STP_003 / REQ_F_STP_004 / `structured_products/`), and the risk-engine regime gate (`risk/regime_gate.py`) SHALL receive `MarketRegime` as an input rather than computing their own classification. The detector SHALL NOT be imported by L1 / L2 modules; only L3+ runtime layers consume it. *Derives from: REQ_F_RGM_001, REQ_SDS_ARC_001.* *V: I, T*
 - **REQ_SDS_RGM_002** — `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfolio reference, no broker handle, no clock access. Inputs SHALL be exactly `(bars: Sequence[Bar], config: RegimeConfig)`. The transition tracker's mutable cursor SHALL be the single mutable element of the package; restart-resumability uses CR-008's `TransitionRepository` slot (the cursor is rehydrated from the latest persisted transition + the bars since). *Derives from: REQ_F_RGM_001, REQ_F_RGM_004, REQ_NF_RGM_001, REQ_SDS_MOD_010.* *V: T*
 
+### 8.15 Fundamentals provider — `REQ_SDS_FND`
+
+CR-014 cascade (full Phase-5 cascade). These design REQs constrain the `data/fundamentals/` sub-package introduced in §3.28.
+
+- **REQ_SDS_FND_001** — `data/fundamentals/` SHALL sit at L2 inside `data/` and SHALL satisfy the `MarketDataProvider` Protocol (REQ_SDS_INT_002). Runtime modules (screener, backtester, strategies) SHALL consume fundamentals exclusively through `MarketDataProvider.fundamentals(instr)` — no module SHALL import `CSVFundamentalsProvider` or its CSV reader directly. The `CompositeFundamentalsProvider` SHALL be the public composition point for "yfinance OHLCV + CSV fundamentals" wirings. The loaded fundamentals mapping SHALL be a frozen, deterministic-iteration-ordered structure (REQ_NF_FND_001). *Derives from: REQ_F_FND_001, REQ_F_FND_004, REQ_F_FND_005, REQ_SDS_INT_002, REQ_SDS_ARC_001.* *V: I, T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1171,4 +1220,5 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `a243820`     | Re-approved (CR-001 cascade Phase 2 — design-only, code Phase 6: §3.24 added — `notifications/` at L3. Sub-components: `channel` (NotificationChannel Protocol + narrowed AlertChannel sub-Protocol for KS), `payloads` (closed `{KillSwitchEvent, TradeApprovalRequest, Summary, AnomalyAlert, Error}` union), `approval` (ApprovalGate interposed between per-account risk and cross-account risk; default-deny on timeout), `digest` (SummaryPublisher with deterministic canonical body), `fanout` (parallel multi-channel dispatch with per-channel retry mirroring REQ_SDD_ERR_005), `channels/{local_log, email, whatsapp}` adapters. Wiring: `safety/alert_system.py` consumes `NotificationFanOut` so existing KS-only configs keep working (REQ_F_NOT_003). Config: 9th YAML `config/notifications.yaml` (REQ_SDS_CFG_001 amended). Persistence: approval-flow audit slot reserved under `persistence.repositories.approvals` for CR-001 Phase-6. New `REQ_SDS_NOT_001..004` in §8.11: L3 placement with AlertChannel as a narrowed sub-Protocol (REQ_SDS_NOT_001); evaluation order per-account risk → approval → cross-account risk → submit; approval is the only synchronous notification path (REQ_SDS_NOT_002); approval verifier reuses HmacOperatorTokenVerifier with CR-006's account-id claim (REQ_SDS_NOT_003); fan-out parallel + ordered observation + categorised log on failure (REQ_SDS_NOT_004). SRS REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003. SDS gate to SDD reopens for the notifications cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `dd82381`     | Re-approved (CR-004 cascade Phase 2 — design-only, code Phase 6: §3.25 added — `webui/` at L7 alongside `main.py` / `accounts/`. Sub-components: `api` (stdlib HTTP server — wsgiref or http.server; FastAPI / Flask deferred to a separate CR), `auth` (HmacOperatorTokenVerifier wrapper extended with CR-006 account-id claim), `schemas` (frozen-dataclass request/response shapes; canonical JSON serialisation), `routes/{live, summary, registry, backtests, improvements, accounts}` (one read endpoint per concern; one mutating endpoint — registry promotion), `job_queue` (in-process v1; jobs persisted through CR-008 so restart-safe), `idempotency` (CR-008-backed store keyed on (account_id, idempotency_key)), `spa/` (small HTMX bundle by default). Wiring: import-graph audit forbids reaching `execution/` / `BrokerAdapter` (REQ_F_WEB_007 mirror of REQ_F_PER_010); mutations emit CR-001 AnomalyAlerts. Config: 10th YAML `config/webui.yaml` (REQ_SDS_CFG_001 amended). Persistence: reuses CR-008 repositories; new `IdempotencyRepository` slot reserved for Phase-6. New `REQ_SDS_WEB_001..004` in §8.12: L7 placement + no-`execution/` import + stdlib HTTP only (REQ_SDS_WEB_001); promotion delegates to RegistryRepository — no inlined semantics (REQ_SDS_WEB_002); backtest jobs persist through CR-008 + run outside HTTP thread (REQ_SDS_WEB_003); idempotency persisted; canonical bodies for byte-identical replays (REQ_SDS_WEB_004). SRS REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002. SDS gate to SDD reopens for the web-UI cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `88f9569`     | Re-approved (CR-002 cascade Phase 2 — design-only, code Phase 6: §3.26 added — `strategy_lab/quant/` at L6 inside `strategy_lab/` so it inherits the existing offline-only boundary (REQ_NF_QNT_001 — no runtime import). Sub-components: `hypothesis` (Hypothesis dataclass + state enum + HypothesisResult), `library` (HypothesisLibrary over CR-008 HypothesisRepository; append-only; deterministic iteration), `validator` (five-gate ordering: structural / bounds / falsifiable / metric-alignment / dataset-sanity; first-fail short-circuit), `runner` (HypothesisRunner orchestrates validator → backtester → evaluator → library state transition), `generator_v2` (extends REQ_F_MTO_002 step 1 to consume VALIDATED hypotheses; legacy generator behind a config flag during Phase 6 migration), `overfitting` (pure functions: n_params_count, parameter_to_data_ratio, adjusted_sharpe, information_coefficient). Wiring: `strategy_lab/loop_controller.py` gains a step-zero hook; `ImprovementReport` carries hypothesis_ids per REQ_F_QNT_005; rejected hypotheses surface via existing ImprovementReport.rejection_reasons + CR-001 AnomalyAlert. Config: 11th YAML `config/quant.yaml` (REQ_SDS_CFG_001 amended) — bounds_table, parameter_to_data_max (default 0.10), ic_floor (default 0.30). Persistence: CR-008 HypothesisRepository slot reserved; Phase-6 migration 0004_quant.sql. New `REQ_SDS_QNT_001..004` in §8.13: L6 placement + import-graph audit (REQ_SDS_QNT_001); strict five-gate ordering + short-circuit on first fail; state transitions only via the validator path (REQ_SDS_QNT_002); HypothesisLibrary surface — store / transition / list_by_state / list_for_strategy with deterministic ordering (REQ_SDS_QNT_003); overfitting gates as pure functions consumed by the existing optimizer with config-driven thresholds (REQ_SDS_QNT_004). SRS REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002. SDS gate to SDD reopens for the quant-hypothesis cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-15 | Laurent Fazio  | wiki against `6cd233b`     | Re-approved (CR-014 cascade Phase 2 — full Phase-5 cascade: §3.28 added — `data/fundamentals/` at L2 alongside `data/yfinance/`. Sub-components: `csv_provider` (CSVFundamentalsProvider: loads + validates + freezes a snapshot on construction; only `fundamentals()` is supported — every other MarketDataProvider method returns `Err("data:not_supported:csv_only")`; `refresh()` is the only mutation hook), `composite` (CompositeFundamentalsProvider: tries delegates in registration order, returns first Ok or LAST Err so the operator sees the most-specific reason), `config` (FundamentalsConfig frozen via `load_or_exit`; defaults when absent). Config: 13th YAML `config/fundamentals.yaml` (REQ_SDS_CFG_001 amended) — csv_path + max_age_days (default 547). Seed: `data/seed_fundamentals.csv` ships ~50 EU dividend stocks; `tools/fundamentals_csv_template.py` emits a stub. Persistence: CR-008's `FundamentalsRepository` slot is the long-term home; v1 CSV path stays canonical for replay. New `REQ_SDS_FND_001` in §8.15: L2 placement + Protocol satisfaction + no-direct-CSV-import rule + frozen deterministic-iteration mapping. SRS REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001. SDS gate to SDD reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `92f909f`     | Re-approved (CR-013 cascade Phase 2 — full Phase-5 cascade: §3.27 added — `regime/` at L3 alongside `phase_engine/` / `capital_flow/`. Sub-components: `detector` (pure function over bars + RegimeConfig; public RULE_ORDER constant for tie-break observability), `transition` (single mutable cursor; persistable via CR-008), `config` (frozen RegimeConfig with documented defaults), `bar_source` (Protocol with SyntheticEUComposite default — no extra data dep). Wiring: main loop calls detector.evaluate after market-data ingestion; sector rotator + structured-products + risk-engine regime gate consume the result; TransitionTracker.observe emits TransitionEvent into `safety.SafetyLayer.raise_trigger` with no Protocol changes. Config: 12th YAML `config/regime.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `TransitionRepository` slot reserved; migration 0002_regime.sql lands in the implementation slice. New `REQ_SDS_RGM_001..002` in §8.14: sole runtime regime source — consumers receive `MarketRegime` as input not computed (REQ_SDS_RGM_001); pure-function detector + persistable transition cursor (REQ_SDS_RGM_002). SRS REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001. SDS gate to SDD reopens for the regime cascade only. |

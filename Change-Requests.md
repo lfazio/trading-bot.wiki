@@ -671,10 +671,11 @@ the tax-aware gate; the existing flow is unchanged otherwise.
 
 ## CR-006 — Multi-account management
 
-*Status:* **Accepted**
+*Status:* **Accepted (design cascade complete; implementation Phase 6)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; foundational refactor scope frozen via SRS amendment now)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `fc4df1c`, SDS @ `65b87b0`, SDD @ `ccbe24d`, Test Plan @ `708ac25` (all 2026-05-15)
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_BRK_001 (broker adapter — single
 account today), REQ_F_BRK_002 (`LocalBrokerAdapter` ships one
 account), REQ_F_CFL_001 (capital flow tracking — initial + injections;
@@ -784,6 +785,54 @@ proposed schema is already designed account-aware (its
 `*_account_id` columns join up with CR-006); accepting CR-006's
 SRS now means CR-008's Phase-5 implementation can land the
 account-id surface without a follow-up migration.
+
+**2026-05-15 — Design cascade complete.** All four design-phase
+gates landed in a single sitting on top of CR-008's closeout:
+- **SRS** @ wiki `fc4df1c` — §3.18 added; new
+  `REQ_F_ACC_001..010` + `REQ_NF_ACC_001` introduce the `Account`
+  aggregate, the `AccountRegistry` fan-out, per-account tax /
+  phase / risk overlays, the read-only household `PortfolioGroup`,
+  cross-account concentration + household drawdown gates, and the
+  operator-token account scoping. §6.1 `REQ_C_TAX_001` clarified
+  to cite the `TaxModel` Protocol (France CTO remains the
+  canonical default; additional models register without weakening
+  the CTO contract).
+- **SDS** @ wiki `65b87b0` — §3.23 added; `accounts/` placed at
+  L7 alongside `main.py`; sub-components `account` / `registry` /
+  `tax_model` / `group` / `cross_account_risk` /
+  `household_drawdown_trigger`. New `REQ_SDS_ACC_001..004` in
+  §8.10 pin: L7-only placement so lower modules stay
+  account-unaware; deterministic lex-by-id tick fan-out;
+  `TaxModel` Protocol with France CTO default; cross-account
+  gate runs after per-account risk and is a no-op in
+  single-account deployments.
+- **SDD** @ wiki `ccbe24d` — §11.7 added with Python pseudo-code
+  for the six sub-components; new `REQ_SDD_ACC_001..008` in
+  §13.17 fix the implementation contract: `Account` is frozen
+  with mutable cursors on referenced objects; post-tick household
+  refresh; pure `TaxModel` with no runtime swaps; read-only
+  `PortfolioGroup` (AST-audited); cross-account gate semantics;
+  household drawdown DEGRADE @ 0.12 / KILL @ phase-floor;
+  operator token embeds `account_id` claim (rejects mismatches
+  via existing `registry:token_invalid`); `main.py` synthesises
+  `Account("default")` when `accounts.yaml` is absent so legacy
+  CLI invocations stay bit-identical.
+- **Test Plan** @ wiki `708ac25` — §3.15c added; 10 new TCs
+  (TC_ACC_001..010) covering the legacy backwards-compat
+  regression, tick fan-out determinism, per-account phase
+  resolution, `TaxModel` Protocol conformance, `RiskConfig`
+  overlay floor-only semantics, `PortfolioGroup` read-only AST
+  audit, cross-account concentration gate, household drawdown
+  trigger thresholds, operator-token scoping, and
+  persistence-layer interoperability (no schema migration
+  required for Phase 6).
+
+23 new design REQs land at status `TP` in
+`docs/traceability.csv` once the matrix is regenerated. They
+move to `CODE` / `TEST` when CR-006 Phase-6 implementation lands.
+No Phase-5 code change is required — the persistence layer
+(REQ_F_PER_009 / REQ_SDD_PER_008 / `DEFAULT_ACCOUNT_ID`) already
+holds the account-aware surface CR-006 will write through.
 
 ---
 

@@ -3096,6 +3096,184 @@ designed for a 1:1 mapping when the migration lands.
 
 ---
 
+## 11.15 Portfolio Management (`portfolio_manager/`) — REQ_F_PMG_001..008, REQ_SDS_PMG_001..002 (CR-005)
+
+Phase-5 v1: algorithmic core only. The runtime trade-decision
+wiring is a Phase-6 follow-up alongside CR-006.
+
+```python
+# trading_system/portfolio_manager/proposal.py — REQ_F_PMG_001 / REQ_F_PMG_006
+Cadence = Literal["intraday", "daily", "weekly", "monthly", "quarterly"]
+RebalanceDirection = Literal["increase", "decrease"]
+
+@dataclass(frozen=True, slots=True)
+class RebalanceProposal:
+    """Higher-level proposal: bring a bucket's exposure back to its
+    phase target. A downstream sizer (Phase-6 runtime wiring)
+    converts this into per-instrument TradeProposal rows."""
+    bucket: AllocationBucket
+    current_pct: Decimal
+    target_pct: Decimal
+    drift: Decimal                 # current - target (signed)
+    direction: RebalanceDirection
+    cadence: Cadence
+
+    def __post_init__(self) -> None:
+        if not (Decimal(0) <= self.current_pct <= Decimal(1)):
+            raise ValueError(...)
+        if not (Decimal(0) <= self.target_pct <= Decimal(1)):
+            raise ValueError(...)
+```
+
+```python
+# trading_system/portfolio_manager/rebalancer.py — REQ_F_PMG_002
+@dataclass(slots=True)
+class Rebalancer:
+    drift_band: Decimal = Decimal("0.05")
+    cadence: Cadence = "monthly"
+
+    def propose(
+        self,
+        portfolio: PortfolioView,
+        *,
+        phase_targets: Mapping[AllocationBucket, Decimal],
+    ) -> tuple[RebalanceProposal, ...]:
+        """Pure function. One proposal per bucket whose drift
+        STRICTLY exceeds the band (matches the SRS wording — below
+        the band is left alone, not down-sized)."""
+        proposals: list[RebalanceProposal] = []
+        for bucket in sorted(phase_targets, key=lambda b: b.value):
+            target = phase_targets[bucket]
+            current = portfolio.exposure_pct(bucket)
+            drift = current - target
+            if abs(drift) <= self.drift_band:
+                continue
+            direction = "decrease" if drift > 0 else "increase"
+            proposals.append(
+                RebalanceProposal(
+                    bucket=bucket,
+                    current_pct=current,
+                    target_pct=target,
+                    drift=drift,
+                    direction=direction,
+                    cadence=self.cadence,
+                )
+            )
+        return tuple(proposals)
+```
+
+```python
+# trading_system/portfolio_manager/sector_rotator_facade.py — REQ_F_PMG_003
+@dataclass(slots=True)
+class SectorRotatorFacade:
+    """Converts CR-010 RotationProposal rows into TradeProposal-shaped
+    rows that the existing risk engine consumes."""
+
+    cadence: Cadence = "quarterly"  # matches CR-010 rotation cap
+
+    def propose(
+        self,
+        rotation_proposals: tuple[RotationProposal, ...],
+        *,
+        portfolio: PortfolioView,
+        instrument_lookup: Mapping[Sector, tuple[Instrument, ...]],
+    ) -> tuple[TradeProposal, ...]:
+        if not rotation_proposals:
+            return ()    # phase-1..4: no-op
+        out: list[TradeProposal] = []
+        for rot in rotation_proposals:
+            # For each sector whose target weight differs from current,
+            # emit BUY / SELL proposals for the instruments in that
+            # sector. (The exact sizing math is the Phase-6 sizer's
+            # job; v1 emits proposals carrying the intent.)
+            for sector, target_weight in rot.dest_weights.items():
+                current_weight = portfolio.sector_weight(sector)
+                if target_weight == current_weight:
+                    continue
+                for instrument in instrument_lookup.get(sector, ()):
+                    side = Side.BUY if target_weight > current_weight else Side.SELL
+                    out.append(_build_trade_proposal(
+                        instrument, side,
+                        rationale=f"sector_rotation:{sector}:{current_weight}->{target_weight}",
+                        cadence=self.cadence,
+                    ))
+        return tuple(out)
+```
+
+```python
+# trading_system/portfolio_manager/tax_harvester_facade.py — REQ_F_PMG_004
+@dataclass(slots=True)
+class TaxHarvesterFacade:
+    cadence: Cadence = "monthly"
+
+    def propose(
+        self,
+        harvest_suggestions: tuple[HarvestSuggestion, ...],
+        *,
+        portfolio: PortfolioView,
+    ) -> tuple[TradeProposal, ...]:
+        out: list[TradeProposal] = []
+        held = portfolio.held_instrument_ids()    # frozenset[InstrumentId]
+        for suggestion in harvest_suggestions:
+            if suggestion.instrument_id not in held:
+                # Stale suggestion (the position was already closed).
+                # Silently drop — operator audit log captures it
+                # separately.
+                continue
+            out.append(_harvest_to_trade_proposal(
+                suggestion, cadence=self.cadence,
+            ))
+        return tuple(out)
+```
+
+```python
+# trading_system/portfolio_manager/attribution.py — REQ_F_PMG_005
+@dataclass(frozen=True, slots=True)
+class AttributionDecomposition:
+    """Multi-scope decomposition of household NAV."""
+    by_strategy: Mapping[StrategyId, Money]
+    by_sector: Mapping[str, Money]    # 'other' bucket for non-equity
+    by_class: Mapping[InstrumentClass, Money]
+    by_region: Mapping[str, Money]    # ISO country code
+
+    def __post_init__(self) -> None:
+        """Each scope SHALL sum to household NAV ± 1e-9 (REQ_SDD_ALG_020)."""
+        nav = sum_money(self.by_class.values())
+        for scope_name, scope in (
+            ("by_strategy", self.by_strategy),
+            ("by_sector", self.by_sector),
+            ("by_class", self.by_class),
+            ("by_region", self.by_region),
+        ):
+            total = sum_money(scope.values())
+            if abs(total.amount - nav.amount) > Decimal("1e-9"):
+                raise ValueError(
+                    f"AttributionDecomposition.{scope_name} sum "
+                    f"{total} differs from NAV {nav} beyond tolerance"
+                )
+
+
+def attribution_decomposition(
+    portfolio: PortfolioView,
+    *,
+    scopes: tuple[Literal["by_strategy", "by_sector", "by_class", "by_region"], ...] = (
+        "by_strategy", "by_sector", "by_class", "by_region",
+    ),
+) -> AttributionDecomposition:
+    ...   # pure aggregation over positions + trade log
+```
+
+**Phase-6 wiring (REQ_F_PMG_008).** The trade-decision pipeline
+becomes `strategies/` → `portfolio_manager/` → `risk/` → execution.
+The Phase-6 follow-up touches `Backtest.assemble` (to take a
+`portfolio_manager` argument) and `main.py` (to construct + wire
+the manager). v1 ships none of that wiring; the algorithmic core
+is callable end-to-end against an immutable portfolio view +
+phase targets, but the live pipeline still goes strategy → risk
+directly.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -3343,6 +3521,13 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_FXH_004** — `FXHedgeLedger.open(proposal, *, entry_fx_rate, opened_at)` SHALL append a new `FXForward(state=OPEN, ...)` with a monotonically-incrementing id (`fwd-1`, `fwd-2`, ...). `FXHedgeLedger.close(forward_id, *, exit_fx_rate, closed_at)` SHALL replace the row in place (the ledger holds a mutable list of frozen rows; closing means swapping the matching row for a `state=CLOSED` copy). Closing an already-closed forward SHALL return `Err("fxh:already_closed:<id>")`; closing a non-existent id SHALL return `Err("fxh:not_found:<id>")`. The ledger SHALL be the single mutable element of the package. *Derives from: REQ_F_FXH_005, REQ_SDS_MOD_010.* *V: T*
 - **REQ_SDD_FXH_005** — `mark(forward, current_fx_rate)` SHALL be a pure function returning `forward.notional × (current_fx_rate / forward.entry_fx_rate - 1)` as a `Money` in `forward.base_currency`. The formula SHALL be deterministic for identical inputs (REQ_NF_FXH_001). `realized_pnl_gross()` SHALL sum the mark of every `CLOSED` row using its `exit_fx_rate`. `realized_pnl_after_tax(*, tax_rate=0.30)` SHALL apply the tax only when `gross.amount > 0` — losses SHALL pass through pre-tax per REQ_F_FXH_006. *Derives from: REQ_F_FXH_005, REQ_F_FXH_006, REQ_NF_FXH_001.* *V: T*
 
+### 13.25 Portfolio management — `REQ_SDD_PMG` (CR-005)
+
+- **REQ_SDD_PMG_001** — `Rebalancer.propose(portfolio, *, phase_targets)` SHALL iterate `phase_targets.keys()` sorted by `AllocationBucket.value` (alphabetical) so the returned proposal tuple is deterministic across runs (REQ_NF_REP_001). A bucket whose `|drift|` is `<= drift_band` SHALL be skipped — the comparison is **non-strict** on the equal case (a bucket exactly at the band edge is treated as in-band, not over). `drift = current - target`; `direction = "decrease"` when drift positive, `"increase"` otherwise. The cadence stamped on each proposal SHALL come from the rebalancer's configured cadence (default `"monthly"`). *Derives from: REQ_F_PMG_002, REQ_F_PMG_006, REQ_NF_REP_001.* *V: T*
+- **REQ_SDD_PMG_002** — `TaxHarvesterFacade.propose` SHALL silently drop suggestions whose `instrument_id` is not in `portfolio.held_instrument_ids()` — a stale-suggestion case the operator's audit log captures separately. Surviving suggestions SHALL produce SELL `TradeProposal` rows carrying the harvest's projected loss as `expected_loss` and the original entry timestamp as the basis reference. The facade SHALL NOT touch `tax/harvest.py` internals — it consumes the `HarvestSuggestion` shape as-is. *Derives from: REQ_F_PMG_004, REQ_F_TAX_006.* *V: T*
+- **REQ_SDD_PMG_003** — `SectorRotatorFacade.propose` SHALL return `()` when `rotation_proposals` is empty so callers handle phase-1..4 deployments uniformly without a special-case check. For every sector whose `target_weight` differs from `portfolio.sector_weight(sector)`, the facade SHALL iterate the lookup's `instruments_in_sector(sector)` and emit one `TradeProposal` per instrument — Side.BUY when target > current, Side.SELL when target < current. The exact sizing math is the Phase-6 sizer's job; v1 emits proposals carrying the intent. *Derives from: REQ_F_PMG_003, REQ_F_SCT_007.* *V: T*
+- **REQ_SDD_PMG_004** — `AttributionDecomposition.__post_init__` SHALL verify each scope sums to household NAV within `1e-9` (REQ_SDD_ALG_020 family). `by_strategy` keys SHALL be `StrategyId`; `by_class` keys SHALL be `InstrumentClass`; `by_sector` keys SHALL be sector strings with `"other"` for non-equity buckets; `by_region` keys SHALL be ISO country codes. A scope whose values don't sum to NAV SHALL raise `ValueError` so the dashboard never renders a stale / inconsistent attribution. *Derives from: REQ_F_PMG_005, REQ_SDD_ALG_020.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -3425,6 +3610,7 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `d944e73`     | Re-approved (CR-004 Phase 3 — design-only, code Phase 6: §11.9 added — `webui/` pseudo-code: `WebAuth` (HmacOperatorTokenVerifier wrapper with account-id claim parsing; `require_account` / `require_household` middlewares), canonical-JSON response dataclasses (`render_canonical()` produces byte-identical bodies after sort-keys + Decimal-string + UTC ISO normalisation), `routes/registry.post_promote` (delegates to RegistryRepository.request_promotion — no inlined semantics; emits AnomalyAlert on Ok), `JobQueue` (in-process v1; jobs persisted via CR-008 BacktestJobRepository slot; worker archives via BacktestResultRepository), `IdempotencyStore` (CR-008-backed; ttl 24h default). HTTP server is stdlib (wsgiref / http.server); spawned in a child process so HTTP crash doesn't propagate (REQ_NF_WEB_001 kill-the-webui regression test). Import-graph audit forbids reaching execution/ (mirrors REQ_F_PER_010). New design rules in §13.19: `REQ_SDD_WEB_001` (stdlib HTTP, child-process isolation), `REQ_SDD_WEB_002` (Bearer header + WebAuth + existing registry:token_invalid category), `REQ_SDD_WEB_003` (promote delegates; 401/409/500 HTTP mapping; AnomalyAlert on Ok), `REQ_SDD_WEB_004` (idempotency lookup short-circuits with byte-identical replay; persisted), `REQ_SDD_WEB_005` (JobQueue.submit + worker pattern; archive via BacktestResultRepository), `REQ_SDD_WEB_006` (import-graph audit for execution/), `REQ_SDD_WEB_007` (canonical JSON helpers; envelope outside the canonical body), `REQ_SDD_WEB_008` (config/webui.yaml — 10th YAML; absent file fails fast because TLS paths are deployment-specific). SRS-level REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004. SDD gate to Test Plan reopens for the web-UI cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `ae6dc93` | Re-approved (CR-005 Phase 3 — full Phase-5 cascade, algorithmic core: §11.15 added — `portfolio_manager/` pseudo-code: `RebalanceProposal` + `Cadence` Literal; `Rebalancer.propose` (alphabetical AllocationBucket.value sort for determinism; |drift| <= band is in-band → skip); `SectorRotatorFacade.propose` (no-op when empty; one TradeProposal per instrument in each rebalancing sector); `TaxHarvesterFacade.propose` (silently drops stale suggestions for non-held instruments); `attribution_decomposition` (AttributionDecomposition with by_strategy / by_sector / by_class / by_region; each scope sums to NAV ± 1e-9 — invariant enforced at construction). Read-only over Portfolio. Config: 15th YAML `config/portfolio_manager.yaml` (REQ_SDS_CFG_001 amended). Phase-6 wiring (strategies → portfolio_manager → risk in Backtest.assemble + main.py) is REQ_F_PMG_008's deferred work. New design rules in §13.25: `REQ_SDD_PMG_001` (Rebalancer determinism + non-strict band comparison + direction semantics), `REQ_SDD_PMG_002` (TaxHarvesterFacade stale-drop + SELL proposal shape — no touching tax/harvest internals), `REQ_SDD_PMG_003` (SectorRotatorFacade empty no-op + per-instrument proposal emission), `REQ_SDD_PMG_004` (AttributionDecomposition sum-to-NAV invariant + scope-key shapes). SRS-level REQs covered: REQ_F_PMG_001..008, REQ_SDS_PMG_001..002. SDD gate to Test Plan reopens for the portfolio-management cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `1936020` | Re-approved (CR-011 Phase 3 — full Phase-5 cascade: §11.14 added — `wealth_ops/fx_hedger/` pseudo-code: `FXForward` frozen dataclass + `HedgeProposal` + `FXForwardState` StrEnum + `FXHedger.propose_hedges` (deterministic by sorted Currency.value; strict-above-threshold) + pure `compute_fx_exposure` (omits zero-share; caller marks to base) + `FXHedgeLedger` (single mutable element; append-only with open/close/mark; closing non-existent or already-closed id surfaces categorised Err) + `mark(forward, current_fx_rate)` pure formula + `realized_pnl_gross() / _after_tax()` accessors (REQ_F_FXH_006 — losses pass through pre-tax). v1 in-memory; CR-008's `FXHedgeLedgerRepository` slot for Phase-6 follow-up (`0005_fxh.sql` migration; row shape designed for 1:1 mapping). New design rules in §13.24: `REQ_SDD_FXH_001` (FXForward invariants — currency != base; entry_fx_rate > 0; CLOSED requires exit_fx_rate + closed_at), `REQ_SDD_FXH_002` (proposal ordering by Currency.value; strict > threshold), `REQ_SDD_FXH_003` (compute_fx_exposure pure; caller marks to base), `REQ_SDD_FXH_004` (open/close mutation cursor; monotonic ids; categorised Err on already-closed / not-found), `REQ_SDD_FXH_005` (mark formula deterministic; losses pass through pre-tax). SRS-level REQs covered: REQ_F_FXH_001..006, REQ_NF_FXH_001, REQ_SDS_FXH_001..002. SDD gate to Test Plan reopens for the FX-hedger cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `2772a3b` | Re-approved (CR-015 Phase 3 — full Phase-5 cascade: §11.13 added — Trade Rationale Audit Trail pseudo-code: `TradeRationale` frozen dataclass with REQ_F_RAT_002 fields + non-empty trade_id/strategy_id invariants; `BacktestResult.rationales: tuple[TradeRationale, ...] = ()` (defaults to empty for backwards compat; when non-empty, `len(rationales) == len(trades)`); `Analytics.rationale_for(result, trade_id) -> Option[TradeRationale]` public read surface. Risk engine's `risk_approval` mapping uses the closed gate-name vocabulary `{tax_gate, kill_switch, risk_per_trade, stop_loss, class_cap, correlation, regime, cross_account_concentration}` with the conventional `<metric>=...; threshold=...; verdict=...` format. CR-008's `TradeRationaleRepository` slot is the Phase-6 live-mode store via `0003_rationale.sql`. New design rules in §13.23: `REQ_SDD_RAT_001` (frozen + hashable + Mapping `risk_approval`; non-empty trade_id/strategy_id), `REQ_SDD_RAT_002` (closed gate-name vocabulary; SDD amendment required to extend), `REQ_SDD_RAT_003` (BacktestResult default empty; length check when non-empty; O(n) analytics lookup is sufficient for v1). SRS-level REQs covered: REQ_F_RAT_001..005, REQ_SDS_RAT_001. SDD gate to Test Plan reopens for the rationale cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `c13bfab` | Re-approved (CR-014 Phase 3 — full Phase-5 cascade: §11.12 added — `data/fundamentals/` pseudo-code: `FundamentalsConfig` (frozen, max_age_days >= 1 invariant; default 547 ≈ 18 months); `CSVFundamentalsProvider` (loads + validates + freezes snapshot at construction; `fundamentals()` only — `bars` / `latest` / `dividends` return `data:not_supported:csv_only` so mis-wired callers fail fast; `refresh()` is the only mutation hook); `CompositeFundamentalsProvider` (tries delegates in registration order; first Ok wins; if all fail, returns LAST Err so the operator sees the most-specific reason; empty composite ⇒ `data:not_supported:composite_empty`). CSV schema enforced at construction — stdlib `csv.DictReader` + header validation + `Decimal(value.strip())` for numerics + `date.fromisoformat` for as_of_date. Stale rows aggregated into one `_CsvLoadError`. Persistence joins via CR-008's `FundamentalsRepository` slot in a follow-up. New design rules in §13.22: `REQ_SDD_FND_001` (schema + Decimal boundary + abort on any bad row), `REQ_SDD_FND_002` (staleness check + aggregated error + injectable `today`), `REQ_SDD_FND_003` (composite ordering + first-Ok / last-Err + empty-composite Err category). SRS-level REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001, REQ_SDS_FND_001. SDD gate to Test Plan reopens for the fundamentals cascade only. |

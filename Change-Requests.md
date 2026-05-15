@@ -736,9 +736,10 @@ next.
 
 ## CR-005 — Portfolio management (rebalancing, attribution)
 
-*Status:* **Proposed**
+*Status:* **Accepted (full Phase-5 cascade — algorithmic core; runtime wiring Phase 6)**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Accepted:* 2026-05-15 by Laurent Fazio (full Phase-5 cascade for the algorithmic core; the strategies→risk runtime wiring is deferred to a Phase-6 follow-up — same v1 / live-wiring split that CR-011 / CR-013 / CR-014 / CR-015 used.)
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_PRT_001 (portfolio bookkeeping today —
 cash / positions / realized / dividends / after-tax curve),
 REQ_F_PRT_002 (Phase 6 NAV + attribution), REQ_F_PRT_003 (diversification
@@ -823,6 +824,21 @@ the tax-aware gate; the existing flow is unchanged otherwise.
 3. **Attribution complexity.** Per-sector requires sector tagging
    on every instrument — already present (`Stock.sector`) but
    thinly populated for non-equity buckets.
+
+**2026-05-15 — Accepted (full Phase-5 cascade, algorithmic core).**
+Operator decision: CR-005 takes the full Phase-5 cascade but ships
+the **algorithmic core only** — `portfolio_manager/` as a
+standalone proposal-generator module + attribution helpers.
+Wiring into the trade-decision pipeline is deferred to a
+Phase-6 follow-up so the strategies→risk plumbing is reworked
+once with full visibility into CR-006 (multi-account) requirements.
+Open question 1 (layering with strategies — sequential vs parallel)
+defers to that Phase-6 follow-up. Open question 2 (cadence) is
+pinned: every proposal carries a `cadence` field so the operator
+schedules at runtime. Open question 3 (attribution complexity) is
+resolved by consuming `Stock.sector` directly; non-equity buckets
+land under an `"other"` sector bucket until the relevant CR (CR-012
+hedge overlay etc.) lands.
 
 ### Notes / discussion
 

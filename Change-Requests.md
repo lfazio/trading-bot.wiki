@@ -525,10 +525,11 @@ Loose coupling matches the broker / data-provider pattern.
 
 ## CR-004 — Web interface (monitor, summary, backtest manager)
 
-*Status:* **Accepted**
+*Status:* **Accepted (design cascade complete; implementation Phase 6)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `dd82381`, SDS @ `d944e73`, SDD @ `c669f55`, Test Plan @ `691c322` (all 2026-05-15)
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_DSH_001 (dashboard fields), REQ_SDS_MOD_015
 (`dashboard/` is read-only; no trade-execution actions exposed),
 REQ_F_PRT_001 / REQ_F_PRT_002 (portfolio reporting), REQ_F_MTO_005
@@ -628,6 +629,51 @@ CR-004 also reads from the CR-008 persistence layer (which goes
 through full implementation in Phase 5), so by the time the
 Phase-6 implementation slice opens the dashboards already have a
 durable data source.
+
+**2026-05-15 — Design cascade complete.** Four wiki commits on top
+of CR-001's design-cascade closeout + the tooling-rename commit:
+- **SRS** @ wiki `dd82381` — §3.20 added; new `REQ_F_WEB_001..010`
+  introduce `webui/` as the HTTP transport for monitoring + read
+  views + the single mutating endpoint (registry promotion).
+  `REQ_NF_WEB_001..002` pin trade-execution decoupling and
+  byte-identical replay for read endpoints.
+- **SDS** @ wiki `d944e73` — §3.25 added; `webui/` placed at L7
+  alongside `main.py` / `accounts/`; sub-components `api` /
+  `auth` / `schemas` / `routes/{live,summary,registry,backtests,
+  improvements,accounts}` / `job_queue` / `idempotency` / `spa/`.
+  Wiring: import-graph audit forbids reaching `execution/`;
+  mutations emit CR-001 `AnomalyAlert` payloads. 10th YAML
+  `config/webui.yaml`. New `REQ_SDS_WEB_001..004` in §8.12.
+- **SDD** @ wiki `c669f55` — §11.9 added with Python pseudo-code:
+  `WebAuth` reuses `HmacOperatorTokenVerifier` with CR-006's
+  account-id claim; canonical-JSON response dataclasses
+  (`render_canonical()` produces byte-identical bodies); the
+  `POST /registry/.../promote` route delegates to
+  `RegistryRepository.request_promotion`; `JobQueue` (in-process
+  v1, jobs persisted via CR-008 slot, worker archives via
+  `BacktestResultRepository`); `IdempotencyStore` (CR-008-backed,
+  24h TTL); HTTP server is stdlib + child-process-isolated.
+  New `REQ_SDD_WEB_001..008` in §13.19.
+- **Test Plan** @ wiki `691c322` — §3.15e added; 10 new TCs
+  (TC_WEB_001..010) covering HTTP-child kill drill, read-endpoint
+  conformance + AST audit + byte-identical replay, mutation auth
+  with account-id claim, idempotency byte-identical replay, async
+  backtest job lifecycle, AnomalyAlert on mutation,
+  `webui/`-never-imports-`execution/` audit, canonical JSON
+  envelope, fail-fast config, household-scoped read token
+  rejected for mutation.
+
+24 new design REQs (`REQ_F_WEB_001..010` + `REQ_NF_WEB_001..002`
++ `REQ_SDS_WEB_001..004` + `REQ_SDD_WEB_001..008`) land at status
+`TP`. They advance to CODE / TEST when CR-004 Phase-6
+implementation lands. CR-004 inherits CR-006's per-account
+operator-token surface (REQ_SDD_ACC_007), CR-001's notification
+fan-out (REQ_F_NOT_007 AnomalyAlert pattern), and CR-008's
+persistence layer (RegistryRepository.request_promotion +
+BacktestResultRepository). No Phase-5 code change is required.
+
+CR-002 (quant hypothesis layer) closes out the design-only batch
+next.
 
 ---
 

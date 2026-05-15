@@ -53,7 +53,7 @@ to its section.
 | [CR-001](Change-Requests#cr-001--remote-notification-channels-email-whatsapp-) | Remote notifications (email / WhatsApp / ...) | 🟡 Accepted (design cascade done 2026-05-15) | 23 REQs at TP; code Phase 6 |
 | [CR-002](Change-Requests#cr-002--quant-hypothesis-layer) | Quant hypothesis layer | 🟡 Accepted (design-only) | Code Phase 6; includes 2026-05-14 validator + overfitting amendments |
 | [CR-003](Change-Requests#cr-003--news-feed-secondary-signal) | News-feed secondary signal | ⚪ Proposed | Phase 7 candidate |
-| [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design-only) | Code deferred to Phase 6 |
+| [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design cascade done 2026-05-15) | 24 REQs at TP; code Phase 6 |
 | [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ⚪ Proposed | Phase 7 candidate |
 | [CR-006](Change-Requests#cr-006--multi-account-management) | Multi-account management | 🟡 Accepted (design cascade done 2026-05-15) | 23 REQs at TP; code Phase 6; CR-008 already laid the schema surface |
 | [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | ⚪ Proposed | Phase 7 candidate (Python-only v1 viable) |

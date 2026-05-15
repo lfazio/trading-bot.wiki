@@ -68,10 +68,11 @@ follow-up that supersedes it gets a new number with a back-reference.
 
 ## CR-001 — Remote notification channels (email, WhatsApp, ...)
 
-*Status:* **Accepted**
+*Status:* **Accepted (design cascade complete; implementation Phase 6)**
 *Proposed:* 2026-05-02 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6)
-*Last update:* 2026-05-14
+*Lifecycle gates re-approved:* SRS @ `a243820`, SDS @ `8738c04`, SDD @ `ba3db40`, Test Plan @ `c803b82` (all 2026-05-15)
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_S_KS_007 (KS alert action), REQ_SDS_INT_003
 (`AlertChannel` Protocol — KS-scoped today), REQ_SDD_ERR_005 (alert
 retry policy), REQ_C_BHV_004 (survival > return — operator approval
@@ -214,6 +215,64 @@ CR-008 → CR-006 → CR-001 → CR-004 → CR-002, so CR-006's
 multi-account SRS reshapes the auth-token surface before CR-001's
 SRS amendment is written. Once Phase 6 opens, this CR will move to
 `In-Progress` and code will follow.
+
+**2026-05-15 — Design cascade complete.** Four wiki commits
+landed on top of CR-006's design-cascade closeout:
+- **SRS** @ wiki `a243820` — §3.19 added; new
+  `REQ_F_NOT_001..008` introduce the `NotificationChannel`
+  Protocol with the closed payload union
+  `{KillSwitchEvent, TradeApprovalRequest, Summary,
+  AnomalyAlert, Error}`, pluggable channels via
+  `config/notifications.yaml` (9th YAML), a default-deny
+  trade-approval gate, HMAC-signed approval responses extended
+  with CR-006's `account_id` claim (raw tokens never persisted),
+  scheduled digests (daily / weekly / monthly), anomaly alerts
+  short of a KS trip, and multi-channel fan-out with retry.
+  `REQ_NF_NOT_001..003` pin the non-critical-path invariant,
+  digest determinism, and the minimum-necessary / no-credential-
+  logging contract.
+- **SDS** @ wiki `8738c04` — §3.24 added; `notifications/` at L3
+  with sub-components `channel` / `payloads` / `approval` /
+  `digest` / `fanout` / `channels/{local_log, email, whatsapp}`.
+  `AlertChannel` becomes a narrowed sub-Protocol so the safety
+  layer keeps its tight contract. New `REQ_SDS_NOT_001..004`
+  pin: L3 placement; evaluation order per-account risk →
+  approval (only if expected_loss > threshold) → cross-account
+  risk → submit; approval reuses `HmacOperatorTokenVerifier`
+  with the CR-006 account-id claim; fan-out is parallel with
+  sorted observation and per-channel exponential-backoff retry.
+- **SDD** @ wiki `ba3db40` — §11.8 added with Python pseudo-code
+  for every sub-component, plus the bundled adapter trio. New
+  `REQ_SDD_NOT_001..008` pin: frozen-dataclass payloads + closed
+  `Err` set; gate skips low-stakes proposals; verify uses the
+  request's `account_id` and rejects share existing categories
+  (`registry:token_invalid` / `notifications:approval_*`); fan-
+  out parallel + sorted + backoff + structured per-channel logs;
+  canonical digest serialisation pins byte-identical
+  determinism; anomaly emitters live with their observed
+  subsystem and never trigger a KS transition; credentials via
+  env-variable names (never resolved values in logs);
+  `LocalLogChannel` is the always-available conformance
+  baseline; the new `config/notifications.yaml` is loaded once
+  and frozen (absent file ⇒ single `LocalLog` default).
+- **Test Plan** @ wiki `c803b82` — §3.15d added; 10 new TCs
+  (TC_NOT_001..010) covering Protocol conformance, KS legacy
+  backwards-compat, default-deny on timeout, account-id-claim
+  mismatch, audit row stores SHA-256(token), digest
+  determinism, fan-out retry, channel-failure-never-blocks-
+  trading, anomaly alert wiring, and privacy / credential
+  safety.
+
+23 new design REQs (`REQ_F_NOT_001..008`, `REQ_NF_NOT_001..003`,
+`REQ_SDS_NOT_001..004`, `REQ_SDD_NOT_001..008`) land at status
+`TP`. They advance to CODE / TEST when CR-001 Phase-6
+implementation lands. CR-001 inherits CR-006's account-aware
+operator-token surface (REQ_SDD_ACC_007) and CR-008's persistence
+audit pattern (REQ_F_PER_006). No Phase-5 code change is
+required.
+
+CR-004 (web UI) cascade follows next; CR-002 (quant hypothesis
+layer) closes out the design-only batch.
 
 ---
 

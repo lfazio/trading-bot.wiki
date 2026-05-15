@@ -2810,6 +2810,94 @@ SQLite path is an indexed-read companion.
 
 ---
 
+## 11.13 Trade Rationale Audit Trail (CR-015) — REQ_F_RAT_001..005, REQ_SDS_RAT_001
+
+Phase-5 v1: in-memory `TradeRationale` rows alongside the `Trade` log
+on `BacktestResult`. The live-mode persistence target is CR-008's
+`TradeRationaleRepository` slot (Phase-6 follow-up).
+
+```python
+# trading_system/models/rationale.py — REQ_F_RAT_001..005
+@dataclass(frozen=True, slots=True)
+class TradeRationale:
+    trade_id: TradeId
+    strategy_id: StrategyId
+    strategy_version: str        # git SHA or registry-entry id
+    signal_reason: str           # strategy's free-form rationale
+    risk_approval: Mapping[str, str]   # gate-name -> verdict reason
+    tax_gate_decision: str       # "<gross> > 5 * <fees> after tax = pass"
+    improvement_report_id: str   # empty when hand-curated
+    decided_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.trade_id:
+            raise ValueError("TradeRationale.trade_id must be non-empty")
+        if not self.strategy_id:
+            raise ValueError("TradeRationale.strategy_id must be non-empty")
+```
+
+```python
+# trading_system/backtesting/result.py — REQ_F_RAT_004
+@dataclass(frozen=True, slots=True)
+class BacktestResult:
+    # ... existing fields ...
+    rationales: tuple[TradeRationale, ...] = ()
+
+    def __post_init__(self) -> None:
+        # Existing invariants ...
+        if self.rationales and len(self.rationales) != len(self.trades):
+            raise ValueError(
+                "BacktestResult.rationales length must match trades length "
+                f"(rationales={len(self.rationales)}, trades={len(self.trades)})"
+            )
+```
+
+```python
+# trading_system/analytics/engine.py extension — REQ_SDS_RAT_001
+def rationale_for(
+    result: BacktestResult, trade_id: TradeId
+) -> Option[TradeRationale]:
+    """Public read surface — consumers go through analytics rather
+    than reaching into BacktestResult.rationales directly, so the
+    lookup stays stable across persistence transitions (in-memory
+    v1 → CR-008's TradeRationaleRepository live-mode)."""
+    for r in result.rationales:
+        if r.trade_id == trade_id:
+            return Some(r)
+    return Nothing()
+```
+
+**Gate-name vocabulary (REQ_SDD_RAT_002).** The risk engine's
+`risk_approval` mapping uses these stable keys so audit consumers
+can rely on a fixed taxonomy:
+
+  - `tax_gate` — `expected_net_profit > 5 × fees` decision.
+  - `kill_switch` — `safety.must_halt()` short-circuit verdict.
+  - `risk_per_trade` — per-trade risk band check.
+  - `stop_loss` — mandatory stop-loss presence.
+  - `class_cap` — allocation-bucket cap check.
+  - `correlation` — correlation-with-existing-positions gate.
+  - `regime` — regime-engine gate (consumes CR-013's `MarketRegime`).
+  - `cross_account_concentration` — CR-006's household gate (when
+    enabled by the registry size).
+
+Each value SHALL be a free-form string but SHALL conventionally
+follow `"<metric>=<value>; threshold=<value>; verdict=<pass|reject>"`.
+The dashboard / web UI render these unchanged.
+
+**Persistence join (REQ_SDS_RAT_001).** v1 ships in-memory only —
+`BacktestResult.rationales` lives for the lifetime of the result
+object. The CR-008 `TradeRationaleRepository` slot (reserved in
+§11.6) lands in a Phase-6 migration `0003_rationale.sql` schema
+`trade_rationales(account_id, trade_id PRIMARY KEY, strategy_id,
+strategy_version, signal_reason, risk_approval_json,
+tax_gate_decision, improvement_report_id, decided_at)`. The
+in-memory v1 mappers are designed so a future repository row is a
+1:1 mapping — `risk_approval` serialises to a JSON string for the
+SQLite column.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -3043,6 +3131,12 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_FND_002** — `_as_of_date` SHALL be parsed via `datetime.date.fromisoformat`. Rows whose `(today - as_of_date).days > config.max_age_days` SHALL be rejected with `Err("data:stale:<instrument_id>:<as_of_date>")` — emitted as a `_CsvLoadError` aggregated into the loader's exception so the operator sees every stale row in one error, not a sequence of restart-fix cycles. `today` for the staleness check SHALL be the system clock at load time; tests inject a deterministic clock via the constructor's optional `today` parameter. *Derives from: REQ_F_FND_003.* *V: T*
 - **REQ_SDD_FND_003** — `CompositeFundamentalsProvider` SHALL hold its delegates as a `tuple[MarketDataProvider, ...]` (immutable order). For every Protocol method, the composite SHALL iterate the delegates in order, return the first `Ok` immediately, and accumulate `Err` reasons; if every delegate fails, return the LAST `Err` (REQ_F_FND_004). An empty composite SHALL surface `Err("data:not_supported:composite_empty")` rather than panicking — operators occasionally build the composite from a config-loaded list that could legitimately be empty. *Derives from: REQ_F_FND_004, REQ_SDD_API_002, REQ_SDD_ERR_002.* *V: T*
 
+### 13.23 Trade rationale audit trail — `REQ_SDD_RAT` (CR-015)
+
+- **REQ_SDD_RAT_001** — `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` whose `__post_init__` rejects empty `trade_id` and `strategy_id` with `ValueError`. Other string fields (`signal_reason`, `tax_gate_decision`, `improvement_report_id`, `strategy_version`) SHALL be allowed-empty so strategies / persistence paths that haven't opted in still produce a valid row. The dataclass SHALL be hashable (frozen + immutable members) so `TradeRationale` instances can join sets / dict keys for audit-tooling needs. The `risk_approval` field's `Mapping` type SHALL accept any read-only mapping at construction; downstream code SHALL NOT mutate it. *Derives from: REQ_F_RAT_002, REQ_F_RAT_003, REQ_SDD_DAT_001.* *V: T*
+- **REQ_SDD_RAT_002** — The risk engine's `risk_approval` mapping SHALL use a closed gate-name vocabulary: `{tax_gate, kill_switch, risk_per_trade, stop_loss, class_cap, correlation, regime, cross_account_concentration}`. Each value SHALL be a free-form string but SHALL conventionally follow the format `"<metric>=<value>; threshold=<value>; verdict=<pass|reject>"`. Adding a new gate name SHALL require an SDD amendment; the closed taxonomy lets audit consumers (dashboard, CR-004 web UI) rely on a stable column set. *Derives from: REQ_F_RAT_002, REQ_F_RSK_001, REQ_F_RSK_002, REQ_SDD_ALG_016.* *V: T*
+- **REQ_SDD_RAT_003** — `BacktestResult.rationales` SHALL default to an empty tuple `()` so existing constructors continue to work without modification. When `rationales` is non-empty, `BacktestResult.__post_init__` SHALL enforce `len(rationales) == len(trades)` and raise `ValueError` on mismatch. `Analytics.rationale_for(result, trade_id) -> Option[TradeRationale]` SHALL iterate `result.rationales` in order; the lookup SHALL be linear (`O(n)`) — operator-tooling-grade performance is sufficient for v1, and the live-mode `TradeRationaleRepository` will index by `trade_id`. *Derives from: REQ_F_RAT_004, REQ_F_RAT_005.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -3125,6 +3219,7 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `d944e73`     | Re-approved (CR-004 Phase 3 — design-only, code Phase 6: §11.9 added — `webui/` pseudo-code: `WebAuth` (HmacOperatorTokenVerifier wrapper with account-id claim parsing; `require_account` / `require_household` middlewares), canonical-JSON response dataclasses (`render_canonical()` produces byte-identical bodies after sort-keys + Decimal-string + UTC ISO normalisation), `routes/registry.post_promote` (delegates to RegistryRepository.request_promotion — no inlined semantics; emits AnomalyAlert on Ok), `JobQueue` (in-process v1; jobs persisted via CR-008 BacktestJobRepository slot; worker archives via BacktestResultRepository), `IdempotencyStore` (CR-008-backed; ttl 24h default). HTTP server is stdlib (wsgiref / http.server); spawned in a child process so HTTP crash doesn't propagate (REQ_NF_WEB_001 kill-the-webui regression test). Import-graph audit forbids reaching execution/ (mirrors REQ_F_PER_010). New design rules in §13.19: `REQ_SDD_WEB_001` (stdlib HTTP, child-process isolation), `REQ_SDD_WEB_002` (Bearer header + WebAuth + existing registry:token_invalid category), `REQ_SDD_WEB_003` (promote delegates; 401/409/500 HTTP mapping; AnomalyAlert on Ok), `REQ_SDD_WEB_004` (idempotency lookup short-circuits with byte-identical replay; persisted), `REQ_SDD_WEB_005` (JobQueue.submit + worker pattern; archive via BacktestResultRepository), `REQ_SDD_WEB_006` (import-graph audit for execution/), `REQ_SDD_WEB_007` (canonical JSON helpers; envelope outside the canonical body), `REQ_SDD_WEB_008` (config/webui.yaml — 10th YAML; absent file fails fast because TLS paths are deployment-specific). SRS-level REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004. SDD gate to Test Plan reopens for the web-UI cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `2772a3b` | Re-approved (CR-015 Phase 3 — full Phase-5 cascade: §11.13 added — Trade Rationale Audit Trail pseudo-code: `TradeRationale` frozen dataclass with REQ_F_RAT_002 fields + non-empty trade_id/strategy_id invariants; `BacktestResult.rationales: tuple[TradeRationale, ...] = ()` (defaults to empty for backwards compat; when non-empty, `len(rationales) == len(trades)`); `Analytics.rationale_for(result, trade_id) -> Option[TradeRationale]` public read surface. Risk engine's `risk_approval` mapping uses the closed gate-name vocabulary `{tax_gate, kill_switch, risk_per_trade, stop_loss, class_cap, correlation, regime, cross_account_concentration}` with the conventional `<metric>=...; threshold=...; verdict=...` format. CR-008's `TradeRationaleRepository` slot is the Phase-6 live-mode store via `0003_rationale.sql`. New design rules in §13.23: `REQ_SDD_RAT_001` (frozen + hashable + Mapping `risk_approval`; non-empty trade_id/strategy_id), `REQ_SDD_RAT_002` (closed gate-name vocabulary; SDD amendment required to extend), `REQ_SDD_RAT_003` (BacktestResult default empty; length check when non-empty; O(n) analytics lookup is sufficient for v1). SRS-level REQs covered: REQ_F_RAT_001..005, REQ_SDS_RAT_001. SDD gate to Test Plan reopens for the rationale cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `c13bfab` | Re-approved (CR-014 Phase 3 — full Phase-5 cascade: §11.12 added — `data/fundamentals/` pseudo-code: `FundamentalsConfig` (frozen, max_age_days >= 1 invariant; default 547 ≈ 18 months); `CSVFundamentalsProvider` (loads + validates + freezes snapshot at construction; `fundamentals()` only — `bars` / `latest` / `dividends` return `data:not_supported:csv_only` so mis-wired callers fail fast; `refresh()` is the only mutation hook); `CompositeFundamentalsProvider` (tries delegates in registration order; first Ok wins; if all fail, returns LAST Err so the operator sees the most-specific reason; empty composite ⇒ `data:not_supported:composite_empty`). CSV schema enforced at construction — stdlib `csv.DictReader` + header validation + `Decimal(value.strip())` for numerics + `date.fromisoformat` for as_of_date. Stale rows aggregated into one `_CsvLoadError`. Persistence joins via CR-008's `FundamentalsRepository` slot in a follow-up. New design rules in §13.22: `REQ_SDD_FND_001` (schema + Decimal boundary + abort on any bad row), `REQ_SDD_FND_002` (staleness check + aggregated error + injectable `today`), `REQ_SDD_FND_003` (composite ordering + first-Ok / last-Err + empty-composite Err category). SRS-level REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001, REQ_SDS_FND_001. SDD gate to Test Plan reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `752f691` [chronologically follows the CR-002 Phase 3 row below — committed after `8b78c4a` / `222c83c`]     | Re-approved (CR-013 Phase 3 — full Phase-5 cascade: §11.11 added — `regime/` pseudo-code: `RegimeConfig` (frozen, ma_short < ma_long invariant, vol percentile ordering invariant), `RegimeDetector.evaluate(bars)` (pure function over bars + config; public `RULE_ORDER` constant for tie-break observability; `Err("regime:insufficient_bars:...")` on degenerate input), `TransitionTracker` (single mutable cursor `(_current, _candidate, _candidate_count)`; seeds on first observation; resets on stable matches; advances `_current` only after `confirmation_periods` consecutive same-regime observations), `BarSource` Protocol + `SyntheticEUComposite` default (derives composite from screener output — no extra data dep). Wiring: main loop calls detector then tracker after market-data ingestion; `Some(event)` → `safety.SafetyLayer.raise_trigger` with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`; the trigger's snapshot_id flows through CR-008's KillSwitchSnapshotRepository (or legacy FileSnapshotSink behind the toggle). Persistence: `TransitionRepository` slot + migration `0002_regime.sql` (transitions table with account_id + at primary key). Restart rehydration: `TransitionTracker.from_persistence(repo)` seeds `_current` from the latest persisted transition. New design rules in §13.21: `REQ_SDD_RGM_001` (public RULE_ORDER constant), `REQ_SDD_RGM_002` (insufficient-bars Err + default fall-through + determinism), `REQ_SDD_RGM_003` (TransitionTracker state machine semantics), `REQ_SDD_RGM_004` (trigger goes through SafetyLayer.raise_trigger — never set_state directly per REQ_S_KS_002), `REQ_SDD_RGM_005` (TransitionRepository persistence schema + startup rehydration). SRS-level REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002. SDD gate to Test Plan reopens for the regime cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |

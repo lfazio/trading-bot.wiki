@@ -887,6 +887,64 @@ algorithms are deferred to the SDD.
   internals.
 - **Covers:** REQ_F_FXH_001..006, REQ_NF_FXH_001.
 
+### 3.31 `portfolio_manager/` — L4 — Proposal generators + attribution (CR-005)
+- **Purpose:** sits at L4 between `strategies/` and `risk/`,
+  generating structured proposals (rebalance, sector rotation, tax
+  harvest) and extending the existing `portfolio.attribution()` API
+  with multi-scope decomposition. The runtime trade-decision flow
+  treats every proposal identically — the risk engine continues to
+  gate each one (no Protocol or invariant change).
+- **Sub-components:**
+  - `rebalancer.py` — `Rebalancer.propose(portfolio, *, phase_targets,
+    drift_band)`. Pure function over the immutable Portfolio view +
+    phase allocation targets. Emits one `RebalanceProposal` per
+    bucket whose drift strictly exceeds the band.
+  - `sector_rotator_facade.py` — `SectorRotatorFacade.propose(
+    rotation_proposals, *, portfolio, instrument_lookup)`. Wraps
+    CR-010's `wealth_ops/sector_rotator/.RotationProposal` rows
+    into runtime-shaped `TradeProposal` rows. No-op when the input
+    tuple is empty (phase-1..4 deployments).
+  - `tax_harvester_facade.py` —
+    `TaxHarvesterFacade.propose(harvest_suggestions, *, portfolio)`.
+    Wraps `tax/harvest.py.HarvestSuggestion` rows into matching
+    SELL `TradeProposal` rows. Suggestions for non-held instruments
+    silently dropped — the audit log captures them; the runtime
+    doesn't act on them.
+  - `attribution.py` — `attribution_decomposition(portfolio, *,
+    scopes)` extends the existing `portfolio.attribution()` API
+    with `by_strategy` / `by_sector` / `by_class` / `by_region`
+    scopes; each scope sums to household NAV `± 1e-9`.
+  - `proposal.py` — frozen row shapes for `RebalanceProposal` +
+    `Cadence` Literal. The existing `TradeProposal` is reused for
+    sector / harvest output so the risk engine consumes a single
+    union; the rebalance proposal carries higher-level intent that
+    a downstream sizer would convert into per-instrument
+    `TradeProposal` rows in the Phase-6 runtime wiring.
+- **Boundaries:**
+  - Read-only with respect to `Portfolio` (REQ_F_PMG_007); proposal
+    generators receive an immutable view, never a mutating handle.
+  - The Phase-5 deliverable ships these generators as a
+    standalone package; the trade-decision pipeline (`strategies/`
+    → `portfolio_manager/` → `risk/` → execution) is NOT yet
+    rewired. The Phase-6 follow-up alongside CR-006 closes that
+    rewire (the multi-account picture is the natural moment to
+    redo the strategies→risk plumbing — REQ_F_PMG_008).
+- **Configuration:** new `config/portfolio_manager.yaml` — the 15th
+  YAML (REQ_SDS_CFG_001 amended in this cascade). Schema:
+  `drift_band` (Decimal, default `0.05` — 5pp), per-cadence defaults
+  for the three proposal generators, `attribution.scopes` (the list
+  of decomposition axes the dashboard renders by default).
+- **Persistence:** v1 in-memory; proposals are transient — they
+  appear on each generator invocation. The Phase-6 runtime wiring
+  may opt into a `ProposalRepository` slot under CR-008 for audit
+  replay; not in the v1 scope.
+- **Determinism / replay:** REQ_NF_REP_001 family — identical
+  `(portfolio_snapshot, phase_targets, drift_band)` triples produce
+  identical `RebalanceProposal` tuples. The sector + tax facades
+  inherit determinism from their underlying CR-010 / `tax/harvest.py`
+  outputs.
+- **Covers:** REQ_F_PMG_001..008.
+
 ---
 
 ## 4. External Interfaces
@@ -1277,6 +1335,13 @@ CR-011 cascade. Constrains the `wealth_ops/fx_hedger/` sub-package introduced in
 - **REQ_SDS_FXH_001** — `wealth_ops/fx_hedger/` SHALL sit at L3 inside `wealth_ops/` alongside `sector_rotator/` (CR-010). The FX-hedge `FXForward` rows SHALL live in a **separate** `FXHedgeLedger` — NOT in `Portfolio.positions`. `InstrumentClass` SHALL NOT gain an `FX` value in this CR; existing consumers (risk-engine class caps, allocation buckets, screener filters, structured-products gate) SHALL remain unchanged. The ledger SHALL expose read-only accessors (`open_forwards()`, `closed_forwards()`, `realized_pnl_gross()`, `realized_pnl_after_tax()`) that callers consume; mutation goes through `open()` / `close()` only. *Derives from: REQ_F_FXH_001, REQ_F_FXH_005, REQ_SDS_ARC_001.* *V: I, T*
 - **REQ_SDS_FXH_002** — `compute_fx_exposure` and `FXHedger.propose_hedges` SHALL be pure functions of their inputs; identical `(portfolio_snapshot, fx_rates, policy)` triples SHALL produce identical proposal tuples (REQ_NF_FXH_001). The ledger's `mark(forward, current_fx_rate)` SHALL be a pure function `notional × (current / entry - 1)` so the daily mark is deterministic. The ledger MAY mutate its own cursor (open/close history) — the single mutable element of the package. Persistence joins via CR-008's `FXHedgeLedgerRepository` slot in a follow-up cascade; v1 is in-memory. *Derives from: REQ_F_FXH_002, REQ_F_FXH_003, REQ_F_FXH_005, REQ_NF_FXH_001, REQ_SDS_MOD_010.* *V: T*
 
+### 8.18 Portfolio management — `REQ_SDS_PMG`
+
+CR-005 cascade. Constrains the `portfolio_manager/` sub-package introduced in §3.31.
+
+- **REQ_SDS_PMG_001** — `portfolio_manager/` SHALL sit at L4 between `strategies/` (L4 / L5) and `risk/` (L3) in the runtime topology. The package SHALL hold no mutable state; every proposal generator SHALL be a pure function over its inputs. The Phase-5 deliverable is the algorithmic core — the package's public surface is callable end-to-end against an immutable Portfolio view, with the Phase-6 follow-up landing the actual `strategies/` → `portfolio_manager/` → `risk/` wiring in `Backtest.assemble` and `main.py`. The risk engine's pre/post-trade gates SHALL continue to fire on every emitted proposal — no Protocol or invariant change. *Derives from: REQ_F_PMG_001, REQ_F_PMG_007, REQ_F_PMG_008, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_PMG_002** — `attribution_decomposition(portfolio, *, scopes)` SHALL extend the existing `portfolio.attribution()` API with multi-scope decomposition. Each scope SHALL be implemented as a pure aggregator over the portfolio's positions + trade log; the per-scope dictionaries SHALL sum back to household NAV within `1e-9` per REQ_SDD_ALG_020. The function SHALL be the canonical attribution surface the dashboard / web UI consume; the in-place `portfolio.attribution()` stays available for backwards compat but new consumers SHALL use the multi-scope helper. *Derives from: REQ_F_PMG_005, REQ_F_PRT_002, REQ_SDD_ALG_020.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1330,6 +1395,7 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `a243820`     | Re-approved (CR-001 cascade Phase 2 — design-only, code Phase 6: §3.24 added — `notifications/` at L3. Sub-components: `channel` (NotificationChannel Protocol + narrowed AlertChannel sub-Protocol for KS), `payloads` (closed `{KillSwitchEvent, TradeApprovalRequest, Summary, AnomalyAlert, Error}` union), `approval` (ApprovalGate interposed between per-account risk and cross-account risk; default-deny on timeout), `digest` (SummaryPublisher with deterministic canonical body), `fanout` (parallel multi-channel dispatch with per-channel retry mirroring REQ_SDD_ERR_005), `channels/{local_log, email, whatsapp}` adapters. Wiring: `safety/alert_system.py` consumes `NotificationFanOut` so existing KS-only configs keep working (REQ_F_NOT_003). Config: 9th YAML `config/notifications.yaml` (REQ_SDS_CFG_001 amended). Persistence: approval-flow audit slot reserved under `persistence.repositories.approvals` for CR-001 Phase-6. New `REQ_SDS_NOT_001..004` in §8.11: L3 placement with AlertChannel as a narrowed sub-Protocol (REQ_SDS_NOT_001); evaluation order per-account risk → approval → cross-account risk → submit; approval is the only synchronous notification path (REQ_SDS_NOT_002); approval verifier reuses HmacOperatorTokenVerifier with CR-006's account-id claim (REQ_SDS_NOT_003); fan-out parallel + ordered observation + categorised log on failure (REQ_SDS_NOT_004). SRS REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003. SDS gate to SDD reopens for the notifications cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `dd82381`     | Re-approved (CR-004 cascade Phase 2 — design-only, code Phase 6: §3.25 added — `webui/` at L7 alongside `main.py` / `accounts/`. Sub-components: `api` (stdlib HTTP server — wsgiref or http.server; FastAPI / Flask deferred to a separate CR), `auth` (HmacOperatorTokenVerifier wrapper extended with CR-006 account-id claim), `schemas` (frozen-dataclass request/response shapes; canonical JSON serialisation), `routes/{live, summary, registry, backtests, improvements, accounts}` (one read endpoint per concern; one mutating endpoint — registry promotion), `job_queue` (in-process v1; jobs persisted through CR-008 so restart-safe), `idempotency` (CR-008-backed store keyed on (account_id, idempotency_key)), `spa/` (small HTMX bundle by default). Wiring: import-graph audit forbids reaching `execution/` / `BrokerAdapter` (REQ_F_WEB_007 mirror of REQ_F_PER_010); mutations emit CR-001 AnomalyAlerts. Config: 10th YAML `config/webui.yaml` (REQ_SDS_CFG_001 amended). Persistence: reuses CR-008 repositories; new `IdempotencyRepository` slot reserved for Phase-6. New `REQ_SDS_WEB_001..004` in §8.12: L7 placement + no-`execution/` import + stdlib HTTP only (REQ_SDS_WEB_001); promotion delegates to RegistryRepository — no inlined semantics (REQ_SDS_WEB_002); backtest jobs persist through CR-008 + run outside HTTP thread (REQ_SDS_WEB_003); idempotency persisted; canonical bodies for byte-identical replays (REQ_SDS_WEB_004). SRS REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002. SDS gate to SDD reopens for the web-UI cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-15 | Laurent Fazio  | wiki against `88f9569`     | Re-approved (CR-002 cascade Phase 2 — design-only, code Phase 6: §3.26 added — `strategy_lab/quant/` at L6 inside `strategy_lab/` so it inherits the existing offline-only boundary (REQ_NF_QNT_001 — no runtime import). Sub-components: `hypothesis` (Hypothesis dataclass + state enum + HypothesisResult), `library` (HypothesisLibrary over CR-008 HypothesisRepository; append-only; deterministic iteration), `validator` (five-gate ordering: structural / bounds / falsifiable / metric-alignment / dataset-sanity; first-fail short-circuit), `runner` (HypothesisRunner orchestrates validator → backtester → evaluator → library state transition), `generator_v2` (extends REQ_F_MTO_002 step 1 to consume VALIDATED hypotheses; legacy generator behind a config flag during Phase 6 migration), `overfitting` (pure functions: n_params_count, parameter_to_data_ratio, adjusted_sharpe, information_coefficient). Wiring: `strategy_lab/loop_controller.py` gains a step-zero hook; `ImprovementReport` carries hypothesis_ids per REQ_F_QNT_005; rejected hypotheses surface via existing ImprovementReport.rejection_reasons + CR-001 AnomalyAlert. Config: 11th YAML `config/quant.yaml` (REQ_SDS_CFG_001 amended) — bounds_table, parameter_to_data_max (default 0.10), ic_floor (default 0.30). Persistence: CR-008 HypothesisRepository slot reserved; Phase-6 migration 0004_quant.sql. New `REQ_SDS_QNT_001..004` in §8.13: L6 placement + import-graph audit (REQ_SDS_QNT_001); strict five-gate ordering + short-circuit on first fail; state transitions only via the validator path (REQ_SDS_QNT_002); HypothesisLibrary surface — store / transition / list_by_state / list_for_strategy with deterministic ordering (REQ_SDS_QNT_003); overfitting gates as pure functions consumed by the existing optimizer with config-driven thresholds (REQ_SDS_QNT_004). SRS REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002. SDS gate to SDD reopens for the quant-hypothesis cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-15 | Laurent Fazio  | wiki against `3fa884b`     | Re-approved (CR-005 cascade Phase 2 — full Phase-5 cascade, algorithmic core: §3.31 added — `portfolio_manager/` at L4 between strategies and risk. Sub-components: `rebalancer` (drift-from-target proposals when strictly above band — default 5pp), `sector_rotator_facade` (wraps CR-010 RotationProposal rows into TradeProposal rows; no-op when empty for phase-1..4), `tax_harvester_facade` (wraps tax/harvest HarvestSuggestion rows into SELL TradeProposals; silently drops stale non-held suggestions), `attribution` (multi-scope decomposition by strategy / sector / class / region — sums to NAV ± 1e-9), `proposal` (RebalanceProposal frozen row + Cadence Literal). Read-only with respect to Portfolio — generators consume immutable views. Config: 15th YAML `config/portfolio_manager.yaml` (REQ_SDS_CFG_001 amended). Persistence: in-memory v1; Phase-6 runtime wiring is the proper integration moment (alongside CR-006). New `REQ_SDS_PMG_001..002` in §8.18: L4 placement + no mutable state + Phase-6 deferred wiring (REQ_SDS_PMG_001); attribution_decomposition is the canonical multi-scope surface — sums to NAV ± 1e-9 (REQ_SDS_PMG_002). SRS REQs covered: REQ_F_PMG_001..008. SDS gate to SDD reopens for the portfolio-management cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `9ea3637`     | Re-approved (CR-011 cascade Phase 2 — full Phase-5 cascade: §3.30 added — `wealth_ops/fx_hedger/` at L3 alongside `sector_rotator/`. Sub-components: `exposure` (pure compute_fx_exposure), `policy` (HedgePolicy frozen dataclass via load_or_exit), `hedger` (pure propose_hedges; strict-above-threshold; notional = exposure × target_hedge_ratio), `ledger` (FXHedgeLedger — single mutable element; open() / close() / mark() with deterministic formula `notional × (current / entry - 1)`; realized_pnl_gross() / _after_tax() accessors), `forward` (FXForward + HedgeProposal frozen rows + FXForwardState StrEnum). Config: 14th YAML `config/fx_hedger.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008's `FXHedgeLedgerRepository` slot in a Phase-6 follow-up; v1 in-memory. Tax: realised gains 30% France CTO via the existing tax engine; losses pass through; ledger exposes gross + after-tax accessors. New `REQ_SDS_FXH_001..002` in §8.17: separate ledger — no InstrumentClass.FX extension (REQ_SDS_FXH_001); pure-function exposure + proposals + mark; ledger mutation cursor + Phase-6 persistence join (REQ_SDS_FXH_002). SRS REQs covered: REQ_F_FXH_001..006, REQ_NF_FXH_001. SDS gate to SDD reopens for the FX-hedger cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `0575943`     | Re-approved (CR-015 cascade Phase 2 — full Phase-5 cascade: §3.29 added — Trade Rationale Audit Trail. Not a new module; cross-layer concern touching `models/rationale.py` (TradeRationale frozen dataclass), `backtesting/result.py` (new `rationales: tuple[TradeRationale, ...]` field, default empty for backwards compat; when non-empty, len(rationales)==len(trades)), `analytics/` (rationale_for(trade_id) -> Option[TradeRationale] lookup). Strategies opt in to signal text via an optional helper; the pipeline still emits a TradeRationale with an empty signal_reason until they do. Risk engine writes structured `gates: Mapping[str, str]` into `risk_approval`; tax engine writes a one-line decision string. CR-008's `TradeRationaleRepository` slot is the live-mode persistence target (in-memory v1 → SQLite live). Determinism: identical inputs ⇒ identical rationale rows; decided_at uses the deterministic backtest clock. New `REQ_SDS_RAT_001` in §8.16: rationale flows through the trade-decision pipeline — no layer owns the full row; analytics is the public read surface so consumers stay stable across persistence transitions. SRS REQs covered: REQ_F_RAT_001..005. SDS gate to SDD reopens for the rationale cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `6cd233b`     | Re-approved (CR-014 cascade Phase 2 — full Phase-5 cascade: §3.28 added — `data/fundamentals/` at L2 alongside `data/yfinance/`. Sub-components: `csv_provider` (CSVFundamentalsProvider: loads + validates + freezes a snapshot on construction; only `fundamentals()` is supported — every other MarketDataProvider method returns `Err("data:not_supported:csv_only")`; `refresh()` is the only mutation hook), `composite` (CompositeFundamentalsProvider: tries delegates in registration order, returns first Ok or LAST Err so the operator sees the most-specific reason), `config` (FundamentalsConfig frozen via `load_or_exit`; defaults when absent). Config: 13th YAML `config/fundamentals.yaml` (REQ_SDS_CFG_001 amended) — csv_path + max_age_days (default 547). Seed: `data/seed_fundamentals.csv` ships ~50 EU dividend stocks; `tools/fundamentals_csv_template.py` emits a stub. Persistence: CR-008's `FundamentalsRepository` slot is the long-term home; v1 CSV path stays canonical for replay. New `REQ_SDS_FND_001` in §8.15: L2 placement + Protocol satisfaction + no-direct-CSV-import rule + frozen deterministic-iteration mapping. SRS REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001. SDS gate to SDD reopens for the fundamentals cascade only. |

@@ -2690,6 +2690,126 @@ tick after restart beyond seeding the cursor.
 
 ---
 
+## 11.12 Fundamentals Provider (`data/fundamentals/`) — REQ_F_FND_001..005, REQ_NF_FND_001, REQ_SDS_FND_001 (CR-014)
+
+Phase-5 implementation pseudo-code. The provider satisfies the existing
+`MarketDataProvider` Protocol so the screener consumes fundamentals
+through the same surface it already uses; CR-014 adds no new Protocol
+boundary.
+
+```python
+# trading_system/data/fundamentals/config.py — REQ_F_FND_003
+@dataclass(frozen=True, slots=True)
+class FundamentalsConfig:
+    csv_path: Path = Path("data/seed_fundamentals.csv")
+    max_age_days: int = 547    # ~18 months
+
+    def __post_init__(self) -> None:
+        if self.max_age_days < 1:
+            raise ValueError(
+                "FundamentalsConfig.max_age_days must be >= 1, "
+                f"got {self.max_age_days}"
+            )
+```
+
+```python
+# trading_system/data/fundamentals/csv_provider.py — REQ_F_FND_001..005
+@dataclass(slots=True)
+class CSVFundamentalsProvider:
+    """CSV-backed implementation of MarketDataProvider's
+    `fundamentals(...)` only. Every other method returns
+    `Err("data:not_supported:csv_only")` so a mis-wired caller fails
+    fast rather than receiving silent empties."""
+
+    config: FundamentalsConfig
+    _snapshot: dict[InstrumentId, Fundamentals] = field(default_factory=dict, init=False)
+
+    def __post_init__(self) -> None:
+        self._snapshot = _load_csv(self.config)
+
+    def refresh(self) -> Result[None, str]:
+        """Re-read the CSV — the only mutation hook (REQ_NF_FND_001).
+        Intended for operator tooling / tests; the runtime should
+        instantiate the provider once at startup."""
+        try:
+            self._snapshot = _load_csv(self.config)
+        except _CsvLoadError as e:
+            return Err(str(e))
+        return Ok(None)
+
+    def fundamentals(self, instrument: Instrument) -> Result[Fundamentals, str]:
+        f = self._snapshot.get(instrument.id)
+        if f is None:
+            return Err(f"data:not_found:fundamentals:{instrument.id}")
+        return Ok(f)
+
+    # Unsupported MarketDataProvider methods — fail fast (REQ_F_FND_001).
+    def bars(self, instrument, timeframe, start, end):
+        return Err("data:not_supported:csv_only")
+    def latest(self, instrument):
+        return Err("data:not_supported:csv_only")
+    def dividends(self, instrument, year):
+        return Err("data:not_supported:csv_only")
+```
+
+```python
+# trading_system/data/fundamentals/composite.py — REQ_F_FND_004
+@dataclass(slots=True)
+class CompositeFundamentalsProvider:
+    """Try each delegate in registration order; first Ok wins.
+    If every delegate fails, return the LAST Err so the operator
+    sees the most-specific error category."""
+
+    delegates: tuple[MarketDataProvider, ...]
+
+    def fundamentals(self, instrument: Instrument) -> Result[Fundamentals, str]:
+        if not self.delegates:
+            return Err("data:not_supported:composite_empty")
+        last_err: str = ""
+        for d in self.delegates:
+            match d.fundamentals(instrument):
+                case Ok(f):
+                    return Ok(f)
+                case Err(reason):
+                    last_err = reason
+        return Err(last_err)
+
+    # Other methods follow the same first-Ok / last-Err pattern.
+    def bars(self, instrument, timeframe, start, end):
+        return _first_ok_last_err(
+            d.bars(instrument, timeframe, start, end) for d in self.delegates
+        )
+    # ... latest / dividends analogous
+```
+
+**CSV schema + load semantics (REQ_F_FND_002 / REQ_F_FND_003).**
+The loader uses stdlib `csv.DictReader`, validates the header against
+the required column set, and for each row:
+
+  1. Parses `instrument_id` (stripped, non-empty).
+  2. Parses each numeric column via `Decimal(value.strip())`; failure
+     surfaces as `data:csv_malformed:<instrument_id>:<column>`.
+  3. Constructs a `Money(free_cash_flow_amount, Currency(currency))`.
+  4. Parses `as_of_date` via `datetime.date.fromisoformat`.
+  5. Rejects rows where `(today - as_of_date).days > max_age_days`
+     with `data:stale:<instrument_id>:<as_of_date>`.
+  6. Constructs a `Fundamentals(...)` dataclass — the dataclass'
+     `__post_init__` catches negative values.
+
+Schema-drift errors (missing header column, mistyped column) SHALL be
+raised at construction time, not at query time (REQ_F_FND_005). The
+loader raises `_CsvLoadError` for these cases; the public constructor
+re-raises so the operator sees a fail-fast startup.
+
+**Persistence joins (REQ_SDS_FND_001 / CR-008 follow-up).** Once a
+`FundamentalsRepository` lands in CR-008 (slot is reserved in §3.22),
+operators can opt into a "load CSV once into SQLite, query from
+SQLite thereafter" wiring — useful for the CR-004 web UI's
+fundamentals view. The CSV path stays canonical for v1 replay; the
+SQLite path is an indexed-read companion.
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -2917,6 +3037,12 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_RGM_004** — Every `TransitionEvent` SHALL be paired with a `safety.SafetyLayer.raise_trigger(KillSwitchTrigger(category=STRATEGY, code="regime_transition", severity="DEGRADE", ...))` call in the main loop. The trigger's `snapshot_id` SHALL be written through the existing `SnapshotSink` (CR-008's `KillSwitchSnapshotRepository` if `safety.snapshot_backend: persistence`; the legacy `FileSnapshotSink` if `filesystem`). The regime layer SHALL NEVER call `KillSwitch.set_state` directly — only the SafetyLayer can do so per REQ_S_KS_002. *Derives from: REQ_F_RGM_005, REQ_S_KS_002, REQ_S_KS_007, REQ_SDD_PER_007.* *V: T*
 - **REQ_SDD_RGM_005** — `TransitionRepository` SHALL persist every emitted `TransitionEvent` through CR-008's connection. Schema is `transitions(account_id, at, from_regime, to_regime, confirmation_periods, snapshot_id, PRIMARY KEY (account_id, at))`. On startup, `TransitionTracker.from_persistence(repo, account_id)` SHALL seed `_current` from the most recent persisted row; the tracker then resumes evaluation from the next tick's bar history. The schema lands via migration `0002_regime.sql`. *Derives from: REQ_NF_RGM_001, REQ_F_PER_002, REQ_SDD_PER_008.* *V: T*
 
+### 13.22 Fundamentals provider — `REQ_SDD_FND` (CR-014)
+
+- **REQ_SDD_FND_001** — `CSVFundamentalsProvider.__post_init__` SHALL load the CSV via stdlib `csv.DictReader`, validate that every required header column (`instrument_id, yield_, payout_ratio, free_cash_flow_amount, free_cash_flow_currency, debt_equity, dividend_history_years, as_of_date`) is present, and raise a categorised exception (`_CsvLoadError("data:csv_schema:<missing_column>")`) on mismatch. Numeric columns SHALL be parsed via `Decimal(value.strip())`; parse failures SHALL surface as `data:csv_malformed:<instrument_id>:<column>`. The constructor SHALL never silently accept partial data — a single bad row aborts the load. *Derives from: REQ_F_FND_001, REQ_F_FND_002, REQ_F_FND_005, REQ_SDD_ERR_002.* *V: T*
+- **REQ_SDD_FND_002** — `_as_of_date` SHALL be parsed via `datetime.date.fromisoformat`. Rows whose `(today - as_of_date).days > config.max_age_days` SHALL be rejected with `Err("data:stale:<instrument_id>:<as_of_date>")` — emitted as a `_CsvLoadError` aggregated into the loader's exception so the operator sees every stale row in one error, not a sequence of restart-fix cycles. `today` for the staleness check SHALL be the system clock at load time; tests inject a deterministic clock via the constructor's optional `today` parameter. *Derives from: REQ_F_FND_003.* *V: T*
+- **REQ_SDD_FND_003** — `CompositeFundamentalsProvider` SHALL hold its delegates as a `tuple[MarketDataProvider, ...]` (immutable order). For every Protocol method, the composite SHALL iterate the delegates in order, return the first `Ok` immediately, and accumulate `Err` reasons; if every delegate fails, return the LAST `Err` (REQ_F_FND_004). An empty composite SHALL surface `Err("data:not_supported:composite_empty")` rather than panicking — operators occasionally build the composite from a config-loaded list that could legitimately be empty. *Derives from: REQ_F_FND_004, REQ_SDD_API_002, REQ_SDD_ERR_002.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -2999,5 +3125,6 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `d944e73`     | Re-approved (CR-004 Phase 3 — design-only, code Phase 6: §11.9 added — `webui/` pseudo-code: `WebAuth` (HmacOperatorTokenVerifier wrapper with account-id claim parsing; `require_account` / `require_household` middlewares), canonical-JSON response dataclasses (`render_canonical()` produces byte-identical bodies after sort-keys + Decimal-string + UTC ISO normalisation), `routes/registry.post_promote` (delegates to RegistryRepository.request_promotion — no inlined semantics; emits AnomalyAlert on Ok), `JobQueue` (in-process v1; jobs persisted via CR-008 BacktestJobRepository slot; worker archives via BacktestResultRepository), `IdempotencyStore` (CR-008-backed; ttl 24h default). HTTP server is stdlib (wsgiref / http.server); spawned in a child process so HTTP crash doesn't propagate (REQ_NF_WEB_001 kill-the-webui regression test). Import-graph audit forbids reaching execution/ (mirrors REQ_F_PER_010). New design rules in §13.19: `REQ_SDD_WEB_001` (stdlib HTTP, child-process isolation), `REQ_SDD_WEB_002` (Bearer header + WebAuth + existing registry:token_invalid category), `REQ_SDD_WEB_003` (promote delegates; 401/409/500 HTTP mapping; AnomalyAlert on Ok), `REQ_SDD_WEB_004` (idempotency lookup short-circuits with byte-identical replay; persisted), `REQ_SDD_WEB_005` (JobQueue.submit + worker pattern; archive via BacktestResultRepository), `REQ_SDD_WEB_006` (import-graph audit for execution/), `REQ_SDD_WEB_007` (canonical JSON helpers; envelope outside the canonical body), `REQ_SDD_WEB_008` (config/webui.yaml — 10th YAML; absent file fails fast because TLS paths are deployment-specific). SRS-level REQs covered: REQ_F_WEB_001..010, REQ_NF_WEB_001..002, REQ_SDS_WEB_001..004. SDD gate to Test Plan reopens for the web-UI cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `c13bfab` | Re-approved (CR-014 Phase 3 — full Phase-5 cascade: §11.12 added — `data/fundamentals/` pseudo-code: `FundamentalsConfig` (frozen, max_age_days >= 1 invariant; default 547 ≈ 18 months); `CSVFundamentalsProvider` (loads + validates + freezes snapshot at construction; `fundamentals()` only — `bars` / `latest` / `dividends` return `data:not_supported:csv_only` so mis-wired callers fail fast; `refresh()` is the only mutation hook); `CompositeFundamentalsProvider` (tries delegates in registration order; first Ok wins; if all fail, returns LAST Err so the operator sees the most-specific reason; empty composite ⇒ `data:not_supported:composite_empty`). CSV schema enforced at construction — stdlib `csv.DictReader` + header validation + `Decimal(value.strip())` for numerics + `date.fromisoformat` for as_of_date. Stale rows aggregated into one `_CsvLoadError`. Persistence joins via CR-008's `FundamentalsRepository` slot in a follow-up. New design rules in §13.22: `REQ_SDD_FND_001` (schema + Decimal boundary + abort on any bad row), `REQ_SDD_FND_002` (staleness check + aggregated error + injectable `today`), `REQ_SDD_FND_003` (composite ordering + first-Ok / last-Err + empty-composite Err category). SRS-level REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001, REQ_SDS_FND_001. SDD gate to Test Plan reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `752f691` [chronologically follows the CR-002 Phase 3 row below — committed after `8b78c4a` / `222c83c`]     | Re-approved (CR-013 Phase 3 — full Phase-5 cascade: §11.11 added — `regime/` pseudo-code: `RegimeConfig` (frozen, ma_short < ma_long invariant, vol percentile ordering invariant), `RegimeDetector.evaluate(bars)` (pure function over bars + config; public `RULE_ORDER` constant for tie-break observability; `Err("regime:insufficient_bars:...")` on degenerate input), `TransitionTracker` (single mutable cursor `(_current, _candidate, _candidate_count)`; seeds on first observation; resets on stable matches; advances `_current` only after `confirmation_periods` consecutive same-regime observations), `BarSource` Protocol + `SyntheticEUComposite` default (derives composite from screener output — no extra data dep). Wiring: main loop calls detector then tracker after market-data ingestion; `Some(event)` → `safety.SafetyLayer.raise_trigger` with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`; the trigger's snapshot_id flows through CR-008's KillSwitchSnapshotRepository (or legacy FileSnapshotSink behind the toggle). Persistence: `TransitionRepository` slot + migration `0002_regime.sql` (transitions table with account_id + at primary key). Restart rehydration: `TransitionTracker.from_persistence(repo)` seeds `_current` from the latest persisted transition. New design rules in §13.21: `REQ_SDD_RGM_001` (public RULE_ORDER constant), `REQ_SDD_RGM_002` (insufficient-bars Err + default fall-through + determinism), `REQ_SDD_RGM_003` (TransitionTracker state machine semantics), `REQ_SDD_RGM_004` (trigger goes through SafetyLayer.raise_trigger — never set_state directly per REQ_S_KS_002), `REQ_SDD_RGM_005` (TransitionRepository persistence schema + startup rehydration). SRS-level REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002. SDD gate to Test Plan reopens for the regime cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |

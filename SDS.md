@@ -492,6 +492,63 @@ algorithms are deferred to the SDD.
   output). Tick fan-out order is deterministic per REQ_F_ACC_002.
 - **Covers:** REQ_F_ACC_001..010, REQ_NF_ACC_001.
 
+### 3.24 `notifications/` — L3 — Remote channels & operator approval (CR-001)
+- **Purpose:** generalise the KS-scoped `AlertChannel` (REQ_SDS_INT_003) into a
+  multi-payload notification surface and add the operator-in-the-loop pieces
+  (trade-approval gate, scheduled digests, anomaly alerts). Code lands in
+  Phase 6; this section pins the design surface.
+- **Sub-components:**
+  - `channel.py` — `NotificationChannel` Protocol (REQ_F_NOT_001) with one
+    method `deliver(payload) -> Result[None, str]`. `AlertChannel` becomes a
+    narrowed sub-Protocol (`AlertChannel(NotificationChannel[KillSwitchEvent])`)
+    so the safety layer keeps its tight contract.
+  - `payloads.py` — frozen dataclasses for the closed payload union:
+    `KillSwitchEvent`, `TradeApprovalRequest`, `Summary`, `AnomalyAlert`,
+    `Error`. Each carries the minimum-necessary fields (REQ_NF_NOT_003).
+  - `approval.py` — `ApprovalGate(channels, threshold, timeout, verifier)`
+    interposed between the per-account `RiskEngine` and order submission. The
+    gate's `await_response(proposal) -> Result[ApprovalResponse, str]` blocks
+    on a signed response or times out with `notifications:approval_timeout:
+    <request_id>` (REQ_F_NOT_004 default-deny). Response verification reuses
+    `HmacOperatorTokenVerifier` extended with CR-006's `account_id` claim
+    (REQ_F_NOT_005 / REQ_SDD_ACC_007).
+  - `digest.py` — `SummaryPublisher` with `daily` / `weekly` / `monthly`
+    schedules; canonical-key + fixed-timestamp serialisation so identical
+    inputs produce byte-identical bodies (REQ_NF_NOT_002).
+  - `fanout.py` — `NotificationFanOut(channels, retry_policy)` dispatches a
+    payload to every configured channel; per-channel retry with exponential
+    backoff up to 3 attempts (mirrors REQ_SDD_ERR_005); a failing channel
+    SHALL NOT block other channels or the trade-execution path (REQ_NF_NOT_001).
+  - `channels/local_log.py`, `channels/email.py`, `channels/whatsapp.py` —
+    bundled adapters; `LocalLogChannel` is the conformance baseline (always
+    available, JSON-lines to disk).
+- **Wiring:** `safety/alert_system.py` switches from owning its own channel
+  list to consuming `NotificationFanOut`; existing operator configs (KS-only)
+  continue to work because the fan-out treats a single registered channel as a
+  degenerate case (REQ_F_NOT_003 backwards compatibility).
+- **Configuration:** new `config/notifications.yaml` — channel list, per-channel
+  credentials (sourced from `.env` per existing secrets discipline), schedule
+  table, `approval_threshold` (per phase), `approval_timeout_seconds`.
+  `REQ_SDS_CFG_001` is amended in-place to "nine YAMLs" (the `system / phases
+  / risk / kill_switch / sectors / turbos / persistence / accounts /
+  notifications` set).
+- **Persistence:** approval-flow audit rows persist through
+  `RegistryRepository`-style audit semantics (REQ_F_PER_006 pattern), keyed
+  on `(account_id, request_id, decided_at)`; the raw operator token is never
+  persisted, only `SHA-256(token)`. Schema slot is reserved in CR-008's
+  Phase-6 follow-up migration (TradeApprovalAuditRepository under
+  `persistence.repositories.approvals` — design only; table created when CR-001
+  Phase-6 code lands).
+- **Determinism / replay:** `REQ_NF_NOT_002` — `SummaryPublisher.render(now,
+  portfolio_state, registry_state, account_id)` returns a deterministic body.
+  Channel `deliver` calls are inherently non-deterministic (network); tests
+  use `LocalLogChannel` as the deterministic surface.
+- **Operator-token scope:** Approval responses inherit CR-006's per-account
+  scoping. A response whose embedded `account_id` does not match the
+  proposal's target account SHALL be rejected with the existing
+  `registry:token_invalid` (no new error category; REQ_F_NOT_005).
+- **Covers:** REQ_F_NOT_001..008, REQ_NF_NOT_001..003.
+
 ---
 
 ## 4. External Interfaces
@@ -829,6 +886,15 @@ constrain the `accounts/` sub-package introduced in §3.23.
 - **REQ_SDS_ACC_003** — The `TaxModel` Protocol SHALL define `apply_realized(gain, position_meta) -> Money` and `apply_dividend(amount, position_meta) -> Money` with `Result`-typed error returns for boundary failures. France CTO SHALL be the default implementation (REQ_C_TAX_001) and SHALL retain its existing tax-engine algorithm unchanged. Additional models register through the Protocol — implementing the two methods SHALL be sufficient; no other module SHALL be touched to admit a new model. The per-account binding SHALL be loaded from `accounts.yaml` once at startup and SHALL NOT be mutable at runtime (REQ_SDS_INT_004). *Derives from: REQ_F_ACC_005, REQ_C_TAX_001, REQ_SDS_INT_004.* *V: T*
 - **REQ_SDS_ACC_004** — `cross_account_risk.gate(proposal, registry)` SHALL run BEFORE order submission and AFTER per-account risk gates. It SHALL aggregate the household's open position in the candidate instrument across every account, compute the household exposure percentage against `PortfolioGroup.household_equity()`, and reject with `Err("risk:cross_account_concentration:<symbol>")` when the configured cap is exceeded. The gate SHALL be a no-op (skipped) in a single-account deployment where the registry holds exactly one account — backwards compatibility per REQ_NF_ACC_001. *Derives from: REQ_F_ACC_008, REQ_NF_ACC_001, REQ_SDS_FLO_001.* *V: T*
 
+### 8.11 Remote notifications — `REQ_SDS_NOT`
+
+CR-001 cascade (design-only — code Phase 6). These design REQs constrain the `notifications/` sub-package introduced in §3.24.
+
+- **REQ_SDS_NOT_001** — `notifications/` SHALL sit at L3 alongside `safety/`; engine modules (L4+) SHALL depend on the `NotificationChannel` Protocol only and SHALL NOT import transport adapters directly. The legacy `AlertChannel` Protocol SHALL be a narrowed sub-Protocol whose payload union contains exactly `{KillSwitchEvent}`; `safety/alert_system.py` SHALL continue to consume the narrower contract so the kill-switch audit surface remains tight. *Derives from: REQ_F_NOT_001, REQ_F_NOT_003, REQ_SDS_INT_003, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_NOT_002** — The trade-approval gate SHALL run **after** the per-account `RiskEngine.pre_trade` and **before** CR-006's `cross_account_risk.gate`. Order of evaluation: per-account risk → trade-approval (only if `expected_loss > approval_threshold`) → cross-account risk → order submission. The approval gate SHALL be the only synchronous notification path (REQ_NF_NOT_001); all other channel deliveries SHALL be async / fire-and-forget. The gate's timeout default SHALL be 60 seconds; timeout SHALL surface as `Err("notifications:approval_timeout:<request_id>")` (default-deny per REQ_F_NOT_004). *Derives from: REQ_F_NOT_004, REQ_NF_NOT_001, REQ_SDS_FLO_001, REQ_SDS_ACC_004.* *V: T*
+- **REQ_SDS_NOT_003** — Approval-response verification SHALL reuse `HmacOperatorTokenVerifier` (REQ_S_KS_009 / REQ_SDD_PER_005) extended with CR-006's account-id claim (REQ_SDD_ACC_007). A response whose embedded `account_id` does not equal the proposal's target account SHALL be rejected with the existing `Err("registry:token_invalid")` — no new error category is added to REQ_SDD_PER_003's closed Err set. The raw operator token SHALL NEVER be persisted; only `SHA-256(token)` SHALL appear in the approval audit trail (mirrors REQ_F_PER_006). *Derives from: REQ_F_NOT_005, REQ_S_KS_009, REQ_SDD_PER_005, REQ_SDD_ACC_007.* *V: T*
+- **REQ_SDS_NOT_004** — `NotificationFanOut.dispatch(payload)` SHALL invoke every configured channel's `deliver` with per-channel exponential backoff up to 3 attempts (mirrors REQ_SDD_ERR_005). A channel failure SHALL NEVER abort another channel's delivery and SHALL NEVER propagate to the engine's trade-execution path; failures SHALL surface as a structured log line keyed `(channel, payload_kind, attempt, error_category)` so chronic delivery loss is observable. Fan-out SHALL be parallel (one task per channel) but ordered observation (sorted by channel name) for deterministic logs in tests. *Derives from: REQ_F_NOT_008, REQ_NF_NOT_001, REQ_SDD_ERR_005.* *V: T*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -877,3 +943,4 @@ renumbered) and re-approved.
 | 2026-05-08 | Laurent Fazio  | wiki against `190d040`     | Re-approved (CR-010 cascade Phase 2: §3.21 added — `wealth_ops/sector_rotator/` as L4, off below phase 5; sub-components `regime_sector_bias`, `policy`, `rotator`, `taxonomy`. New `REQ_SDS_SCT_001..003` in §8.8: rotator emits `RotationProposal` rows consumed by the strategy layer (no internals imported by runtime); phase engine is the single authority that activates the rotator (no rotator-side `enabled` knob); holding / rotation-cap state on a single mutable cursor, persistable to bridge restarts. SRS REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001. SDS gate to SDD reopens for the sector-rotation cascade only. |
 | 2026-05-14 | Laurent Fazio  | wiki against `fcbaf9d`     | Re-approved (CR-008 cascade Phase 2: §3.22 added — `persistence/` as L2 sub-package; sub-components `schema`, `mappers`, `repositories`, `migrations/`, `connection`. New `REQ_SDS_PER_001..004` in §8.9: import-graph boundary (engine SHALL NOT import sqlite3); per-aggregate repository surface returning `Result[T, str]` with categorised `Err`; migration runner is idempotent + SHA-locked + supports `--dry-run`; connection opened with WAL + foreign_keys=ON + busy_timeout. SRS REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001. SDS gate to SDD reopens for the persistence cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `fc4df1c`     | Re-approved (CR-006 cascade Phase 2 — design-only, code Phase 6: §3.23 added — `accounts/` as L7 multi-account orchestration; sub-components `account`, `registry`, `tax_model` (TaxModel Protocol + FranceCTOTaxModel default), `group` (PortfolioGroup read-only aggregator), `cross_account_risk` (single-asset concentration gate), `household_drawdown_trigger`. Backwards compatibility pinned: no `accounts.yaml` ⇒ single `Account("default")` from existing `system.yaml`/`phases.yaml`/`risk.yaml`; dashboard view unchanged. New `REQ_SDS_ACC_001..004` in §8.10: L7-only placement so lower modules stay account-unaware (REQ_SDS_ACC_001); deterministic lex-by-id tick fan-out with household aggregation computed once per tick boundary (REQ_SDS_ACC_002); `TaxModel` Protocol with France CTO as default and per-account binding loaded at startup (REQ_SDS_ACC_003); cross-account concentration gate runs after per-account risk gates and is a no-op in single-account deployments (REQ_SDS_ACC_004). SRS REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001. SDS gate to SDD reopens for the multi-account cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-15 | Laurent Fazio  | wiki against `a243820`     | Re-approved (CR-001 cascade Phase 2 — design-only, code Phase 6: §3.24 added — `notifications/` at L3. Sub-components: `channel` (NotificationChannel Protocol + narrowed AlertChannel sub-Protocol for KS), `payloads` (closed `{KillSwitchEvent, TradeApprovalRequest, Summary, AnomalyAlert, Error}` union), `approval` (ApprovalGate interposed between per-account risk and cross-account risk; default-deny on timeout), `digest` (SummaryPublisher with deterministic canonical body), `fanout` (parallel multi-channel dispatch with per-channel retry mirroring REQ_SDD_ERR_005), `channels/{local_log, email, whatsapp}` adapters. Wiring: `safety/alert_system.py` consumes `NotificationFanOut` so existing KS-only configs keep working (REQ_F_NOT_003). Config: 9th YAML `config/notifications.yaml` (REQ_SDS_CFG_001 amended). Persistence: approval-flow audit slot reserved under `persistence.repositories.approvals` for CR-001 Phase-6. New `REQ_SDS_NOT_001..004` in §8.11: L3 placement with AlertChannel as a narrowed sub-Protocol (REQ_SDS_NOT_001); evaluation order per-account risk → approval → cross-account risk → submit; approval is the only synchronous notification path (REQ_SDS_NOT_002); approval verifier reuses HmacOperatorTokenVerifier with CR-006's account-id claim (REQ_SDS_NOT_003); fan-out parallel + ordered observation + categorised log on failure (REQ_SDS_NOT_004). SRS REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003. SDS gate to SDD reopens for the notifications cascade only — all prior groups remain at their previously-approved revisions. |

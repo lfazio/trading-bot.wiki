@@ -1801,6 +1801,226 @@ when CR-006's Phase-6 code lands.
 
 ---
 
+## 11.8 Remote Notifications (`notifications/`) — REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004 (CR-001, design-only)
+
+Design-only — code lands in Phase 6. This section pins the
+Protocol shapes, the payload union, the approval-gate state
+machine, and the fan-out retry policy so the Phase-6 slice
+opens against settled contracts.
+
+```python
+# trading_system/notifications/payloads.py — REQ_F_NOT_001 / REQ_NF_NOT_003
+@dataclass(frozen=True, slots=True)
+class KillSwitchEvent:
+    snapshot_id: SnapshotId
+    state_from: KillSwitchState
+    state_to: KillSwitchState
+    trigger_code: str
+    severity: Literal["DEGRADE", "KILL", "RECOVERY"]
+    summary: str            # minimum-necessary; rationale lives in persistence
+
+@dataclass(frozen=True, slots=True)
+class TradeApprovalRequest:
+    request_id: str          # deterministic: SHA256(account_id|proposal_hash)
+    account_id: AccountId
+    instrument: InstrumentId
+    side: Side
+    quantity: Decimal
+    expected_loss: Money
+    rationale_digest: str    # one line; full text in persistence (CR-015)
+    requested_at: datetime
+    expires_at: datetime
+
+@dataclass(frozen=True, slots=True)
+class ApprovalResponse:
+    request_id: str
+    approved: bool
+    operator_token: str      # HMAC; never persisted raw (REQ_F_NOT_005)
+    responded_at: datetime
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    schedule: Literal["daily", "weekly", "monthly"]
+    account_id: AccountId
+    as_of: datetime
+    equity_after_tax: Money
+    exposure: Mapping[InstrumentClass, Decimal]
+    top_realizations: tuple[RealizationLine, ...]
+    pending_milestones: tuple[str, ...]
+    last_improvement_digest: str
+
+@dataclass(frozen=True, slots=True)
+class AnomalyAlert:
+    code: str                # e.g. "broker:rejection_rate_spike"
+    severity: Literal["INFO", "WARN", "URGENT"]
+    account_id: AccountId
+    message: str
+    at: datetime
+
+@dataclass(frozen=True, slots=True)
+class Error:
+    code: str
+    detail: str
+    at: datetime
+
+NotificationPayload = (
+    KillSwitchEvent | TradeApprovalRequest | Summary | AnomalyAlert | Error
+)
+```
+
+```python
+# trading_system/notifications/channel.py — REQ_F_NOT_001 / REQ_SDS_NOT_001
+@runtime_checkable
+class NotificationChannel(Protocol):
+    def deliver(self, payload: NotificationPayload) -> Result[None, str]: ...
+
+# AlertChannel becomes a narrowed sub-Protocol for the safety layer.
+@runtime_checkable
+class AlertChannel(Protocol):
+    """Restricted contract consumed by `safety/`. Implementations of
+    NotificationChannel that accept KillSwitchEvent SHALL satisfy this
+    Protocol structurally."""
+    def deliver(self, payload: KillSwitchEvent) -> Result[None, str]: ...
+```
+
+```python
+# trading_system/notifications/approval.py — REQ_F_NOT_004 / REQ_F_NOT_005
+@dataclass(slots=True)
+class ApprovalGate:
+    fanout: NotificationFanOut
+    verifier: HmacOperatorTokenVerifier
+    response_inbox: ResponseInbox      # poll-or-webhook source
+    approval_threshold: Money          # configurable per phase
+    timeout_seconds: int = 60
+
+    def evaluate(
+        self,
+        proposal: TradeProposal,
+        *,
+        account_id: AccountId,
+    ) -> Result[None, str]:
+        # Gate only kicks in for high-stakes proposals.
+        if proposal.expected_loss <= self.approval_threshold:
+            return Ok(None)
+        req = build_request(proposal, account_id)
+        self.fanout.dispatch(req)               # async / fire-and-forget
+        deadline = now() + timedelta(seconds=self.timeout_seconds)
+        while now() < deadline:
+            resp = self.response_inbox.poll(req.request_id)
+            match resp:
+                case Some(response):
+                    return self._verify(response, req)
+                case Nothing():
+                    sleep_short()
+        return Err(f"notifications:approval_timeout:{req.request_id}")  # default-deny
+
+    def _verify(
+        self,
+        response: ApprovalResponse,
+        req: TradeApprovalRequest,
+    ) -> Result[None, str]:
+        # HMAC verification with account-id claim (REQ_SDD_ACC_007).
+        match self.verifier.verify(response.operator_token, account_id=req.account_id):
+            case False:
+                return Err("registry:token_invalid")
+            case True:
+                pass
+        if not response.approved:
+            return Err(f"notifications:approval_denied:{req.request_id}")
+        # Persist audit row with SHA-256(token) — never the raw token.
+        token_hash = hashlib.sha256(response.operator_token.encode("utf-8")).hexdigest()
+        approvals_repo.record(req, response, token_hash)
+        return Ok(None)
+```
+
+```python
+# trading_system/notifications/fanout.py — REQ_F_NOT_008 / REQ_SDS_NOT_004
+@dataclass(slots=True)
+class NotificationFanOut:
+    channels: tuple[NotificationChannel, ...]
+    retry_policy: RetryPolicy = RetryPolicy(max_attempts=3, base_delay=1.0)
+
+    def dispatch(self, payload: NotificationPayload) -> None:
+        # Parallel one-task-per-channel; observation order is sorted by
+        # channel name so test logs are deterministic.
+        ordered = sorted(self.channels, key=lambda c: c.__class__.__name__)
+        for ch in ordered:
+            spawn(self._deliver_with_retry, ch, payload)
+
+    def _deliver_with_retry(self, ch, payload):
+        for attempt in range(self.retry_policy.max_attempts):
+            match ch.deliver(payload):
+                case Ok(_):
+                    return
+                case Err(reason):
+                    log_structured(
+                        channel=ch.__class__.__name__,
+                        payload_kind=type(payload).__name__,
+                        attempt=attempt,
+                        error_category=categorise(reason),
+                    )
+                    sleep(self.retry_policy.delay_for(attempt))
+        # Permanently failed; engine path is unaffected (REQ_NF_NOT_001).
+```
+
+```python
+# trading_system/notifications/digest.py — REQ_F_NOT_006 / REQ_NF_NOT_002
+@dataclass(slots=True)
+class SummaryPublisher:
+    schedules: tuple[Literal["daily", "weekly", "monthly"], ...]
+    portfolio_reader: PortfolioReader      # read-only
+    analytics: Analytics                    # read-only
+    registry_reader: RegistryReader        # read-only
+
+    def render(
+        self,
+        schedule: Literal["daily", "weekly", "monthly"],
+        *,
+        now: datetime,
+        account_id: AccountId,
+    ) -> Summary:
+        # Deterministic: same inputs ⇒ byte-identical Summary after
+        # canonicalisation (sorted keys, fixed ISO timestamp format,
+        # Decimal as canonical string). REQ_NF_NOT_002 verified by
+        # snapshot tests.
+        equity = self.analytics.equity_after_tax(account_id=account_id, as_of=now)
+        exposure = self.analytics.exposure_by_class(account_id=account_id, as_of=now)
+        ...
+        return Summary(
+            schedule=schedule,
+            account_id=account_id,
+            as_of=now,
+            equity_after_tax=equity,
+            exposure=exposure,
+            top_realizations=...,
+            pending_milestones=...,
+            last_improvement_digest=...,
+        )
+```
+
+**Bundled channel adapters (REQ_F_NOT_002).**
+- `channels/local_log.py` — `LocalLogChannel(path)`: writes one JSON line per
+  payload; the conformance baseline always satisfies `NotificationChannel`.
+- `channels/email.py` — `EmailNotificationChannel(smtp_host, port, user,
+  password_env, from_addr, recipients)`: stdlib `email.message` + `smtplib`;
+  payload rendered through `payloads.render_for_email(payload)`.
+- `channels/whatsapp.py` — `WhatsAppNotificationChannel(api_key_env, phone_id,
+  recipients)`: WhatsApp Cloud API via `urllib.request`; rate-limit aware so
+  scheduled summaries don't surprise the operator's bill.
+
+**Wiring with `safety/alert_system.py`.** The KS path keeps its existing
+`AlertChannel`-narrowed surface — `safety/` consumes a `NotificationFanOut`
+filtered to channels whose `deliver` accepts `KillSwitchEvent`. Operators
+running today's KS-only config keep working unchanged (REQ_F_NOT_003).
+
+**Persistence integration.** Approval-flow audit rows persist through a new
+`TradeApprovalAuditRepository` under `persistence.repositories.approvals`,
+created when CR-001 Phase-6 code lands. The schema slot is reserved here so
+the migration runs as `0002_approvals.sql` against CR-008's already-shipped
+foundation (no Phase-5 migration runs now — schema is design-only).
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -1981,6 +2201,19 @@ Phase-6 implementation slice.
 - **REQ_SDD_ACC_007** — Operator-token verification SHALL extend `HmacOperatorTokenVerifier` to embed an `account_id` claim. The token payload SHALL be `<iso_timestamp>:<account_id>:<hex_signature>`; the verifier SHALL reject a token whose embedded `account_id` does not equal the targeted account, returning `Err("registry:token_invalid")` (REQ_SDD_PER_003 closed error set, no new category). Read endpoints (dashboard, household reports) SHALL accept a household-scoped token whose `account_id` slot is the literal sentinel `"household"`. *Derives from: REQ_F_ACC_010, REQ_S_KS_009, REQ_SDD_PER_005.* *V: T*
 - **REQ_SDD_ACC_008** — `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConfig.load_or_exit`; when the file is absent it SHALL synthesise a single `Account(id=AccountId("default"), …)` from the existing system / phases / risk configs and register it. The legacy CLI invocation SHALL produce bit-identical decisions to the pre-CR-006 entry point given the same inputs — verified by `TC_ACC_001`. *Derives from: REQ_F_ACC_003, REQ_NF_ACC_001, REQ_O_002.* *V: T, D*
 
+### 13.18 Remote notifications — `REQ_SDD_NOT` (CR-001)
+
+Design-only. Code lands in Phase 6.
+
+- **REQ_SDD_NOT_001** — Notification payloads SHALL be `@dataclass(frozen=True, slots=True)` instances of the closed union `{KillSwitchEvent, TradeApprovalRequest, ApprovalResponse, Summary, AnomalyAlert, Error}`. `NotificationChannel.deliver` SHALL accept `NotificationPayload` (the union type) and return `Result[None, str]` with categorised `Err` strings from `{notifications:timeout, notifications:approval_timeout:<id>, notifications:approval_denied:<id>, notifications:transport:<reason>, notifications:rate_limited, registry:token_invalid}`. *Derives from: REQ_F_NOT_001, REQ_F_NOT_005, REQ_SDS_NOT_001, REQ_SDD_ERR_002.* *V: T*
+- **REQ_SDD_NOT_002** — `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(None)` immediately when `proposal.expected_loss <= approval_threshold` (gate skipped for low-stakes proposals). Otherwise it SHALL emit a `TradeApprovalRequest` via the fan-out and poll the response inbox until a verified `ApprovalResponse` arrives or `timeout_seconds` elapses. Polling SHALL use a short bounded sleep (≤ 500 ms) so timeout detection is responsive. *Derives from: REQ_F_NOT_004, REQ_SDS_NOT_002, REQ_C_BHV_004.* *V: T*
+- **REQ_SDD_NOT_003** — `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(token, account_id=req.account_id)` and reject mismatches with `Err("registry:token_invalid")` — the exact code already in REQ_SDD_PER_003's closed set; no new error category is introduced. A `False` `approved` flag SHALL surface as `Err("notifications:approval_denied:<request_id>")`. On `Ok` the gate SHALL write a row to `TradeApprovalAuditRepository` (CR-008 follow-up migration) carrying `(account_id, request_id, decided_at, approved, operator_id, promoter_token_hash)`; the raw operator token SHALL NEVER be persisted. *Derives from: REQ_F_NOT_005, REQ_SDS_NOT_003, REQ_SDD_PER_005, REQ_SDD_ACC_007.* *V: T*
+- **REQ_SDD_NOT_004** — `NotificationFanOut.dispatch(payload)` SHALL spawn one task per channel — channels SHALL be sorted by `__class__.__name__` so test-mode observation is deterministic. Each task SHALL retry up to `max_attempts=3` with exponential backoff `base_delay × 2^attempt` (mirrors REQ_SDD_ERR_005). A task SHALL log a structured line keyed `(channel, payload_kind, attempt, error_category)` on every failed attempt; a channel SHALL NEVER block trading or another channel. *Derives from: REQ_F_NOT_008, REQ_SDS_NOT_004, REQ_SDD_ERR_005.* *V: T*
+- **REQ_SDD_NOT_005** — `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pure function over the read-only `(PortfolioReader, Analytics, RegistryReader)` triple. The returned `Summary` SHALL canonicalise nested data: `Decimal` values rendered with `str(d.normalize())`, mappings sorted by key, datetimes in ISO-8601 with UTC offset, sequences in their natural canonical order. Re-rendering the same `(now, portfolio_state, registry_state, account_id)` SHALL produce a byte-identical `Summary` after canonical serialisation (REQ_NF_NOT_002). *Derives from: REQ_F_NOT_006, REQ_NF_NOT_002.* *V: T*
+- **REQ_SDD_NOT_006** — `AnomalyAlert` emitters SHALL live with the upstream subsystem they observe: `safety/state_manager.py` emits the `DEGRADED` entry alert (`code="ks:degraded_entry"`), `execution/` adapters emit broker-rejection-rate spikes (`code="broker:rejection_rate_spike"`), `strategy_lab/risk_guard.py` emits walk-forward collapses (`code="mto:walk_forward_collapse"`). Anomaly alerts SHALL NEVER trigger a KS transition — they are observability hooks, not safety triggers. *Derives from: REQ_F_NOT_007, REQ_S_KS_005, REQ_S_KS_008.* *V: T*
+- **REQ_SDD_NOT_007** — `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL load credentials from environment variables only (`.env` discipline, never hardcoded). Channel constructors SHALL accept the variable *name* not the resolved value; on instantiation the channel SHALL read the variable lazily. Log records SHALL NEVER include credential payloads — neither raw nor partial. The `LocalLogChannel` SHALL be the always-available conformance baseline and SHALL pass the Protocol regardless of network state. *Derives from: REQ_F_NOT_002, REQ_NF_NOT_003, REQ_SDS_INT_004.* *V: T, I*
+- **REQ_SDD_NOT_008** — The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended to nine YAMLs) SHALL be loaded at startup via `NotificationsConfig.load_or_exit`. Absent file SHALL synthesise a single-channel `LocalLogChannel` configuration so deployments without remote-notification credentials remain functional. The schema SHALL be loaded once and frozen (REQ_SDS_INT_004); runtime mutation is forbidden. *Derives from: REQ_F_NOT_002, REQ_SDS_CFG_001, REQ_SDS_INT_004.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -2059,3 +2292,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-08 | Laurent Fazio  | wiki against `721c216`     | Re-approved (CR-010 Phase 3: §11.5 added — `wealth_ops/sector_rotator/` pseudo-code (taxonomy, regime_sector_bias, policy + HoldingState, RotationProposal, SectorRotator.evaluate). Pipeline: phase guard -> regime->bias lookup -> taxonomy validation -> whipsaw dampener -> rotation-cap check -> holding-period check -> emit RotationProposal with full provenance. New design rules in §13.15: `REQ_SDD_SCT_001` (regime weights sum to 1 ± 1e-9), `REQ_SDD_SCT_002` (`evaluate` short-circuits when phase < 5), `REQ_SDD_SCT_003` (unknown sector drops the rotation cycle), `REQ_SDD_SCT_004` (RotationProposal is frozen), `REQ_SDD_SCT_005` (HoldingState is the single mutable cursor; quarter rollover resets the rotation count), `REQ_SDD_SCT_006` (regime-episode interval semantics + dampener reset), `REQ_SDD_SCT_007` (any flagged exit below min_holding_days skips the cycle). SRS-level REQs covered: REQ_F_SCT_001..007, REQ_NF_SCT_001, REQ_SDS_SCT_001..003. SDD gate to Test Plan reopens for the sector-rotation cascade only.) |
 | 2026-05-14 | Laurent Fazio  | wiki against `24b1907`     | Re-approved (CR-008 Phase 3: §11.6 added — `persistence/` pseudo-code: `Connection` wrapper (the only sqlite3 caller), `MigrationRunner` (idempotent + SHA-locked + --dry-run), `PortfolioRepository` (append_equity_point / equity_curve / upsert_position / positions per-method), `RegistryRepository` (token-authenticated request_promotion), `BacktestResultRepository` (archive / lookup keyed on sha+config+seed), `KillSwitchSnapshotRepository` (FileSnapshotSink drop-in), `mappers` (Decimal-as-TEXT, datetime-as-ISO-8601), and `0001_init.sql` with account_id columns on every table. New design rules in §13.16: `REQ_SDD_PER_001` (only Connection imports sqlite3 + PRAGMA order pinned), `REQ_SDD_PER_002` (BEGIN IMMEDIATE + COMMIT/ROLLBACK; single writer; reads on per-process connections), `REQ_SDD_PER_003` (pure mappers; Decimal(str()) on read; closed Err-category set), `REQ_SDD_PER_004` (MigrationRunner SHA-locks applied files), `REQ_SDD_PER_005` (request_promotion HMAC verifier + audit row with token-hash, never the token), `REQ_SDD_PER_006` (BacktestResultRepository.lookup round-trips bit-identically), `REQ_SDD_PER_007` (KillSwitchSnapshotRepository as default SnapshotSink behind a config toggle), `REQ_SDD_PER_008` (every table carries `account_id` with `DEFAULT 'default'` so CR-006 Phase-6 is code-only). SRS-level REQs covered: REQ_F_PER_001..010, REQ_NF_PER_001, REQ_SDS_PER_001..004. SDD gate to Test Plan reopens for the persistence cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `65b87b0`     | Re-approved (CR-006 Phase 3 — design-only, code Phase 6: §11.7 added — `accounts/` pseudo-code: `Account` (frozen identity over broker / portfolio / capital_flow / phase_engine / tax_model / risk_overlay), `TaxModel` Protocol + `FranceCTOTaxModel` default (REQ_C_TAX_001 unchanged), `AccountRegistry.tick(now)` (deterministic lex-by-id fan-out + post-tick household refresh), `PortfolioGroup` (read-only household aggregator), `cross_account_risk.gate` (no-op when registry size == 1; rejects with categorised Err when projected household exposure exceeds cap), `HouseholdDrawdownTrigger` (DEGRADE @ 0.12 default; KILL @ min of active phase floors). New design rules in §13.17: `REQ_SDD_ACC_001` (Account is frozen; mutation stays on referenced cursors), `REQ_SDD_ACC_002` (post-tick household refresh; per-account reads see previous tick's snapshot), `REQ_SDD_ACC_003` (tax models pure; runtime swaps forbidden; France-CTO default 0.30), `REQ_SDD_ACC_004` (PortfolioGroup is read-only; FX missing surfaces categorised Err), `REQ_SDD_ACC_005` (cross-account gate after per-account risk; single-account no-op), `REQ_SDD_ACC_006` (household drawdown trigger thresholds), `REQ_SDD_ACC_007` (operator-token embeds account_id claim; household-scoped reads use "household" sentinel), `REQ_SDD_ACC_008` (single-account startup synthesises Account("default") for bit-identical legacy decisions). SRS-level REQs covered: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004. SDD gate to Test Plan reopens for the multi-account cascade only. |
+| 2026-05-15 | Laurent Fazio  | wiki against `8738c04`     | Re-approved (CR-001 Phase 3 — design-only, code Phase 6: §11.8 added — `notifications/` pseudo-code: closed `NotificationPayload` union (`KillSwitchEvent` / `TradeApprovalRequest` / `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`); `NotificationChannel` Protocol + narrowed `AlertChannel` sub-Protocol for the safety layer; `ApprovalGate.evaluate` (skip for low-stakes; emit + poll inbox; default-deny timeout); HMAC `_verify` with CR-006 account-id claim (reuses existing `registry:token_invalid`); `NotificationFanOut.dispatch` (parallel one-task-per-channel, sorted observation, exponential-backoff retry up to 3 mirroring REQ_SDD_ERR_005); `SummaryPublisher.render` (pure over read-only readers; canonical serialisation for byte-identical determinism); bundled `LocalLogChannel` / `EmailNotificationChannel` / `WhatsAppNotificationChannel` adapters; wiring with `safety/alert_system.py` preserves the KS-only legacy path; persistence joins via a Phase-6 `TradeApprovalAuditRepository` slot. New design rules in §13.18: `REQ_SDD_NOT_001` (frozen-dataclass payloads + closed `Err` set), `REQ_SDD_NOT_002` (gate skips low-stakes; bounded short-sleep polling), `REQ_SDD_NOT_003` (verify against `req.account_id`; rejects share existing categories), `REQ_SDD_NOT_004` (fan-out parallel + sorted + backoff + structured logs), `REQ_SDD_NOT_005` (canonical digest serialisation pins determinism), `REQ_SDD_NOT_006` (anomaly emitters live with their observed subsystem; never triggers KS), `REQ_SDD_NOT_007` (credentials via env-var names; no raw logging; LocalLog is the always-available baseline), `REQ_SDD_NOT_008` (config loaded once + frozen; absent file ⇒ single LocalLog default). SRS-level REQs covered: REQ_F_NOT_001..008, REQ_NF_NOT_001..003, REQ_SDS_NOT_001..004. SDD gate to Test Plan reopens for the notifications cascade only. |

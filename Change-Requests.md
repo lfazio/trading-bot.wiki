@@ -1608,9 +1608,10 @@ new SDS section under §3 documenting the L3 sub-package.
 
 ## CR-011 — Currency hedging (Phase 5)
 
-*Status:* **Proposed**
+*Status:* **Accepted (full Phase-5 cascade)**
 *Proposed:* 2026-05-08 by Laurent Fazio
-*Last update:* 2026-05-08
+*Accepted:* 2026-05-15 by Laurent Fazio (full Phase-5 cascade — closes the last open Phase-5 hedging gap from CLAUDE.md's wealth-preservation list; design **and** Phase-5 code)
+*Last update:* 2026-05-15
 *Related approved REQs:* REQ_F_CAP_010 (Phase 5 mandates hedging),
 REQ_F_RSK_004 (Phase 5+ portfolio-level vol cap),
 REQ_F_BRK_001 (BrokerAdapter must support FX instruments — the
@@ -1713,6 +1714,24 @@ A new layer-3 module `wealth_ops/fx_hedger/` with:
   - **CR-010 (sector rotation)** — orthogonal but compositional.
   - **CR-008 (persistence)** — hedge ledger persists alongside
     positions; unifies on SQLite when CR-008 is In-Progress.
+
+**2026-05-15 — Accepted (full Phase-5 cascade).** Operator
+decision: CR-011 joins the Phase-5 implementation backlog
+alongside CR-013/014/015. The Phase-5 wealth-preservation list
+already cited currency hedging (CLAUDE.md §"Phase 5 — Wealth
+Preservation"); without a CR the requirement was a phantom.
+CR-008 (persistence) shipped on 2026-05-14 — the hedge ledger
+will use the same SQLite + Decimal + Result discipline; CR-006
+(multi-account) design landed on 2026-05-15 — the hedger is
+account-scoped from day one (per-account FX exposure, per-account
+hedge policy). Open questions 1 (separate ledger over
+`InstrumentClass.FX`) and 2 (FX forwards as the v1 instrument with
+deterministic daily mark) are pinned for the SRS amendment; open
+questions 3-5 (tax treatment, carry, CR-010 interaction) move
+into the SRS / SDS discussion. Sequencing: CR-001 / CR-004 /
+CR-002 finish their design-only cascades first; then CR-013 /
+CR-014 / CR-015 / **CR-011** start their Phase-5 implementation
+slices in the order they were accepted.
 
 ---
 

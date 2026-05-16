@@ -52,16 +52,16 @@ to its section.
 |---|---|---|---|
 | [CR-001](Change-Requests#cr-001--remote-notification-channels-email-whatsapp-) | Remote notifications (email / WhatsApp / ...) | 🟡 Accepted (design cascade done 2026-05-15) | 23 REQs at TP; code Phase 6 |
 | [CR-002](Change-Requests#cr-002--quant-hypothesis-layer) | Quant hypothesis layer | 🟡 Accepted (design cascade done 2026-05-15) | 20 REQs at TP; code Phase 6; closes the design-only batch |
-| [CR-003](Change-Requests#cr-003--news-feed-secondary-signal) | News-feed secondary signal | ⚪ Proposed | Phase 7 candidate |
+| [CR-003](Change-Requests#cr-003--news-feed-secondary-signal) | News-feed secondary signal | ⏸️ Deferred (2026-05-16) | Re-triage after CR-007 + CR-012 cascades; orthogonal to portfolio mechanics |
 | [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design cascade done 2026-05-15) | 24 REQs at TP; code Phase 6 |
 | [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ✅ Done (algorithmic core) | Shipped 2026-05-15; 14 PMG REQs at TEST; runtime wiring deferred to Phase 6 |
 | [CR-006](Change-Requests#cr-006--multi-account-management) | Multi-account management | 🟢 In-Progress (Phase-6 foundation slice landed 2026-05-16) | 23 ACC REQs at TEST; additive `trading_system/accounts/` package; runtime wiring deferred to follow-up |
-| [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | ⚪ Proposed | Phase 7 candidate (Python-only v1 viable) |
+| [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | 🟡 Accepted (2026-05-16; design cascade pending) | REQ_F_MCS_* / REQ_NF_MCS_001 reserved; Python-only v1; sequenced before CR-012 |
 | [CR-008](Change-Requests#cr-008--persistence-layer-sqlite--orm) | Persistence layer (SQLite) | ✅ Done | Shipped 2026-05-14 across 2 commits; 23 PER REQs at TEST |
 | [CR-009](Change-Requests#cr-009--yahoo-finance-backtest-data-feed-yfinance-cached) | Yahoo Finance backtest data feed | ✅ Done | Shipped 2026-05-08 |
 | [CR-010](Change-Requests#cr-010--sector-rotation-phase-5) | Sector rotation (Phase 5) | ✅ Done | Shipped 2026-05-14 |
 | [CR-011](Change-Requests#cr-011--currency-hedging-phase-5) | Currency hedging (Phase 5) | ✅ Done | Shipped 2026-05-15; 14 FXH REQs at TEST; closes the Phase-5 implementation queue |
-| [CR-012](Change-Requests#cr-012--hedge-overlay-manager-phase-6) | Hedge overlay manager (Phase 6) | ⚪ Proposed | Awaiting triage |
+| [CR-012](Change-Requests#cr-012--hedge-overlay-manager-phase-6) | Hedge overlay manager (Phase 6) | 🟡 Accepted (2026-05-16; design cascade pending) | REQ_F_HOV_* / REQ_NF_HOV_001 reserved; sequenced after CR-007; phase-6+ only |
 | [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | ✅ Done | Shipped 2026-05-15 across 2 commits; 14 RGM REQs at TEST |
 | [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | ✅ Done | Shipped 2026-05-15; 10 FND REQs at TEST |
 | [CR-015](Change-Requests#cr-015--trade-rationale-audit-trail) | Trade rationale audit trail | ✅ Done | Shipped 2026-05-15; 9 RAT REQs at TEST |

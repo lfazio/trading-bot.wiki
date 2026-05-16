@@ -491,9 +491,10 @@ provider) → CR-015 (trade rationale audit trail) → CR-011
 
 ## CR-003 — News-feed secondary signal
 
-*Status:* **Proposed**
+*Status:* **Deferred**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Deferred:* 2026-05-16 by Laurent Fazio (held until after CR-007 / CR-012 design cascades land; news-feed adapter is a Phase-7 candidate and the secondary-signal coupling can settle once Monte Carlo + hedge overlay define the broader Phase-6/7 surface)
+*Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_STR_002 (tactical strategy — trend /
 breakout / pullback today), REQ_SDS_INT_002 (`MarketDataProvider`
 interface), REQ_F_RSK_005 (risk-engine inputs feed the kill switch on
@@ -577,6 +578,14 @@ behind the Protocol same as live brokers.
 (2026-05-05, Laurent) Marked secondary by design — fail-open: if
 the news provider is unavailable, trading continues unchanged.
 Loose coupling matches the broker / data-provider pattern.
+
+**2026-05-16 — Deferred.** Operator decision: pause CR-003 until
+CR-007 (Monte Carlo) and CR-012 (hedge overlay) design cascades land.
+Rationale: news-feed coupling sits at the strategy boundary and is
+genuinely orthogonal to portfolio-level mechanics; deferring keeps
+the Phase-6 sequencing focused on the load-bearing overlay first.
+The CR remains valid and re-enters triage after the CR-012 cascade.
+No REQ ids reserved / withdrawn.
 
 ---
 
@@ -1119,9 +1128,10 @@ REQ_SDD_ACC_001..008.
 
 ## CR-007 — Monte Carlo simulation in backtest
 
-*Status:* **Proposed**
+*Status:* **Accepted (design cascade pending; implementation Phase 6/7)**
 *Proposed:* 2026-05-05 by Laurent Fazio
-*Last update:* 2026-05-05
+*Accepted:* 2026-05-16 by Laurent Fazio (acceptance only — full SRS → SDS → SDD → Test Plan cascade lands in a subsequent sitting; REQ_F_MCS_* / REQ_NF_MCS_* / REQ_SDS_MCS_* / REQ_SDD_MCS_* ids now reserved per REQ_NF_LIF_001 — immutable)
+*Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_BCT_001 (deterministic backtest engine),
 REQ_F_BCT_008 (walk-forward required), REQ_F_BCT_009 (Phase 5+
 extended walk-forward), REQ_F_MTO_004 (walk-forward gate),
@@ -1216,6 +1226,25 @@ output to the Python engine within a documented tolerance.
 bearing one — Rust commits the project to a non-Python toolchain.
 A staged proposal: ship the Python-only Monte Carlo first, measure,
 introduce Rust only when the benchmark proves it's the bottleneck.
+
+**2026-05-16 — Accepted (design cascade pending).** Operator
+decision: CR-007 enters the lifecycle. The design cascade lands in
+a follow-up sitting (SRS amendment → SDS → SDD → Test Plan). Scope
+locked: Python-only v1; block-bootstrap + GBM + regime-stitched
+generators behind a `MCGenerator` Protocol; performance budget
+gating Rust is a follow-up CR, not part of CR-007 v1. Sequencing:
+CR-007 design cascade lands *before* CR-012 (hedge overlay sizing
+benefits from MC shock distributions per the CR-012 cross-reference
+discussion). Determinism is mandatory — `(strategy, seed,
+generator_config, n_paths)` SHALL replay bit-identically per
+REQ_NF_DET_001 family. Persistence: MC artefacts are NOT archived
+in v1 (size); `BacktestResult` exposes summary percentiles only.
+The MC layer composes the existing deterministic engine — no
+refactor to `backtesting/engine.py`. New REQ id range
+`REQ_F_MCS_001..006` + `REQ_NF_MCS_001` (determinism) +
+`REQ_SDS_MCS_*` + `REQ_SDD_MCS_*` + `REQ_TP_MCS_*` reserved
+immutably from this acceptance per REQ_NF_LIF_001 even before the
+SRS amendment lands.
 
 ---
 
@@ -2064,9 +2093,10 @@ implementation slices open in Phase 6).
 
 ## CR-012 — Hedge overlay manager (Phase 6)
 
-*Status:* **Proposed**
+*Status:* **Accepted (design cascade pending; implementation Phase 6)**
 *Proposed:* 2026-05-08 by Laurent Fazio
-*Last update:* 2026-05-08
+*Accepted:* 2026-05-16 by Laurent Fazio (acceptance only — design cascade lands after CR-007 so overlay sizing can reference Monte-Carlo shock distributions; REQ_F_HOV_* / REQ_NF_HOV_001 / REQ_SDS_HOV_* / REQ_SDD_HOV_* / REQ_TP_HOV_* ids now reserved per REQ_NF_LIF_001 — immutable)
+*Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_CAP_011 (Phase 6 hedge overlay
 required), REQ_F_RSK_004 (portfolio-level vol cap),
 REQ_F_STR_004 (Phase-6 ensemble strategy — already shipped),
@@ -2166,6 +2196,25 @@ A new layer-4 module `institutional/hedge_overlay/` with:
   - **CR-002 (quant hypothesis layer)** — hypotheses about
     benchmark choice / beta windows can run through the
     hypothesis layer once both ship.
+
+**2026-05-16 — Accepted (design cascade pending).** Operator
+decision: CR-012 enters the lifecycle. Sequenced **after** CR-007 so
+overlay sizing can consume Monte-Carlo shock distributions instead
+of relying on historical-vol only — the tightening that the
+cross-reference above flagged. Scope locked at v1: portfolio-level
+overlay only (no instrument-level hedges — those stay with CR-011),
+sized against household-NAV under `REQ_F_PRT_002` and the Phase-6
+hedge cap from `REQ_F_CAP_011` (≤ 10% notional exposure per
+CLAUDE.md); the determinism gate (`REQ_NF_HOV_001`) is mandatory
+— identical inputs ⇒ identical proposals. Phase-gating: overlay
+proposals SHALL be a no-op below Phase 6 (REQ_F_CAP_011 mandates
+the overlay only at Phase 6+). The hedge ledger reuses CR-011's
+`FXHedgeLedger` shape (append-only OPEN→CLOSED rows; deterministic
+mark formula) so the persistence repository slot can land via the
+same pattern. New REQ id range `REQ_F_HOV_001..005` +
+`REQ_NF_HOV_001` (deterministic overlay sizing) + `REQ_SDS_HOV_*`
++ `REQ_SDD_HOV_*` + `REQ_TP_HOV_*` reserved immutably per
+REQ_NF_LIF_001 even before the SRS amendment lands.
 
 ---
 

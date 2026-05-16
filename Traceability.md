@@ -6,8 +6,8 @@
 
 **Total requirements:** 445
 
-- **Reached TEST:** 245 / 445 (55%)
-- **Reached CODE:** 301 / 445 (67%)
+- **Reached TEST:** 268 / 445 (60%)
+- **Reached CODE:** 324 / 445 (72%)
 - **Reached TP:** 445 / 445 (100%)
 - **Reached SDD:** 445 / 445 (100%)
 - **Reached SDS:** 445 / 445 (100%)
@@ -15,22 +15,12 @@
 
 ## Requirements by Status
 
-### TP (144)
+### TP (121)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_C_BHV_004` | Survival > return | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_C_BHV_005` | Forbidden behaviors | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_001` | The system SHALL define an `Account` aggregate that owns, for that ac… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_002` | The system SHALL define an `AccountRegistry` that owns the runtime's… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_003` | Single-account deployments SHALL continue to work without configurati… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_004` | Each account SHALL carry its own phase, resolved from its own `equity… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_ACC_005` | The tax engine SHALL be reached through a `TaxModel` Protocol. France… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_006` | A `RiskConfig` overlay SHALL be definable per account. Unset fields S… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_ACC_007` | A `PortfolioGroup` aggregator SHALL expose household-level views over… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_008` | A cross-account single-asset concentration cap SHALL be enforced befo… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_009` | A household-level drawdown cap SHALL be enforced as an additional kil… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_ACC_010` | Operator tokens (REQ_S_KS_009 / REQ_F_PER_006) SHALL scope per accoun… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_001` | Starting capital from config | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_007` | Phase 2 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_008` | Phase 3 constraints | SRS | ✓ | ✓ | ✓ | · | · |
@@ -64,7 +54,6 @@
 | `REQ_F_WEB_008` | Mutation endpoints SHALL accept an `Idempotency-Key` HTTP header (rec… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_009` | Backtest jobs SHALL be asynchronous: submission SHALL return immediat… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_ACC_001` | Single-account deployments SHALL be 100% backwards-compatible: the ex… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -74,14 +63,6 @@
 | `REQ_NF_QNT_002` | Hypothesis-result determinism: identical `(hypothesis, dataset, seed)… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_001` | `Account` SHALL be a `@dataclass(frozen=True, slots=True)` with the e… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate `sorted(self._accounts)` an… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_003` | `TaxModel.apply_realized(gain, position_meta)` SHALL return `Ok(gross… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_004` | `PortfolioGroup` SHALL expose READ methods only — `household_equity`,… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_005` | `cross_account_risk.gate(proposal, target_account, group, cap_pct)` S… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_006` | `HouseholdDrawdownTrigger.evaluate()` SHALL be called from `safety/`… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_007` | Operator-token verification SHALL extend `HmacOperatorTokenVerifier`… | SDD | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDD_ACC_008` | `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_001` | Source-tree layout SHALL match the SDS module decomposition exactly:… | SDD | · | ✓ | ✓ | · | · |
@@ -120,10 +101,6 @@
 | `REQ_SDD_WEB_006` | Every `webui/routes/*.py` file SHALL satisfy an import-graph audit: A… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB_007` | Every response dataclass under `webui/schemas.py` SHALL expose a `ren… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB_008` | `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDS_ACC_001` | `accounts/` SHALL sit at L7 alongside `main.py`; it SHALL compose low… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate accounts in lexicographic o… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_ACC_003` | The `TaxModel` Protocol SHALL define `apply_realized(gain, position_m… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_ACC_004` | `cross_account_risk.gate(proposal, registry)` SHALL run BEFORE order… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_003` | The safety layer SHALL act as a veto over execution; every call to `B… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_004` | The runtime SHALL be a single-process event-driven loop; the same loo… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_CFG_001` | Configuration SHALL be split across eight YAML files (`system`, `phas… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -170,6 +147,8 @@
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_C_BHV_001` | Prefer stocks over turbos | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_C_CLA_002` | Claude forbidden actions | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_F_ACC_004` | Each account SHALL carry its own phase, resolved from its own `equity… | SRS | · | ✓ | ✓ | ✓ | · |
+| `REQ_F_ACC_006` | A `RiskConfig` overlay SHALL be definable per account. Unset fields S… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_002` | Mock adapter end-to-end | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -218,14 +197,12 @@
 | `REQ_SDS_MOD_013` | The backtesting engine SHALL accept an explicit seed and SHALL produc… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_MOD_014` | `strategy_lab/` SHALL be offline-only; runtime modules SHALL import o… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_001` | Three states | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_S_KS_003` | Financial triggers | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_005` | Execution anomaly triggers | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_007` | Kill actions | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_S_KS_009` | Recovery requires manual confirmation | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (245)
+### TEST (268)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -233,6 +210,14 @@
 | `REQ_C_BHV_003` | Auto-reject marginal trades | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_C_CLA_001` | Claude allowed actions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_C_TAX_001` | France CTO PFU only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_001` | The system SHALL define an `Account` aggregate that owns, for that ac… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_002` | The system SHALL define an `AccountRegistry` that owns the runtime's… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_003` | Single-account deployments SHALL continue to work without configurati… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_005` | The tax engine SHALL be reached through a `TaxModel` Protocol. France… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_007` | A `PortfolioGroup` aggregator SHALL expose household-level views over… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_008` | A cross-account single-asset concentration cap SHALL be enforced befo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_009` | A household-level drawdown cap SHALL be enforced as an additional kil… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_ACC_010` | Operator tokens (REQ_S_KS_009 / REQ_F_PER_006) SHALL scope per accoun… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_001` | Deterministic backtest | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_002` | Simulate broker fees | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_003` | Simulate slippage | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -347,6 +332,7 @@
 | `REQ_F_TRB_004` | No-trade if score below threshold | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_005` | Turbo risk = invested capital only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_006` | Turbo candidate fields required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_ACC_001` | Single-account deployments SHALL be 100% backwards-compatible: the ex… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_AUD_001` | Snapshot on KS event | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DAT_001` | Once a `(symbol, timeframe, start, end)` tuple is cached by the histo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DET_001` | Deterministic backtest engine | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -360,6 +346,14 @@
 | `REQ_O_001` | The repository SHALL deliver a runnable Python project with no pseudo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_002` | `main.py` SHALL demonstrate end-to-end: connect (mock or selected bro… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_003` | Starting capital, broker selection, and phase thresholds SHALL be rea… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_001` | `Account` SHALL be a `@dataclass(frozen=True, slots=True)` with the e… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate `sorted(self._accounts)` an… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_003` | `TaxModel.apply_realized(gain, position_meta)` SHALL return `Ok(gross… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_004` | `PortfolioGroup` SHALL expose READ methods only — `household_equity`,… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_005` | `cross_account_risk.gate(proposal, target_account, group, cap_pct)` S… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_006` | `HouseholdDrawdownTrigger.evaluate()` SHALL be called from `safety/`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_007` | Operator-token verification SHALL extend `HmacOperatorTokenVerifier`… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ACC_008` | `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConf… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_ALG_001` | Tax computations SHALL round to 2 decimal places using ROUND_HALF_UP.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_002` | Phase-engine downgrade hysteresis SHALL default to 10% below the lowe… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_004` | Walk-forward windows SHALL default to (train=24m, valid=6m, oos=6m) f… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -440,6 +434,10 @@
 | `REQ_SDD_TYP_001` | All monetary and percentage-of-capital quantities SHALL use `decimal.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TYP_003` | Enumerations (`Currency`, `Side`, `OrderType`, `OrderStatus`, `Phase`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TYP_004` | `AllocationBucket` SHALL be a `StrEnum` with the five values `STOCK /… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_ACC_001` | `accounts/` SHALL sit at L7 alongside `main.py`; it SHALL compose low… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate accounts in lexicographic o… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_ACC_003` | The `TaxModel` Protocol SHALL define `apply_realized(gain, position_m… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_ACC_004` | `cross_account_risk.gate(proposal, registry)` SHALL run BEFORE order… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ARC_006` | Time SHALL be abstracted via a `Clock` interface; no module outside `… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CFG_002` | Schema validation SHALL run before any decisioning module initializes… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CRS_003` | The strategy registry SHALL store, for every validated entry: code re… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -472,7 +470,9 @@
 | `REQ_SDS_SCT_002` | The phase engine SHALL be the single authority that activates the rot… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_003` | Holding-period and rotation-cap state SHALL live on the rotator's fro… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_002` | Override priority | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_S_KS_003` | Financial triggers | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_008` | Degraded mode behavior | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_S_KS_009` | Recovery requires manual confirmation | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |
 
 ## Legend

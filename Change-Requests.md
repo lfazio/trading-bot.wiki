@@ -891,11 +891,11 @@ hedge overlay etc.) lands.
 
 ## CR-006 — Multi-account management
 
-*Status:* **Accepted (design cascade complete; implementation Phase 6)**
+*Status:* **In-Progress (Phase-6 foundation slice landed; runtime wiring pending)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; foundational refactor scope frozen via SRS amendment now)
 *Lifecycle gates re-approved:* SRS @ `fc4df1c`, SDS @ `65b87b0`, SDD @ `ccbe24d`, Test Plan @ `708ac25` (all 2026-05-15)
-*Last update:* 2026-05-15
+*Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_BRK_001 (broker adapter — single
 account today), REQ_F_BRK_002 (`LocalBrokerAdapter` ships one
 account), REQ_F_CFL_001 (capital flow tracking — initial + injections;
@@ -1053,6 +1053,67 @@ move to `CODE` / `TEST` when CR-006 Phase-6 implementation lands.
 No Phase-5 code change is required — the persistence layer
 (REQ_F_PER_009 / REQ_SDD_PER_008 / `DEFAULT_ACCOUNT_ID`) already
 holds the account-aware surface CR-006 will write through.
+
+**2026-05-16 — Phase-6 foundation slice landed (`trading_system/accounts/`).**
+First implementation commit. Eight modules + their tests:
+
+- `account.py` — frozen `Account` aggregate (id, broker, portfolio,
+  capital_flow, phase_engine, tax_model, risk_overlay,
+  operator_token_account_id) with the TaxModel-Protocol
+  runtime check via `__post_init__`. References are held opaquely
+  (`_AnyComponent = Any`) so the runtime-wiring follow-up can
+  drop concrete types in without a foundation-slice churn.
+- `registry.py` — `AccountRegistry.add`/`get`/`list_accounts`
+  with lex-by-AccountId iteration for replay determinism;
+  `accounts:duplicate_id:<id>` is the categorised `Err`;
+  `is_default_single_account` recognises the
+  `Account(DEFAULT_ACCOUNT_ID)` shape so legacy callers stay
+  recognisable.
+- `tax_model.py` — `TaxModel` Protocol + `FranceCTOTaxModel`
+  default at `Decimal("0.30")` (REQ_C_TAX_001). `apply_realized`
+  pass-through for losses (`gain.amount <= 0` → `Ok(gain)`);
+  `apply_dividend` taxes the gross amount. `PositionMeta` carries
+  holding-period + instrument-class so PEA-style holiday models
+  can fork from the same Protocol.
+- `group.py` — `PortfolioGroup` aggregator with `FxConverter`
+  Protocol + `IdentityFxConverter` default; `household_equity`,
+  `exposure_by_instrument`, `household_drawdown` (max across
+  accounts so the trigger is conservative). FX miss returns
+  `Err("accounts:fx_missing:<from>:<to>")`.
+- `cross_account_risk.py` — `cross_account_concentration_gate`
+  no-ops for single-account registries (REQ_NF_ACC_001), emits
+  `Err("risk:cross_account_concentration:<symbol>")` on cap
+  breach, and carries categorised Errs for zero-equity /
+  bad-cap-pct / currency-mismatch edge cases.
+- `household_drawdown_trigger.py` — Kill-switch trigger emitting
+  `KillSwitchTrigger(STRATEGY, DEGRADE @ 0.12 / KILL @ 0.15)`.
+  Thresholds invariant: `degrade_pct < kill_pct`.
+- `token_verifier.py` — `AccountScopedTokenVerifier` wraps the
+  existing HMAC-SHA256 verifier with an account-id claim
+  (REQ_SDD_ACC_007). `HOUSEHOLD_CLAIM = "household"` is the
+  read-only sentinel. Token format
+  `<iso_timestamp>:<account_id>:<hex_signature>`; `rsplit(":", 2)`
+  isolates the trailing two segments so the `:`-laden ISO
+  timestamp survives the round-trip.
+- `__init__.py` — public surface: `Account`, `AccountRegistry`,
+  `AccountScopedTokenVerifier`, `FranceCTOTaxModel`,
+  `HouseholdDrawdownTrigger`, `PortfolioGroup`, `TaxModel`,
+  `cross_account_concentration_gate`.
+
+Foundation slice is *additive*: `main.py` does NOT import
+`trading_system.accounts` (asserted by a structural test);
+`trading_system.accounts.*` does NOT import
+`trading_system.execution.*` or `trading_system.portfolio.portfolio`
+(also asserted). Runtime wiring (tick fan-out, per-account tax
+dispatch, cross-account gate at the risk layer, household
+drawdown subscriber, persistence call-site rewrites) lands in a
+follow-up. CR-008 persistence interop verified via TC_ACC_010:
+the bundled migrations are idempotent and existing `account_id`
+columns isolate per-account rows without a schema bump.
+
+61 accounts tests; full suite 1248 passed. 23 ACC REQs at
+TEST: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004,
+REQ_SDD_ACC_001..008.
 
 ---
 

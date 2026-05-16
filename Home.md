@@ -57,7 +57,7 @@ to its section.
 
 | CR | Title | Status | Notes |
 |---|---|---|---|
-| [CR-001](Change-Requests#cr-001--remote-notification-channels-email-whatsapp-) | Remote notifications (email / WhatsApp / ...) | 🟡 Accepted (design cascade done 2026-05-15) | 23 REQs at TP; code Phase 6 |
+| [CR-001](Change-Requests#cr-001--remote-notification-channels-email-whatsapp-) | Remote notifications (email / WhatsApp / ...) | 🟢 In-Progress (Phase A implementation landed 2026-05-16) | 15 of 23 NOT REQs at TEST; payloads + Protocols + LocalLogChannel + fan-out + approval gate + summary publisher; Phase B (email/whatsapp adapters, safety bridge, anomaly emitters, config/notifications.yaml, audit-repo persistence) deferred |
 | [CR-002](Change-Requests#cr-002--quant-hypothesis-layer) | Quant hypothesis layer | 🟢 In-Progress (Phase A implementation landed 2026-05-16) | 16 of 20 QNT REQs at TEST; 5-gate validator + in-memory library + overfitting helpers + runner; Phase B (loop hook + optimizer wiring + ImprovementReport.hypothesis_ids + 0004_quant.sql) deferred |
 | [CR-003](Change-Requests#cr-003--news-feed-secondary-signal) | News-feed secondary signal | ⏸️ Deferred (2026-05-16) | Re-triage after CR-007 + CR-012 cascades; orthogonal to portfolio mechanics |
 | [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design cascade done 2026-05-15) | 24 REQs at TP; code Phase 6 |

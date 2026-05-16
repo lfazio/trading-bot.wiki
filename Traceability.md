@@ -6,8 +6,8 @@
 
 **Total requirements:** 474
 
-- **Reached TEST:** 287 / 474 (60%)
-- **Reached CODE:** 345 / 474 (72%)
+- **Reached TEST:** 302 / 474 (63%)
+- **Reached CODE:** 363 / 474 (76%)
 - **Reached TP:** 472 / 474 (99%)
 - **Reached SDD:** 474 / 474 (100%)
 - **Reached SDS:** 474 / 474 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (127)
+### TP (109)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -46,14 +46,6 @@
 | `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_NOT_001` | The system SHALL define a `NotificationChannel` Protocol with one met… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_NOT_002` | Channels SHALL be selected from `config/notifications.yaml`; the runt… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_NOT_003` | Every `KillSwitchEvent` payload SHALL continue to be delivered throug… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_NOT_004` | A trade-approval gate SHALL be interposed between the per-account `Ri… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_NOT_005` | Approval responses SHALL be signed via the same HMAC scheme used by K… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_NOT_006` | A summary publisher SHALL deliver routine digests on `daily`, `weekly… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -69,9 +61,6 @@
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
@@ -94,11 +83,7 @@
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_001` | Notification payloads SHALL be `@dataclass(frozen=True, slots=True)`… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL spawn one task per chann… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_005` | `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pu… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | · | · |
@@ -126,10 +111,7 @@
 | `REQ_SDS_MCS_002` | Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_NOT_001` | `notifications/` SHALL sit at L3 alongside `safety/`; engine modules… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_NOT_003` | Approval-response verification SHALL reuse `HmacOperatorTokenVerifier… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL invoke every configured… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -154,7 +136,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (58)
+### CODE (61)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -166,6 +148,8 @@
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_F_NOT_003` | Every `KillSwitchEvent` payload SHALL continue to be delivered throug… | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_001` | Per-phase max drawdown | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_002` | Single-asset exposure cap | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -176,6 +160,7 @@
 | `REQ_F_TRB_002` | Turbo filter criteria | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_TRB_003` | Turbo scoring formula | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_006` | Single-day loss kill-switch threshold SHALL default to 5% of after-ta… | SDD | · | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_007` | Rapid-decline detection SHALL trip on a ≥10% drawdown over 5 trading… | SDD | · | ✓ | ✓ | ✓ | · |
@@ -217,7 +202,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (287)
+### TEST (302)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -288,6 +273,12 @@
 | `REQ_F_MTO_006` | Self-improvement rule | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MTO_007` | ImprovementReport per cycle | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MTO_008` | Regime evaluation | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_001` | The system SHALL define a `NotificationChannel` Protocol with one met… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_002` | Channels SHALL be selected from `config/notifications.yaml`; the runt… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_004` | A trade-approval gate SHALL be interposed between the per-account `Ri… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_005` | Approval responses SHALL be signed via the same HMAC scheme used by K… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_006` | A summary publisher SHALL deliver routine digests on `daily`, `weekly… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_002` | The persistence layer SHALL expose one repository per aggregate root:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_003` | Writes SHALL be wrapped in explicit transactions (`BEGIN ... COMMIT`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -359,6 +350,8 @@
 | `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_QNT_001` | `strategy_lab/quant/` SHALL be offline-only and SHALL match the exist… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_QNT_002` | Hypothesis-result determinism: identical `(hypothesis, dataset, seed)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -425,6 +418,10 @@
 | `REQ_SDD_FXH_004` | `FXHedgeLedger.open(proposal, *, entry_fx_rate, opened_at)` SHALL app… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FXH_005` | `mark(forward, current_fx_rate)` SHALL be a pure function returning `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NOT_001` | Notification payloads SHALL be `@dataclass(frozen=True, slots=True)`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL spawn one task per chann… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_NOT_005` | `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pu… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_003` | `RiskEngine.pre_trade()` SHALL execute in O(P) where P is the number… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -487,6 +484,9 @@
 | `REQ_SDS_MOD_011` | The portfolio's primary equity curve SHALL be after-tax; any gross vi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_012` | The milestone controller SHALL include a fake-growth detector that re… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_015` | `dashboard/` SHALL be a read-only view over `analytics/`; it SHALL NO… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_NOT_001` | `notifications/` SHALL sit at L3 alongside `safety/`; engine modules… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_NOT_003` | Approval-response verification SHALL reuse `HmacOperatorTokenVerifier… | SDS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_SDS_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL invoke every configured… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_PER_001` | `persistence/` SHALL sit at L2 alongside `data/` and `execution/`; en… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PER_002` | Every repository SHALL expose: a constructor that takes the `Connecti… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_PER_003` | The migration runner SHALL be invoked once at process startup, before… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

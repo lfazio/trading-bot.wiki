@@ -68,11 +68,11 @@ follow-up that supersedes it gets a new number with a back-reference.
 
 ## CR-001 — Remote notification channels (email, WhatsApp, ...)
 
-*Status:* **Accepted (design cascade complete; implementation Phase 6)**
+*Status:* **In-Progress (Phase A implementation landed; Phase B follow-up pending)**
 *Proposed:* 2026-05-02 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6)
 *Lifecycle gates re-approved:* SRS @ `a243820`, SDS @ `8738c04`, SDD @ `ba3db40`, Test Plan @ `c803b82` (all 2026-05-15)
-*Last update:* 2026-05-15
+*Last update:* 2026-05-16
 *Related approved REQs:* REQ_S_KS_007 (KS alert action), REQ_SDS_INT_003
 (`AlertChannel` Protocol — KS-scoped today), REQ_SDD_ERR_005 (alert
 retry policy), REQ_C_BHV_004 (survival > return — operator approval

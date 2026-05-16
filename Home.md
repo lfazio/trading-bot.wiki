@@ -42,6 +42,13 @@ and approved before the next begins.
   detection) and CR-008 (backtest archive + promotion-auth), plus the
   new CR-013 / CR-014 / CR-015 (regime detector, fundamentals
   provider, trade rationale).
+- **[Feature-Gap-Analysis-2026-05-16](Feature-Gap-Analysis-2026-05-16)** —
+  three-day update: 8 Phase-5 implementation CRs closed; 7 design
+  gaps from the 2026-05-13 audit folded into shipped CRs; CR-006
+  foundation slice + CR-007 + CR-012 design cascades landed. Maps
+  the Phase-6 critical path (CR-001 / CR-002 / CR-004 implementation
+  + CR-006 runtime wiring + operator runbook) and surfaces two new
+  sub-CR candidates (MC → overlay sizing; per-account overlay).
 
 ### Change-request status
 

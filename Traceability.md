@@ -4,18 +4,25 @@
 
 ## Coverage Summary
 
-**Total requirements:** 445
+**Total requirements:** 462
 
-- **Reached TEST:** 268 / 445 (60%)
-- **Reached CODE:** 324 / 445 (72%)
-- **Reached TP:** 445 / 445 (100%)
-- **Reached SDD:** 445 / 445 (100%)
-- **Reached SDS:** 445 / 445 (100%)
-- **Reached SRS:** 445 / 445 (100%)
+- **Reached TEST:** 268 / 462 (58%)
+- **Reached CODE:** 324 / 462 (70%)
+- **Reached TP:** 460 / 462 (99%)
+- **Reached SDD:** 462 / 462 (100%)
+- **Reached SDS:** 462 / 462 (100%)
+- **Reached SRS:** 462 / 462 (100%)
 
 ## Requirements by Status
 
-### TP (121)
+### SDD (2)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
+| `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
+
+### TP (136)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -28,6 +35,12 @@
 | `REQ_F_CAP_010` | Phase 5 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_011` | Phase 6 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_MCS_001` | The system SHALL ship a `backtesting/monte_carlo/` module containing… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_MCS_002` | Path generation SHALL be reached through an `MCGenerator` Protocol wi… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_MCS_003` | `MCConfig(generator, n_paths, seed, block_length, gbm_params, regime_… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_NOT_001` | The system SHALL define a `NotificationChannel` Protocol with one met… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_NOT_002` | Channels SHALL be selected from `config/notifications.yaml`; the runt… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_NOT_003` | Every `KillSwitchEvent` payload SHALL continue to be delivered throug… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -56,6 +69,7 @@
 | `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -70,6 +84,12 @@
 | `REQ_SDD_IMP_003` | The dependency graph between top-level packages SHALL be acyclic; an… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_004` | Each module's package docstring SHALL list the SRS / SDS / SDD requir… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_MCS_001` | `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `b… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_MCS_002` | `MonteCarloRunner` SHALL compose the public `Backtest` surface via an… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_MCS_003` | Per-path RNG seeding SHALL implement exactly: `seed_for_path(seed: RN… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_MCS_004` | `MonteCarloResult.__post_init__` SHALL panic with `RuntimeError("mc:p… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_MCS_005` | `MCConfig.__post_init__` SHALL enforce the closed validator set: `n_p… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_MCS_006` | `MonteCarloResultRepository` (CR-008 slot — Phase-6 follow-up) SHALL… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_001` | Type names SHALL be `PascalCase`; function and variable names SHALL b… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
@@ -107,6 +127,8 @@
 | `REQ_SDS_CRS_001` | All logs SHALL be JSON-line records with categories (`trade`, `decisi… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_CRS_004` | Behavioral defaults (preferring stocks, rejecting marginal trades, bl… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_MCS_001` | `backtesting/monte_carlo/` SHALL sit at L5 between `backtesting/engin… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_MCS_002` | Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_001` | `notifications/` SHALL sit at L3 alongside `safety/`; engine modules… | SDS | ✓ | ✓ | ✓ | · | · |

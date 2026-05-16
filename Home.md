@@ -56,7 +56,7 @@ to its section.
 | [CR-004](Change-Requests#cr-004--web-interface-monitor-summary-backtest-manager) | Web UI (monitor, backtest manager) | 🟡 Accepted (design cascade done 2026-05-15) | 24 REQs at TP; code Phase 6 |
 | [CR-005](Change-Requests#cr-005--portfolio-management-rebalancing-attribution) | Portfolio management refactor | ✅ Done (algorithmic core) | Shipped 2026-05-15; 14 PMG REQs at TEST; runtime wiring deferred to Phase 6 |
 | [CR-006](Change-Requests#cr-006--multi-account-management) | Multi-account management | 🟢 In-Progress (Phase-6 foundation slice landed 2026-05-16) | 23 ACC REQs at TEST; additive `trading_system/accounts/` package; runtime wiring deferred to follow-up |
-| [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | 🟡 Accepted (2026-05-16; design cascade pending) | REQ_F_MCS_* / REQ_NF_MCS_001 reserved; Python-only v1; sequenced before CR-012 |
+| [CR-007](Change-Requests#cr-007--monte-carlo-simulation-in-backtest) | Monte Carlo in backtest | 🟡 Accepted (design cascade done 2026-05-16) | 23 REQs at TP; SRS @ `e3564d1`, SDS @ `2b84446`, SDD @ `958e63c`, TP @ `71a821d`; code Phase 6/7 |
 | [CR-008](Change-Requests#cr-008--persistence-layer-sqlite--orm) | Persistence layer (SQLite) | ✅ Done | Shipped 2026-05-14 across 2 commits; 23 PER REQs at TEST |
 | [CR-009](Change-Requests#cr-009--yahoo-finance-backtest-data-feed-yfinance-cached) | Yahoo Finance backtest data feed | ✅ Done | Shipped 2026-05-08 |
 | [CR-010](Change-Requests#cr-010--sector-rotation-phase-5) | Sector rotation (Phase 5) | ✅ Done | Shipped 2026-05-14 |

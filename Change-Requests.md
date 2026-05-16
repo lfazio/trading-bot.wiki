@@ -1128,9 +1128,10 @@ REQ_SDD_ACC_001..008.
 
 ## CR-007 — Monte Carlo simulation in backtest
 
-*Status:* **Accepted (design cascade pending; implementation Phase 6/7)**
+*Status:* **Accepted (design cascade complete; implementation Phase 6/7)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-16 by Laurent Fazio (acceptance only — full SRS → SDS → SDD → Test Plan cascade lands in a subsequent sitting; REQ_F_MCS_* / REQ_NF_MCS_* / REQ_SDS_MCS_* / REQ_SDD_MCS_* ids now reserved per REQ_NF_LIF_001 — immutable)
+*Lifecycle gates re-approved:* SRS @ `e3564d1`, SDS @ `2b84446`, SDD @ `958e63c`, Test Plan @ `71a821d` (all 2026-05-16)
 *Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_BCT_001 (deterministic backtest engine),
 REQ_F_BCT_008 (walk-forward required), REQ_F_BCT_009 (Phase 5+
@@ -1228,8 +1229,8 @@ A staged proposal: ship the Python-only Monte Carlo first, measure,
 introduce Rust only when the benchmark proves it's the bottleneck.
 
 **2026-05-16 — Accepted (design cascade pending).** Operator
-decision: CR-007 enters the lifecycle. The design cascade lands in
-a follow-up sitting (SRS amendment → SDS → SDD → Test Plan). Scope
+decision: CR-007 enters the lifecycle. The design cascade landed
+same-day in a follow-up sitting (SRS amendment → SDS → SDD → Test Plan). Scope
 locked: Python-only v1; block-bootstrap + GBM + regime-stitched
 generators behind a `MCGenerator` Protocol; performance budget
 gating Rust is a follow-up CR, not part of CR-007 v1. Sequencing:
@@ -1245,6 +1246,62 @@ refactor to `backtesting/engine.py`. New REQ id range
 `REQ_SDS_MCS_*` + `REQ_SDD_MCS_*` + `REQ_TP_MCS_*` reserved
 immutably from this acceptance per REQ_NF_LIF_001 even before the
 SRS amendment lands.
+
+**2026-05-16 — Design cascade complete.** All four design-phase
+gates landed in a single sitting same-day as acceptance:
+
+- **SRS** @ wiki `e3564d1` — §3.27 added. `REQ_F_MCS_001..006`
+  introduce a `backtesting/monte_carlo/` module composing the
+  existing deterministic engine (REQ_F_MCS_001); a closed v1
+  `MCGenerator` Protocol set — `BlockBootstrapGenerator` /
+  `GBMGenerator` / `RegimeStitchedGenerator` (REQ_F_MCS_002);
+  `MCConfig` with `n_paths ∈ [100, 100_000]` + `RNGSeed` NewType
+  + categorised `mc:config_mismatch:<field>` Err (REQ_F_MCS_003);
+  `MonteCarloResult` carries closed quintile-keyset percentile
+  maps with monotonicity invariant + KS trip rate + `config_hash`
+  (REQ_F_MCS_004); meta-loop integration via
+  `strategy_lab/loop_controller.py` rejects candidates whose
+  5th-percentile drawdown exceeds the phase floor (REQ_F_MCS_005);
+  CR-008 archive slot `MonteCarloResultRepository` keyed on
+  `(strategy_sha, config_hash, seed, n_paths)` (REQ_F_MCS_006).
+  `REQ_NF_MCS_001` pins bit-identical path-set replay — each
+  path's RNG seeded from `(MCConfig.seed, path_index)`, never
+  process-global state.
+- **SDS** @ wiki `2b84446` — §3.32 added; `backtesting/monte_carlo/`
+  placed at L5 alongside `backtesting/engine.py`. Sub-components
+  `runner` / `generator` / `config` / `result` / `errors`. New
+  `REQ_SDS_MCS_001..004` in §8.19: L5 placement + no
+  `engine.py` modification (REQ_SDS_MCS_001); per-path RNG
+  seeding via SHA-256 derivation `seed_for_path(seed, index) =
+  sha256(seed||index)[:8]` (REQ_SDS_MCS_002); MonteCarloResult
+  percentile maps with closed quintile keyset + monotonicity
+  invariant (REQ_SDS_MCS_003); `MCGenerator` Protocol
+  single-method surface (REQ_SDS_MCS_004).
+- **SDD** @ wiki `958e63c` — §11.16 added with Python
+  pseudo-code: `MCConfig` frozen dataclass + `MCGenerator`
+  Protocol + three concrete generators + `MonteCarloRunner` +
+  `MonteCarloResult` + `MonteCarloError` set; meta-loop hook
+  pseudo-code; CR-008 archive slot. New
+  `REQ_SDD_MCS_001..006` in §13.26: import-graph audit; no
+  `engine.py` redeclaration (backtest_factory injection); per-path
+  SHA-256 seed formula; closed-quintile + monotonicity
+  invariants; `MCConfig` validator; `MonteCarloResultRepository`
+  archive key + canonical-JSON `config_hash` matching
+  `BacktestResultRepository` pattern.
+- **Test Plan** @ wiki `71a821d` — §3.15l added; 10 new TCs
+  (TC_MCS_001..010) covering MCConfig invariants, per-path RNG
+  determinism, seed-derivation formula, BlockBootstrap output
+  shape + i.i.d. block-start distribution, GBM degenerate
+  sigma=0, RegimeStitched + CR-013 detector composition,
+  MonteCarloResult invariants, meta-loop gating + bypass,
+  composition without engine modification (AST audit), and
+  CR-008 persistence round-trip.
+
+23 new design REQs land at status `TP` in
+`docs/traceability.csv` once the matrix is regenerated. They move
+to `CODE` / `TEST` when CR-007 Phase-6/7 implementation lands.
+CR-012 (hedge overlay) is sequenced **after** this cascade so its
+overlay sizing can consume Monte-Carlo shock distributions.
 
 ---
 

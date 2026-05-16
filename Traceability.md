@@ -6,8 +6,8 @@
 
 **Total requirements:** 474
 
-- **Reached TEST:** 270 / 474 (56%)
-- **Reached CODE:** 327 / 474 (68%)
+- **Reached TEST:** 271 / 474 (57%)
+- **Reached CODE:** 328 / 474 (69%)
 - **Reached TP:** 472 / 474 (99%)
 - **Reached SDD:** 474 / 474 (100%)
 - **Reached SDS:** 474 / 474 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (145)
+### TP (144)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -73,7 +73,6 @@
 | `REQ_F_WEB_009` | Backtest jobs SHALL be asynchronous: submission SHALL return immediat… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -192,6 +191,7 @@
 | `REQ_F_TAX_004` | Optimize after-tax never gross | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_TRB_002` | Turbo filter criteria | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_TRB_003` | Turbo scoring formula | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_006` | Single-day loss kill-switch threshold SHALL default to 5% of after-ta… | SDD | · | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_007` | Rapid-decline detection SHALL trip on a ≥10% drawdown over 5 trading… | SDD | · | ✓ | ✓ | ✓ | · |
@@ -213,7 +213,6 @@
 | `REQ_SDS_ARC_001` | The system SHALL be organized into eight layers (L0–L7) with strict d… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_ARC_002` | Engines (tax, risk, phase, screener, turbo, scoring, backtest) SHALL… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_ARC_005` | All randomness SHALL be seeded; the seed SHALL be part of `Config` so… | SDS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_SDS_CFG_001` | Configuration SHALL be split across eight YAML files (`system`, `phas… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_CFG_003` | Kill-switch trigger thresholds SHALL be loaded once at startup and SH… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_CRS_002` | Every kill-switch state transition SHALL persist a snapshot artifact… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_FLO_001` | Every trade decision SHALL traverse the order: tax-aware gate → risk… | SDS | ✓ | ✓ | ✓ | ✓ | · |
@@ -234,7 +233,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (270)
+### TEST (271)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -472,6 +471,7 @@
 | `REQ_SDS_ACC_003` | The `TaxModel` Protocol SHALL define `apply_realized(gain, position_m… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ACC_004` | `cross_account_risk.gate(proposal, registry)` SHALL run BEFORE order… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ARC_006` | Time SHALL be abstracted via a `Clock` interface; no module outside `… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_CFG_001` | Configuration SHALL be split across eight YAML files (`system`, `phas… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CFG_002` | Schema validation SHALL run before any decisioning module initializes… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CRS_001` | All logs SHALL be JSON-line records with categories (`trade`, `decisi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CRS_003` | The strategy registry SHALL store, for every validated entry: code re… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

@@ -947,6 +947,96 @@ algorithms are deferred to the SDD.
 
 ---
 
+### 3.32 `backtesting/monte_carlo/` — L5 — Monte Carlo simulation (CR-007)
+- **Purpose:** path-axis robustness check that composes the existing
+  deterministic backtest engine (REQ_F_BCT_001) over N synthetic
+  price paths drawn from a `MCGenerator` and emits **summary
+  percentiles only** (P5 / P25 / P50 / P75 / P95 for equity,
+  drawdown, Sharpe + KS trip rate). The runner SHALL NOT modify
+  `backtesting/engine.py`; it consumes the public `Backtest`
+  surface like any other caller.
+- **Placement:** L5 alongside `backtesting/engine.py` and
+  `backtesting/walk_forward.py` — the runner sits *above* the
+  deterministic engine and *below* the meta-loop
+  (`strategy_lab/loop_controller.py`) that calls it as an optional
+  post-walk-forward step.
+- **Sub-components:**
+  - `runner.py` — `MonteCarloRunner.run(strategy, data_source,
+    mc_config) -> Result[MonteCarloResult, MonteCarloError]`.
+    Owns the per-path RNG seeding loop: each path's seed is
+    derived as `seed_for_path(MCConfig.seed, path_index)` via a
+    documented hash (SHA-256 of the two ints) so two parallel
+    callers with the same `(seed, path_index)` see identical
+    bytes. Composes the existing deterministic engine — never
+    touches global RNG state.
+  - `generator.py` — `MCGenerator` Protocol +
+    `BlockBootstrapGenerator` (i.i.d. resampling of fixed-length
+    blocks from historical returns; default `block_length=20`)
+    + `GBMGenerator` (closed-form one-step transition under
+    `(mu, sigma)` estimated from historical returns) +
+    `RegimeStitchedGenerator` (concatenates per-regime sub-blocks
+    using the CR-013 detector's regime labels on the historical
+    series). Generators are pure modulo the seeded RNG.
+  - `config.py` — frozen `MCConfig(generator, n_paths, seed,
+    block_length, gbm_params, regime_window)` with `n_paths` in
+    `[100, 100_000]` and `RNGSeed` NewType-tagged seed.
+    Construction-time validator rejects generator/field
+    mismatches with `mc:config_mismatch:<field>` (REQ_F_MCS_003).
+  - `result.py` — frozen `MonteCarloResult(equity_percentiles,
+    drawdown_percentiles, sharpe_percentiles, kill_switch_trip_rate,
+    n_paths, config_hash)`. The percentile maps share the closed
+    keyset `{Decimal("0.05"), Decimal("0.25"), Decimal("0.50"),
+    Decimal("0.75"), Decimal("0.95")}`; monotonicity invariant
+    enforced at construction.
+  - `errors.py` — categorised `MonteCarloError`:
+    `mc:config_mismatch:<field>`, `mc:n_paths_out_of_bounds`,
+    `mc:bad_block_length`, `mc:gbm_params_missing`,
+    `mc:regime_window_missing`.
+- **Boundaries:**
+  - The runner depends *only* on the public `Backtest` surface +
+    the CR-013 regime detector + the `MarketDataProvider` Protocol
+    for the historical return series — no other module imports
+    `backtesting/monte_carlo/` (REQ_SDS_MOD_015 family).
+  - Per-path histories are NOT exposed and NOT archived
+    (REQ_F_MCS_004) — the in-memory cost would dominate the
+    Python-only v1's running cost; operators audit through
+    percentiles + KS trip rate.
+- **Configuration:** new `config/monte_carlo.yaml` (16th YAML,
+  REQ_SDS_CFG_001 amended in this cascade): generator default
+  (`"block_bootstrap"`), `n_paths_default` (typical: 1 000),
+  `block_length_default` (`20`), `gbm_params_window` (rolling
+  window for the GBM `(mu, sigma)` estimate, default 252 trading
+  days), `regime_window` (rolling window for the regime detector
+  per-regime sub-distribution, default 60 trading days),
+  `mc_archive` toggle (`"memory" | "persistence"` —
+  REQ_F_MCS_006 / REQ_F_PER_008 toggle pattern).
+- **Persistence:** CR-008 follow-up adds
+  `MonteCarloResultRepository` keyed on
+  `(strategy_sha, config_hash, seed, n_paths)`; mapper round-trips
+  the percentile maps as JSON-encoded `Decimal`-as-TEXT under the
+  CR-008 boundary rules (REQ_F_PER_005). v1 may ship the
+  repository against the persistence-only SQLite import boundary
+  (REQ_F_PER_010), with the runtime gateway toggleable to
+  in-memory archive only.
+- **Determinism / replay:** REQ_NF_MCS_001 — `(strategy,
+  data_source, MCConfig)` triples produce identical path sets and
+  identical `MonteCarloResult` rows. Each path's RNG is seeded
+  from `(MCConfig.seed, path_index)` deterministically — never
+  from process-global RNG. The regime-stitched generator's
+  regime labels come from the CR-013 detector's deterministic
+  output on the same historical bars (REQ_NF_RGM_001 family).
+  Archive round-trip via CR-008 is bit-identical (REQ_NF_PER_001
+  family).
+- **Meta-loop integration:** `strategy_lab/loop_controller.py`
+  consumes the runner as an optional post-walk-forward step when
+  `MCConfig` is provided in the loop's config; rejects candidates
+  whose 5th-percentile drawdown exceeds the phase-floor cap
+  (REQ_F_MCS_005). Below-config (no `MCConfig`) the loop bypasses
+  the MC step — additive, not load-bearing.
+- **Covers:** REQ_F_MCS_001..006, REQ_NF_MCS_001.
+
+---
+
 ## 4. External Interfaces
 
 ### 4.1 `BrokerAdapter`
@@ -1342,6 +1432,15 @@ CR-005 cascade. Constrains the `portfolio_manager/` sub-package introduced in §
 - **REQ_SDS_PMG_001** — `portfolio_manager/` SHALL sit at L4 between `strategies/` (L4 / L5) and `risk/` (L3) in the runtime topology. The package SHALL hold no mutable state; every proposal generator SHALL be a pure function over its inputs. The Phase-5 deliverable is the algorithmic core — the package's public surface is callable end-to-end against an immutable Portfolio view, with the Phase-6 follow-up landing the actual `strategies/` → `portfolio_manager/` → `risk/` wiring in `Backtest.assemble` and `main.py`. The risk engine's pre/post-trade gates SHALL continue to fire on every emitted proposal — no Protocol or invariant change. *Derives from: REQ_F_PMG_001, REQ_F_PMG_007, REQ_F_PMG_008, REQ_SDS_ARC_001.* *V: I, T*
 - **REQ_SDS_PMG_002** — `attribution_decomposition(portfolio, *, scopes)` SHALL extend the existing `portfolio.attribution()` API with multi-scope decomposition. Each scope SHALL be implemented as a pure aggregator over the portfolio's positions + trade log; the per-scope dictionaries SHALL sum back to household NAV within `1e-9` per REQ_SDD_ALG_020. The function SHALL be the canonical attribution surface the dashboard / web UI consume; the in-place `portfolio.attribution()` stays available for backwards compat but new consumers SHALL use the multi-scope helper. *Derives from: REQ_F_PMG_005, REQ_F_PRT_002, REQ_SDD_ALG_020.* *V: T*
 
+### 8.19 Monte Carlo simulation — `REQ_SDS_MCS`
+
+CR-007 cascade — design-only, code Phase 6/7. Constrains the `backtesting/monte_carlo/` sub-package introduced in §3.32.
+
+- **REQ_SDS_MCS_001** — `backtesting/monte_carlo/` SHALL sit at L5 between `backtesting/engine.py` (L5) and `strategy_lab/loop_controller.py` (L6). The package SHALL depend *only* on the public `Backtest` surface, the CR-013 `RegimeDetector`, and the `MarketDataProvider` Protocol — never on `risk/`, `execution/`, or `safety/`. The runner SHALL NOT modify or fork `backtesting/engine.py` (REQ_F_MCS_001); the per-path backtest SHALL be the same deterministic call the walk-forward harness uses. *Derives from: REQ_F_MCS_001, REQ_F_BCT_001, REQ_SDS_ARC_001.* *V: I, T*
+- **REQ_SDS_MCS_002** — Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed, path_index) = SHA256(seed.to_bytes(8, "big") || path_index.to_bytes(8, "big"))[:8]` interpreted as a big-endian unsigned 64-bit integer. The runner SHALL pass this derived seed to every generator's `generate(seed) -> Iterable[Bar]` entry point — no generator SHALL read process-global RNG state. Two parallel callers with the same `(seed, path_index)` SHALL observe byte-identical bar sequences. *Derives from: REQ_F_MCS_002, REQ_NF_MCS_001, REQ_NF_DET_001.* *V: T*
+- **REQ_SDS_MCS_003** — `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe siblings) SHALL be a `Mapping[Decimal, Decimal]` whose keyset is the closed quintile set `{Decimal("0.05"), Decimal("0.25"), Decimal("0.50"), Decimal("0.75"), Decimal("0.95")}` — no additional keys are permitted in v1. The construction-time invariant SHALL reject results whose percentile sequence is not monotonically non-decreasing (`equity[5%] <= equity[25%] <= ... <= equity[95%]`) with a categorised `mc:percentile_invariant` panic. Additional percentiles enter through a future SRS amendment. *Derives from: REQ_F_MCS_004.* *V: T*
+- **REQ_SDS_MCS_004** — The `MCGenerator` Protocol surface SHALL be exactly one method: `generate(historical_bars: tuple[Bar, ...], *, seed: int, n_steps: int) -> Result[tuple[Bar, ...], MonteCarloError]`. The historical bar tuple SHALL be the read-only context the generator estimates parameters from (mu/sigma for GBM, block draws for the bootstrap, regime labels for the stitched variant); the generator SHALL NOT mutate it. `n_steps` SHALL be the length of the path the runner expects. Adding a new generator SHALL require a new SRS amendment (REQ_F_MCS_002's closed set). *Derives from: REQ_F_MCS_002, REQ_NF_MCS_001.* *V: T, I*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1400,3 +1499,4 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `0575943`     | Re-approved (CR-015 cascade Phase 2 — full Phase-5 cascade: §3.29 added — Trade Rationale Audit Trail. Not a new module; cross-layer concern touching `models/rationale.py` (TradeRationale frozen dataclass), `backtesting/result.py` (new `rationales: tuple[TradeRationale, ...]` field, default empty for backwards compat; when non-empty, len(rationales)==len(trades)), `analytics/` (rationale_for(trade_id) -> Option[TradeRationale] lookup). Strategies opt in to signal text via an optional helper; the pipeline still emits a TradeRationale with an empty signal_reason until they do. Risk engine writes structured `gates: Mapping[str, str]` into `risk_approval`; tax engine writes a one-line decision string. CR-008's `TradeRationaleRepository` slot is the live-mode persistence target (in-memory v1 → SQLite live). Determinism: identical inputs ⇒ identical rationale rows; decided_at uses the deterministic backtest clock. New `REQ_SDS_RAT_001` in §8.16: rationale flows through the trade-decision pipeline — no layer owns the full row; analytics is the public read surface so consumers stay stable across persistence transitions. SRS REQs covered: REQ_F_RAT_001..005. SDS gate to SDD reopens for the rationale cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `6cd233b`     | Re-approved (CR-014 cascade Phase 2 — full Phase-5 cascade: §3.28 added — `data/fundamentals/` at L2 alongside `data/yfinance/`. Sub-components: `csv_provider` (CSVFundamentalsProvider: loads + validates + freezes a snapshot on construction; only `fundamentals()` is supported — every other MarketDataProvider method returns `Err("data:not_supported:csv_only")`; `refresh()` is the only mutation hook), `composite` (CompositeFundamentalsProvider: tries delegates in registration order, returns first Ok or LAST Err so the operator sees the most-specific reason), `config` (FundamentalsConfig frozen via `load_or_exit`; defaults when absent). Config: 13th YAML `config/fundamentals.yaml` (REQ_SDS_CFG_001 amended) — csv_path + max_age_days (default 547). Seed: `data/seed_fundamentals.csv` ships ~50 EU dividend stocks; `tools/fundamentals_csv_template.py` emits a stub. Persistence: CR-008's `FundamentalsRepository` slot is the long-term home; v1 CSV path stays canonical for replay. New `REQ_SDS_FND_001` in §8.15: L2 placement + Protocol satisfaction + no-direct-CSV-import rule + frozen deterministic-iteration mapping. SRS REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001. SDS gate to SDD reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `92f909f`     | Re-approved (CR-013 cascade Phase 2 — full Phase-5 cascade: §3.27 added — `regime/` at L3 alongside `phase_engine/` / `capital_flow/`. Sub-components: `detector` (pure function over bars + RegimeConfig; public RULE_ORDER constant for tie-break observability), `transition` (single mutable cursor; persistable via CR-008), `config` (frozen RegimeConfig with documented defaults), `bar_source` (Protocol with SyntheticEUComposite default — no extra data dep). Wiring: main loop calls detector.evaluate after market-data ingestion; sector rotator + structured-products + risk-engine regime gate consume the result; TransitionTracker.observe emits TransitionEvent into `safety.SafetyLayer.raise_trigger` with no Protocol changes. Config: 12th YAML `config/regime.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `TransitionRepository` slot reserved; migration 0002_regime.sql lands in the implementation slice. New `REQ_SDS_RGM_001..002` in §8.14: sole runtime regime source — consumers receive `MarketRegime` as input not computed (REQ_SDS_RGM_001); pure-function detector + persistable transition cursor (REQ_SDS_RGM_002). SRS REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001. SDS gate to SDD reopens for the regime cascade only. |
+| 2026-05-16 | Laurent Fazio  | wiki against <this commit> | Re-approved (CR-007 cascade Phase 2 — design-only, code Phase 6/7: §3.32 added — `backtesting/monte_carlo/` at L5 alongside `backtesting/engine.py` / `backtesting/walk_forward.py`. Sub-components: `runner` (MonteCarloRunner; owns per-path RNG seeding via SHA-256-derived seeds; composes the existing deterministic engine — never modifies it), `generator` (MCGenerator Protocol + BlockBootstrapGenerator + GBMGenerator + RegimeStitchedGenerator closed set), `config` (frozen MCConfig with `n_paths ∈ [100, 100_000]` + RNGSeed NewType + categorised `mc:config_mismatch:<field>` validator), `result` (frozen MonteCarloResult — percentile maps with closed quintile keyset + monotonicity invariant + KS trip rate + config_hash for CR-008 join), `errors` (MonteCarloError category set). Wiring: import-graph audit forbids reaching `risk/` / `execution/` / `safety/`; only the public `Backtest` surface + CR-013 RegimeDetector + `MarketDataProvider` Protocol are dependencies. Meta-loop hook: `strategy_lab/loop_controller.py` consumes the runner as an optional post-walk-forward step rejecting candidates whose 5th-percentile drawdown exceeds the phase-floor cap (REQ_F_MCS_005 strict-improvement extension). Config: 16th YAML `config/monte_carlo.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `MonteCarloResultRepository` slot keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New `REQ_SDS_MCS_001..004` in §8.19: L5 placement + no `engine.py` modification (REQ_SDS_MCS_001); per-path RNG seeding via documented SHA-256 derivation (REQ_SDS_MCS_002); MonteCarloResult percentile maps with closed quintile keyset + monotonicity invariant (REQ_SDS_MCS_003); MCGenerator Protocol single-method surface — `generate(historical_bars, *, seed, n_steps) -> Result` (REQ_SDS_MCS_004). SRS REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001. SDS gate to SDD reopens for the Monte-Carlo cascade only — all prior groups remain at their previously-approved revisions. |

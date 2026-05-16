@@ -366,7 +366,7 @@ ImprovementReport (links hypothesis_id + result)
 
 ### C1. **Operator Runbook / Manual Recovery (Critical)**
 
-**Gap:** REQ_NF_LIF_002 mentions "Phase 7 — Validation & Traceability" outputs: "`docs/operations.md` (kill switch operator runbook + manual recovery procedure)" — **not written**.
+**Gap:** REQ_NF_LIF_002 mentions "Phase 7 — Validation & Traceability" outputs: "`Documentations/Operations.md` (kill switch operator runbook + manual recovery procedure)" — **not written**.
 
 - **Impact:**
   - KS recovery (REQ_S_KS_009) requires "manual operator confirmation" but procedure is unspecified.
@@ -374,7 +374,7 @@ ImprovementReport (links hypothesis_id + result)
   - Deployment never goes live without this.
 
 - **Recommendation:**
-  - Create `docs/operations.md` with sections:
+  - Create `Documentations/Operations.md` with sections:
     - Kill-switch states and transitions (state machine diagram).
     - How to recognize each trigger type (financial, strategy, execution, integrity).
     - Recovery decision tree (when is it safe to recover?).

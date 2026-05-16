@@ -384,7 +384,7 @@
 | `REQ_SDD_ACC_005` | `cross_account_risk.gate(proposal, target_account, group, cap_pct)` S… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ACC_006` | `HouseholdDrawdownTrigger.evaluate()` SHALL be called from `safety/`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ACC_007` | Operator-token verification SHALL extend `HmacOperatorTokenVerifier`… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDD_ACC_008` | `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConf… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_ACC_008` | `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConf… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_001` | Tax computations SHALL round to 2 decimal places using ROUND_HALF_UP.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_002` | Phase-engine downgrade hysteresis SHALL default to 10% below the lowe… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_004` | Walk-forward windows SHALL default to (train=24m, valid=6m, oos=6m) f… | SDD | · | ✓ | ✓ | ✓ | ✓ |

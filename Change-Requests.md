@@ -900,7 +900,7 @@ hedge overlay etc.) lands.
 
 ## CR-006 — Multi-account management
 
-*Status:* **In-Progress (Phase-6 foundation slice landed; runtime wiring pending)**
+*Status:* **In-Progress (foundation + Phase-A runtime wiring landed; Phase-B follow-up pending)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; foundational refactor scope frozen via SRS amendment now)
 *Lifecycle gates re-approved:* SRS @ `fc4df1c`, SDS @ `65b87b0`, SDD @ `ccbe24d`, Test Plan @ `708ac25` (all 2026-05-15)
@@ -1123,6 +1123,55 @@ columns isolate per-account rows without a schema bump.
 61 accounts tests; full suite 1248 passed. 23 ACC REQs at
 TEST: REQ_F_ACC_001..010, REQ_NF_ACC_001, REQ_SDS_ACC_001..004,
 REQ_SDD_ACC_001..008.
+
+**2026-05-16 — Phase A runtime wiring landed.** First runtime-entry
+slice. Three new modules + a cross-account gate hook in
+`RiskEngine.pre_trade`:
+
+- `AccountRegistry.tick(now, pipeline)` — deterministic per-account
+  fan-out in lex-by-id order (REQ_F_ACC_002 / REQ_SDS_ACC_002 /
+  REQ_SDD_ACC_002). The pipeline is an injected callable so the
+  registry stays generic over what the per-account flow does; the
+  Phase-B sub-CR replaces the demo's direct single-account calls
+  with a concrete pipeline that walks screener → strategy → risk →
+  execution per account.
+- `accounts.factory.build_default_registry(*, config_dir,
+  components, tax_model=None, operator_token_account_id=None)` —
+  synthesises the legacy single-account default (REQ_F_ACC_003 /
+  REQ_NF_ACC_001). Returns `Ok(registry)` on the happy path;
+  `Err("accounts:factory_invariant:<reason>")` when the Account
+  constructor rejects the inputs.
+- `accounts.yaml_loader.load_accounts_yaml(path)` — parses the new
+  `config/accounts.yaml` (17th YAML, optional). Closed
+  `_TAX_MODEL_SELECTORS = {"france_cto"}` set in v1; new models
+  add a line here + the matching Protocol implementation in a
+  future SRS amendment. Categorised `accounts:duplicate_id:<id>`
+  Errs match the registry's `add()` shape so call sites
+  pattern-match the same string.
+- `RiskEngine.pre_trade` gained an optional
+  `cross_account_gate: Callable[[TradeProposal], Result[None,
+  str]] | None = None` parameter. When `None` (single-account
+  default), gate 7 is a no-op (REQ_NF_ACC_001 bit-identical).
+  When provided, gate 7 runs *after* gates 1-6 so the cheaper
+  per-account rejections short-circuit before the cross-account
+  closure fires (REQ_F_ACC_008 / REQ_SDS_ACC_004).
+- `config.validator.validate_all` drives `load_accounts_yaml`
+  alongside the existing loaders — absent file is a `skipped` slot,
+  not an error; present file fails the startup gate on a bad shape.
+
+31 new tests (`tests/accounts/test_tick.py`,
+`tests/accounts/test_factory.py`,
+`tests/accounts/test_yaml_loader.py`,
+`tests/risk/test_cross_account_gate.py`); full suite 1330 passed.
+
+**Phase B still pending:** per-account `TaxModel` dispatch (the
+tax engine's signature change to accept a `TaxModel`); household
+drawdown trigger as a safety-layer subscriber; persistence
+call-site account_id threading at every repository invocation
+(rather than relying on `DEFAULT_ACCOUNT_ID`); `main.py` consuming
+the registry for tick fan-out instead of the current direct
+calls (the demo still uses the legacy single-account path —
+covered by REQ_NF_ACC_001 / TC_ACC_001 / TC_MAIN_*).
 
 ---
 

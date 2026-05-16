@@ -3274,6 +3274,240 @@ directly.
 
 ---
 
+## 11.17 Hedge Overlay Manager (`institutional/hedge_overlay/`) — REQ_F_HOV_001..005, REQ_NF_HOV_001, REQ_SDS_HOV_001..002 (CR-012, design-only)
+
+CR-012 cascade Phase 3. Design-only — code lands Phase 6. The
+module is a portfolio-level overlay that emits at most one
+`OverlayProposal` per rebalance cycle when household beta exits
+the policy band; v1 ships **index futures only** (linear delta
+hedge — option overlays defer to a follow-up CR). EUR-denominated
+overlays only in v1 so CR-011 coordination stays out of scope.
+
+### Layout
+
+```
+institutional/
+└── hedge_overlay/
+    ├── __init__.py        # public surface
+    ├── exposure.py        # compute_portfolio_beta (pure)
+    ├── overlay.py         # HedgeOverlay.size (pure)
+    ├── policy.py          # OverlayPolicy frozen dataclass + load_or_exit
+    ├── instruments.py     # IndexFuturePosition + OverlayProposal frozen rows
+    ├── ledger.py          # OverlayLedger (mutable cursor; append-only)
+    └── errors.py          # OverlayError category set
+```
+
+### Public surface
+
+```python
+# errors.py
+@dataclass(frozen=True, slots=True)
+class OverlayError:
+    category: str  # hov:insufficient_history:<observed>/<required>,
+                   # hov:degenerate_benchmark, hov:phase_below_6,
+                   # hov:band_satisfied, hov:cap_exceeded,
+                   # hov:not_found:<id>, hov:already_closed:<id>
+    detail: str
+
+# policy.py
+@dataclass(frozen=True, slots=True)
+class OverlayPolicy:
+    target_beta: Decimal = Decimal("0.5")
+    target_vol: Decimal = Decimal("0.12")
+    beta_band: Decimal = Decimal("0.05")
+    hedge_ratio: Decimal = Decimal("1.0")
+    rebalance_frequency: Literal["daily", "weekly", "monthly"] = "weekly"
+    max_overlay_pct: Decimal = Decimal("0.10")
+    benchmark: str = "EUROSTOXX50"
+    carry_pct_per_year: Decimal = Decimal("0.005")
+
+    def __post_init__(self) -> None:
+        if not (Decimal("0") <= self.target_beta <= Decimal("2")):
+            raise ValueError("hov:target_beta_out_of_bounds")
+        if not (Decimal("0") < self.target_vol <= Decimal("1")):
+            raise ValueError("hov:target_vol_out_of_bounds")
+        if not (Decimal("0") < self.beta_band <= Decimal("0.5")):
+            raise ValueError("hov:beta_band_out_of_bounds")
+        if not (Decimal("0") < self.hedge_ratio <= Decimal("1")):
+            raise ValueError("hov:hedge_ratio_out_of_bounds")
+        if not (Decimal("0") < self.max_overlay_pct <= Decimal("0.10")):
+            raise ValueError("hov:max_overlay_pct_exceeds_phase6_cap")
+        if self.carry_pct_per_year < 0:
+            raise ValueError("hov:carry_pct_negative")
+
+# instruments.py
+class OverlayPositionState(StrEnum):
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+
+@dataclass(frozen=True, slots=True)
+class IndexFuturePosition:
+    id: int
+    benchmark: str
+    notional: Decimal
+    entry_index_level: Decimal
+    entry_at: datetime
+    state: OverlayPositionState = OverlayPositionState.OPEN
+    exit_index_level: Decimal | None = None
+    closed_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.entry_index_level <= 0:
+            raise ValueError("hov:entry_index_non_positive")
+        if self.state is OverlayPositionState.OPEN:
+            if self.exit_index_level is not None or self.closed_at is not None:
+                raise ValueError("hov:open_with_exit_fields")
+        else:  # CLOSED
+            if self.exit_index_level is None or self.closed_at is None:
+                raise ValueError("hov:closed_missing_exit_fields")
+
+@dataclass(frozen=True, slots=True)
+class OverlayProposal:
+    benchmark: str
+    side: Literal["short", "long"]   # short to hedge long beta
+    notional: Decimal
+    target_beta_delta: Decimal       # current_beta - target_beta
+    cadence: Literal["weekly", "monthly"]
+
+# exposure.py — REQ_F_HOV_002
+def compute_portfolio_beta(
+    portfolio_returns: tuple[Decimal, ...],
+    *,
+    benchmark_returns: tuple[Decimal, ...],
+    window: int = 60,
+) -> Result[Decimal, OverlayError]:
+    observed = min(len(portfolio_returns), len(benchmark_returns))
+    if observed < window:
+        return Err(OverlayError(
+            f"hov:insufficient_history:{observed}/{window}", ""
+        ))
+    p = portfolio_returns[-window:]
+    b = benchmark_returns[-window:]
+    mean_b = sum(b) / Decimal(window)
+    var_b = sum((bi - mean_b) ** 2 for bi in b) / Decimal(window)
+    if var_b == 0:
+        return Err(OverlayError("hov:degenerate_benchmark", ""))
+    mean_p = sum(p) / Decimal(window)
+    cov_pb = sum((pi - mean_p) * (bi - mean_b) for pi, bi in zip(p, b)) / Decimal(window)
+    return Ok(cov_pb / var_b)
+
+# overlay.py — REQ_F_HOV_003
+@dataclass(slots=True)
+class HedgeOverlay:
+    def size(
+        self,
+        *,
+        portfolio: PortfolioView,    # read-only; supplies household_equity
+        current_beta: Decimal,
+        policy: OverlayPolicy,
+        phase: int,
+        household_equity: Decimal,
+    ) -> Result[tuple[OverlayProposal, ...], OverlayError]:
+        # Phase gate FIRST — REQ_SDS_HOV_002.
+        if phase < 6:
+            return Ok(())
+        beta_delta = current_beta - policy.target_beta
+        if abs(beta_delta) <= policy.beta_band:
+            return Ok(())
+        raw_notional = abs(beta_delta) * household_equity * policy.hedge_ratio
+        cap = policy.max_overlay_pct * household_equity
+        notional = min(raw_notional, cap)
+        side: Literal["short", "long"] = (
+            "short" if beta_delta > 0 else "long"
+        )
+        return Ok((
+            OverlayProposal(
+                benchmark=policy.benchmark,
+                side=side,
+                notional=notional,
+                target_beta_delta=beta_delta,
+                cadence=policy.rebalance_frequency,
+            ),
+        ))
+
+# ledger.py — REQ_F_HOV_005
+@dataclass(slots=True)
+class OverlayLedger:
+    base_currency: Currency
+    tax_rate: Decimal = Decimal("0.30")
+    _positions: list[IndexFuturePosition] = field(default_factory=list)
+    _next_id: int = 1
+
+    def open(self, *, benchmark: str, notional: Decimal,
+             entry_index_level: Decimal, at: datetime) -> IndexFuturePosition:
+        pos = IndexFuturePosition(
+            id=self._next_id,
+            benchmark=benchmark,
+            notional=notional,
+            entry_index_level=entry_index_level,
+            entry_at=at,
+        )
+        self._positions.append(pos)
+        self._next_id += 1
+        return pos
+
+    def close(self, *, id: int, exit_index_level: Decimal,
+              at: datetime) -> Result[IndexFuturePosition, OverlayError]:
+        for i, p in enumerate(self._positions):
+            if p.id != id:
+                continue
+            if p.state is OverlayPositionState.CLOSED:
+                return Err(OverlayError(f"hov:already_closed:{id}", ""))
+            closed = IndexFuturePosition(
+                id=p.id, benchmark=p.benchmark, notional=p.notional,
+                entry_index_level=p.entry_index_level, entry_at=p.entry_at,
+                state=OverlayPositionState.CLOSED,
+                exit_index_level=exit_index_level, closed_at=at,
+            )
+            self._positions[i] = closed
+            return Ok(closed)
+        return Err(OverlayError(f"hov:not_found:{id}", ""))
+
+    def mark(self, *, position: IndexFuturePosition,
+             current_index_level: Decimal) -> Decimal:
+        # Deterministic mark — REQ_F_HOV_005.
+        return position.notional * (
+            current_index_level / position.entry_index_level - Decimal(1)
+        )
+
+    def carry_cost(self, *, position: IndexFuturePosition,
+                   elapsed_days: int, policy: OverlayPolicy) -> Decimal:
+        return position.notional * policy.carry_pct_per_year * (
+            Decimal(elapsed_days) / Decimal(365)
+        )
+
+    def realized_pnl_gross(self) -> Decimal:
+        total = Decimal(0)
+        for p in self._positions:
+            if p.state is OverlayPositionState.CLOSED:
+                total += p.notional * (
+                    p.exit_index_level / p.entry_index_level - Decimal(1)
+                )
+        return total
+
+    def realized_pnl_after_tax(self) -> Decimal:
+        # Gains × (1 - tax); losses pass through pre-tax (REQ_C_TAX_001 family).
+        total = Decimal(0)
+        for p in self._positions:
+            if p.state is not OverlayPositionState.CLOSED:
+                continue
+            pnl = p.notional * (p.exit_index_level / p.entry_index_level - Decimal(1))
+            if pnl > 0:
+                total += pnl * (Decimal(1) - self.tax_rate)
+            else:
+                total += pnl
+        return total
+```
+
+### Boundaries
+
+- **REQ_SDD_HOV_001** — `institutional/hedge_overlay/` SHALL import from `models`, `portfolio` (read-only `PortfolioView` Protocol), `tax`, and `result` only. It SHALL NOT import `risk`, `execution`, `safety`, `strategy_lab`, `accounts`, `notifications`, `webui`, or `backtesting.monte_carlo` (the MC integration is a follow-up sub-CR that lives in `strategy_lab/loop_controller.py`, not here). AST audit at `tests/institutional/hedge_overlay/test_structural.py` SHALL fail if the import set grows. *Derives from: REQ_SDS_HOV_001, REQ_SDS_ARC_001.* *V: T, I*
+- **REQ_SDD_HOV_002** — `HedgeOverlay.size` SHALL check `phase < 6` **before** reading `current_beta`, `policy`, or `household_equity`. A property test SHALL run the sizer over the Cartesian product of `phase ∈ {1, 2, 3, 4, 5}` × arbitrary values for the other inputs and assert every call returns `Ok(())`. The clamp `notional = min(raw_notional, max_overlay_pct × household_equity)` SHALL fire when `raw_notional` exceeds the cap; the test fixture pins a `current_beta=2.0`, `target_beta=0.5`, `hedge_ratio=1.0`, `household_equity=Decimal("1_000_000")`, `max_overlay_pct=0.10` ⇒ `raw_notional=1_500_000`; the test asserts the emitted notional is `100_000`. *Derives from: REQ_F_HOV_003, REQ_SDS_HOV_002, REQ_F_CAP_011.* *V: T*
+- **REQ_SDD_HOV_003** — `compute_portfolio_beta` SHALL be a pure function: no rolling-state cache, no global RNG, no clock reads, no benchmark-data fetches (the caller supplies `benchmark_returns`). The function SHALL allow `window` to be parameterised but SHALL reject `window < 2` with `ValueError("hov:bad_window:<value>")` at the call site — beta needs at least two observations for the variance computation to be meaningful. Two consecutive calls with the same `(portfolio_returns, benchmark_returns, window)` SHALL return the same `Result` row (the determinism TC). *Derives from: REQ_F_HOV_002, REQ_NF_HOV_001, REQ_NF_DET_001.* *V: T*
+- **REQ_SDD_HOV_004** — `OverlayLedger.mark` SHALL implement exactly `notional × (current_index_level / entry_index_level - 1)` — no rounding, no fee deduction, no clamping. `OverlayLedger.carry_cost` SHALL implement exactly `notional × carry_pct_per_year × (elapsed_days / 365)`. Both formulas SHALL preserve `Decimal` precision (no float intermediate). `OverlayLedger.realized_pnl_after_tax` SHALL apply `gain × (1 - tax_rate)` for `pnl > 0` and pass through unchanged for `pnl <= 0` (REQ_C_TAX_001 family — losses are not tax-deductible at the brokerage level for France CTO). A TC SHALL verify both formulas against hand-computed examples to byte-exact `Decimal` equality. *Derives from: REQ_F_HOV_005, REQ_C_TAX_001, REQ_NF_HOV_001.* *V: T*
+
+---
+
 ## 11.16 Monte Carlo Simulation (`backtesting/monte_carlo/`) — REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004 (CR-007, design-only)
 
 CR-007 cascade Phase 3. Design-only — code lands Phase 6/7. The
@@ -3789,6 +4023,11 @@ Design-only. Code lands in Phase 6.
 - **REQ_SDD_PMG_003** — `SectorRotatorFacade.propose` SHALL return `()` when `rotation_proposals` is empty so callers handle phase-1..4 deployments uniformly without a special-case check. For every sector whose `target_weight` differs from `portfolio.sector_weight(sector)`, the facade SHALL iterate the lookup's `instruments_in_sector(sector)` and emit one `TradeProposal` per instrument — Side.BUY when target > current, Side.SELL when target < current. The exact sizing math is the Phase-6 sizer's job; v1 emits proposals carrying the intent. *Derives from: REQ_F_PMG_003, REQ_F_SCT_007.* *V: T*
 - **REQ_SDD_PMG_004** — `AttributionDecomposition.__post_init__` SHALL verify each scope sums to household NAV within `1e-9` (REQ_SDD_ALG_020 family). `by_strategy` keys SHALL be `StrategyId`; `by_class` keys SHALL be `InstrumentClass`; `by_sector` keys SHALL be sector strings with `"other"` for non-equity buckets; `by_region` keys SHALL be ISO country codes. A scope whose values don't sum to NAV SHALL raise `ValueError` so the dashboard never renders a stale / inconsistent attribution. *Derives from: REQ_F_PMG_005, REQ_SDD_ALG_020.* *V: T*
 
+### 13.27 Hedge overlay manager — `REQ_SDD_HOV` (CR-012)
+
+(REQ_SDD_HOV_001..004 are defined in §11.17 alongside the
+pseudo-code; cross-referenced here for the §13 index.)
+
 ### 13.26 Monte Carlo simulation — `REQ_SDD_MCS` (CR-007)
 
 - **REQ_SDD_MCS_001** — `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `backtesting.result`, `regime`, `data`, and `result` only. It SHALL NOT import `risk`, `execution`, `safety`, `strategy_lab`, `portfolio_manager`, `accounts`, `notifications`, or `webui`. A structural AST audit at `tests/backtesting/monte_carlo/test_structural.py` SHALL fail if the import set grows. *Derives from: REQ_SDS_MCS_001, REQ_SDS_ARC_001.* *V: T, I*
@@ -3886,4 +4125,5 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `c13bfab` | Re-approved (CR-014 Phase 3 — full Phase-5 cascade: §11.12 added — `data/fundamentals/` pseudo-code: `FundamentalsConfig` (frozen, max_age_days >= 1 invariant; default 547 ≈ 18 months); `CSVFundamentalsProvider` (loads + validates + freezes snapshot at construction; `fundamentals()` only — `bars` / `latest` / `dividends` return `data:not_supported:csv_only` so mis-wired callers fail fast; `refresh()` is the only mutation hook); `CompositeFundamentalsProvider` (tries delegates in registration order; first Ok wins; if all fail, returns LAST Err so the operator sees the most-specific reason; empty composite ⇒ `data:not_supported:composite_empty`). CSV schema enforced at construction — stdlib `csv.DictReader` + header validation + `Decimal(value.strip())` for numerics + `date.fromisoformat` for as_of_date. Stale rows aggregated into one `_CsvLoadError`. Persistence joins via CR-008's `FundamentalsRepository` slot in a follow-up. New design rules in §13.22: `REQ_SDD_FND_001` (schema + Decimal boundary + abort on any bad row), `REQ_SDD_FND_002` (staleness check + aggregated error + injectable `today`), `REQ_SDD_FND_003` (composite ordering + first-Ok / last-Err + empty-composite Err category). SRS-level REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001, REQ_SDS_FND_001. SDD gate to Test Plan reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `752f691` [chronologically follows the CR-002 Phase 3 row below — committed after `8b78c4a` / `222c83c`]     | Re-approved (CR-013 Phase 3 — full Phase-5 cascade: §11.11 added — `regime/` pseudo-code: `RegimeConfig` (frozen, ma_short < ma_long invariant, vol percentile ordering invariant), `RegimeDetector.evaluate(bars)` (pure function over bars + config; public `RULE_ORDER` constant for tie-break observability; `Err("regime:insufficient_bars:...")` on degenerate input), `TransitionTracker` (single mutable cursor `(_current, _candidate, _candidate_count)`; seeds on first observation; resets on stable matches; advances `_current` only after `confirmation_periods` consecutive same-regime observations), `BarSource` Protocol + `SyntheticEUComposite` default (derives composite from screener output — no extra data dep). Wiring: main loop calls detector then tracker after market-data ingestion; `Some(event)` → `safety.SafetyLayer.raise_trigger` with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`; the trigger's snapshot_id flows through CR-008's KillSwitchSnapshotRepository (or legacy FileSnapshotSink behind the toggle). Persistence: `TransitionRepository` slot + migration `0002_regime.sql` (transitions table with account_id + at primary key). Restart rehydration: `TransitionTracker.from_persistence(repo)` seeds `_current` from the latest persisted transition. New design rules in §13.21: `REQ_SDD_RGM_001` (public RULE_ORDER constant), `REQ_SDD_RGM_002` (insufficient-bars Err + default fall-through + determinism), `REQ_SDD_RGM_003` (TransitionTracker state machine semantics), `REQ_SDD_RGM_004` (trigger goes through SafetyLayer.raise_trigger — never set_state directly per REQ_S_KS_002), `REQ_SDD_RGM_005` (TransitionRepository persistence schema + startup rehydration). SRS-level REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002. SDD gate to Test Plan reopens for the regime cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |
+| 2026-05-16 | Laurent Fazio  | wiki against <this commit> | Re-approved (CR-012 Phase 3 — design-only, code Phase 6: §11.17 added — `institutional/hedge_overlay/` pseudo-code: `OverlayPolicy` frozen dataclass with hard ≤ 10% `max_overlay_pct` ceiling (REQ_F_CAP_011) + bounded `target_beta` / `target_vol` / `beta_band` / `hedge_ratio` invariants; `OverlayPositionState` StrEnum (`OPEN | CLOSED`); `IndexFuturePosition` frozen row with OPEN-vs-CLOSED-field invariants + positive `entry_index_level`; `OverlayProposal` frozen row; pure `compute_portfolio_beta` with categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs; pure `HedgeOverlay.size` with **phase gate first** (sub-Phase-6 returns `Ok(())` before reading other inputs); `OverlayLedger` append-only with `open` / `close` / `mark` / `carry_cost` / `realized_pnl_gross` / `realized_pnl_after_tax`; deterministic mark formula `notional × (current/entry - 1)`; deterministic carry formula `notional × carry_pct × days/365`; tax accessors mirror CR-011's `_after_tax` (gain × 0.70; loss pass-through per REQ_C_TAX_001). New design rules in §13.27 (defined in §11.17): `REQ_SDD_HOV_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / `accounts` / `notifications` / `webui` / `backtesting.monte_carlo`), `REQ_SDD_HOV_002` (phase gate first; property-test phases 1..5 always Ok(()); cap-clamp byte-exact example), `REQ_SDD_HOV_003` (`compute_portfolio_beta` purity + `window >= 2` invariant + replay determinism), `REQ_SDD_HOV_004` (mark + carry formulas Decimal-exact; `_after_tax` losses pass through). SRS-level REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001, REQ_SDS_HOV_001..002. SDD gate to Test Plan reopens for the hedge-overlay cascade only. |
 | 2026-05-16 | Laurent Fazio  | wiki against `958e63c`     | Re-approved (CR-007 Phase 3 — design-only, code Phase 6/7: §11.16 added — `backtesting/monte_carlo/` pseudo-code: `MCConfig` frozen dataclass with `RNGSeed` NewType + `n_paths ∈ [100, 100_000]` invariant + `mc:config_mismatch:<field>` generator/field cross-check + `GBMParams` (sigma >= 0); `MCGenerator` Protocol single-method surface (`generate(historical_bars, *, seed, n_steps) -> Result`); closed v1 generator set — `BlockBootstrapGenerator` (i.i.d. fixed-length-block resampling), `GBMGenerator` (closed-form one-step Normal transition), `RegimeStitchedGenerator` (per-regime sub-blocks using CR-013 detector labels); `MonteCarloRunner` (per-path seeding via `seed_for_path(seed, i) = sha256(seed||i)[:8]`; composes injected `backtest_factory`; never modifies engine.py); `MonteCarloResult` frozen with closed quintile keyset `{0.05, 0.25, 0.50, 0.75, 0.95}` + monotonicity invariant — `mc:percentile_invariant:<field>:<reason>` panic on violation; categorised `MonteCarloError` set. Meta-loop hook in `strategy_lab/loop_controller.py` rejects candidates whose 5th-percentile drawdown exceeds the phase-floor cap. CR-008 archive slot `MonteCarloResultRepository` keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New design rules in §13.26: `REQ_SDD_MCS_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / etc), `REQ_SDD_MCS_002` (no `engine.py` redeclaration; backtest_factory injection + grep audit), `REQ_SDD_MCS_003` (per-path seed formula `sha256(seed||index)[:8]`; per-path `random.Random` + no other RNG source; determinism test), `REQ_SDD_MCS_004` (`mc:percentile_invariant:<field>:<reason>` panic on key-set or monotonicity violation), `REQ_SDD_MCS_005` (`MCConfig.__post_init__` closed validator set + `mc:config_mismatch:<field>` Err categories), `REQ_SDD_MCS_006` (`MonteCarloResultRepository` archive key + canonical-JSON `config_hash` matching `BacktestResultRepository` pattern). SRS-level REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004. SDD gate to Test Plan reopens for the Monte-Carlo cascade only. |

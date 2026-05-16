@@ -2150,9 +2150,10 @@ implementation slices open in Phase 6).
 
 ## CR-012 — Hedge overlay manager (Phase 6)
 
-*Status:* **Accepted (design cascade pending; implementation Phase 6)**
+*Status:* **Accepted (design cascade complete; implementation Phase 6)**
 *Proposed:* 2026-05-08 by Laurent Fazio
 *Accepted:* 2026-05-16 by Laurent Fazio (acceptance only — design cascade lands after CR-007 so overlay sizing can reference Monte-Carlo shock distributions; REQ_F_HOV_* / REQ_NF_HOV_001 / REQ_SDS_HOV_* / REQ_SDD_HOV_* / REQ_TP_HOV_* ids now reserved per REQ_NF_LIF_001 — immutable)
+*Lifecycle gates re-approved:* SRS @ `4db591e`, SDS @ `7b4f2d9`, SDD @ `3e901db`, Test Plan @ `cd6cda6` (all 2026-05-16)
 *Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_CAP_011 (Phase 6 hedge overlay
 required), REQ_F_RSK_004 (portfolio-level vol cap),
@@ -2254,7 +2255,7 @@ A new layer-4 module `institutional/hedge_overlay/` with:
     benchmark choice / beta windows can run through the
     hypothesis layer once both ship.
 
-**2026-05-16 — Accepted (design cascade pending).** Operator
+**2026-05-16 — Accepted (design cascade complete).** Operator
 decision: CR-012 enters the lifecycle. Sequenced **after** CR-007 so
 overlay sizing can consume Monte-Carlo shock distributions instead
 of relying on historical-vol only — the tightening that the
@@ -2272,6 +2273,66 @@ same pattern. New REQ id range `REQ_F_HOV_001..005` +
 `REQ_NF_HOV_001` (deterministic overlay sizing) + `REQ_SDS_HOV_*`
 + `REQ_SDD_HOV_*` + `REQ_TP_HOV_*` reserved immutably per
 REQ_NF_LIF_001 even before the SRS amendment lands.
+
+**2026-05-16 — Design cascade complete.** All four design-phase
+gates landed in a single sitting same-day as acceptance, sequenced
+after CR-007 so the overlay sizing has a path to consume MC shock
+distributions in a follow-up sub-CR:
+
+- **SRS** @ wiki `4db591e` — §3.28 added. `REQ_F_HOV_001..005`
+  introduce an `institutional/hedge_overlay/` module shipping a
+  portfolio-level hedge overlay: **index futures only in v1**
+  (linear delta hedge — option overlays defer to a follow-up CR;
+  REQ_F_HOV_001); pure `compute_portfolio_beta` with `window=60`
+  matching REQ_F_RSK_003 + categorised `hov:insufficient_history` /
+  `hov:degenerate_benchmark` Errs (REQ_F_HOV_002);
+  `HedgeOverlay.size` emits at most one `OverlayProposal` per call
+  with `notional = (current_beta - target_beta) × equity ×
+  hedge_ratio` clamped at `≤ max_overlay_pct × equity` and a no-op
+  below Phase 6 (REQ_F_HOV_003); `OverlayPolicy` defaults pinned —
+  `target_beta=0.5`, `target_vol=0.12`, `beta_band=0.05`,
+  `hedge_ratio=1.0`, `rebalance_frequency=weekly`,
+  `max_overlay_pct=0.10` (REQ_F_CAP_011 hard ceiling — operators
+  may tighten but not loosen), `benchmark=EUROSTOXX50`
+  (REQ_F_HOV_004); separate `OverlayLedger` — **NO
+  `InstrumentClass.OVERLAY` extension** — with append-only
+  OPEN→CLOSED `IndexFuturePosition` rows, deterministic mark
+  formula `notional × (current_index / entry_index - 1)`, tax
+  treatment per REQ_C_TAX_001, and carry cost
+  `notional × carry_pct × days/365` (REQ_F_HOV_005).
+  `REQ_NF_HOV_001` pins deterministic overlay sizing.
+- **SDS** @ wiki `7b4f2d9` — §3.33 added; `institutional/hedge_overlay/`
+  placed at L4 alongside `wealth_ops/sector_rotator/` /
+  `wealth_ops/fx_hedger/`. Sub-components: `exposure` /
+  `overlay` / `policy` / `instruments` / `ledger` / `errors`.
+  New `REQ_SDS_HOV_001..002` in §8.20: L4 placement + no
+  `InstrumentClass.OVERLAY` extension + import-graph audit
+  (REQ_SDS_HOV_001); `HedgeOverlay.size` pure with phase-gating-first
+  + determinism (REQ_SDS_HOV_002).
+- **SDD** @ wiki `3e901db` — §11.17 added with Python pseudo-code:
+  `OverlayPolicy` frozen with bounded invariants; `IndexFuturePosition`
+  with OPEN-vs-CLOSED field exclusivity; pure
+  `compute_portfolio_beta` with categorised Errs; pure
+  `HedgeOverlay.size` with **phase gate first** (sub-Phase-6 returns
+  `Ok(())` before reading other inputs); `OverlayLedger` append-only
+  with deterministic mark + carry formulas + tax accessors.
+  New `REQ_SDD_HOV_001..004` in §13.27: import-graph audit;
+  phase-gate-first + cap-clamp invariant; `compute_portfolio_beta`
+  purity + `window >= 2` invariant; mark/carry/tax formulas
+  Decimal-exact.
+- **Test Plan** @ wiki `cd6cda6` — §3.15m added; 10 new TCs
+  (TC_HOV_001..010) covering OverlayPolicy invariants,
+  IndexFuturePosition invariants, beta computation,
+  insufficient-history / degenerate-benchmark Errs, phase-gating
+  property test, sizing math byte-exact example, determinism,
+  ledger open/close/mark/carry happy path, tax treatment, and
+  structural audits.
+
+12 new design REQs land at status `TP` in `docs/traceability.csv`
+once the matrix is regenerated. They move to `CODE` / `TEST` when
+CR-012 Phase-6 implementation lands. The CR-007 → CR-012
+follow-up sub-CR (overlay sizing consumes MC shock distributions)
+opens once both implementation slices exist.
 
 ---
 

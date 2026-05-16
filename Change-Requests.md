@@ -278,11 +278,11 @@ layer) closes out the design-only batch.
 
 ## CR-002 — Quant hypothesis layer
 
-*Status:* **Accepted (design cascade complete; implementation Phase 6)**
+*Status:* **In-Progress (Phase A implementation landed; Phase B follow-up pending)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6; includes the 2026-05-14 validator + overfitting amendments below)
 *Lifecycle gates re-approved:* SRS @ `88f9569`, SDS @ `222c83c`, SDD @ `8b78c4a`, Test Plan @ `de0470d` (all 2026-05-15)
-*Last update:* 2026-05-15
+*Last update:* 2026-05-16
 *Related approved REQs:* REQ_F_MTO_001 (bounded research engine — Claude
 proposes strategy candidates, Python tests them), REQ_F_MTO_002 (8-step
 pipeline), REQ_F_MTO_003 (scoring), REQ_F_MTO_004 (walk-forward gate),
@@ -486,6 +486,78 @@ audit pattern. No Phase-5 code change is required.
 opens next: CR-013 (regime detector) → CR-014 (fundamentals
 provider) → CR-015 (trade rationale audit trail) → CR-011
 (currency hedging).
+
+**2026-05-16 — Phase A implementation landed.** First-pass code
+delivers the algorithmic core for CR-002:
+
+- `trading_system/strategy_lab/quant/hypothesis.py` — `Hypothesis`
+  frozen dataclass with `__post_init__` invariants; `HypothesisState`
+  + `Direction` StrEnums; `DatasetWindow` with positive-duration +
+  non-empty-frequency invariants; `HypothesisResult` enforces the
+  outcome/rejection_reason pairing (REQ_F_QNT_001).
+- `trading_system/strategy_lab/quant/validator.py` — five-gate
+  `HypothesisValidator` in strict order: structural (placeholder
+  rejection: `tbd` / `lorem` / `???`) → bounds (extracts numeric
+  literals from the claim and checks against the operator-configured
+  `bounds_table` — defaults cover sharpe / adjusted_sharpe /
+  net_after_tax_return / max_drawdown / IC / stability / turnover) →
+  falsifiable (heuristic check for inequality tokens or comparison
+  prepositions) → metric_alignment (claim mentions the metric or
+  one of the documented synonyms; metric is in `metric_vocabulary`)
+  → dataset_sanity (window ends ≤ now; intraday vs daily minimum
+  duration). First-fail short-circuit (REQ_F_QNT_004 / REQ_SDS_QNT_002).
+  Closed `Err` category set per REQ_SDD_QNT_002.
+- `trading_system/strategy_lab/quant/library.py` — `HypothesisLibrary`
+  over a `HypothesisStore` Protocol; v1 ships `InMemoryHypothesisStore`
+  (the CR-008 SQLite repository follows the same Protocol in Phase B).
+  Append-only with a separate `TransitionRecord` audit log; the
+  original Hypothesis row stays canonical. State transitions reject
+  revert-to-PENDING + empty reason + unknown id with categorised
+  Errs. Iteration sorted by `(created_at, id)` for replay
+  determinism (REQ_NF_QNT_002).
+- `trading_system/strategy_lab/quant/overfitting.py` — pure functions
+  with documented degeneracy handling: `parameter_to_data_ratio`
+  returns `Decimal("Infinity")` when `n_train_periods <= 0`;
+  `adjusted_sharpe` short-circuits to `Decimal("0")` on infinite
+  ratio so consumers don't see NaN; `information_coefficient`
+  returns `Decimal("0")` on zero-variance vectors (the degenerate
+  meta-loop "no signal" case); `overfitting_gate` with
+  `DEFAULT_RATIO_MAX=0.10` / `DEFAULT_IC_FLOOR=0.30`.
+- `trading_system/strategy_lab/quant/runner.py` — `HypothesisRunner`
+  with `BacktesterAdapter` + `EvaluatorAdapter` Protocols (the
+  existing `strategy_lab.backtester` wires in via a Phase-B
+  wrapper). `DefaultEvaluator` ships the overfitting gate +
+  Direction-check decision. Validator rejection short-circuits
+  before invoking the backtester (REQ_SDS_QNT_002).
+- `StrategyMetrics` extended with three new fields: `n_params`,
+  `n_train_periods`, `information_coefficient`. Defaults preserve
+  backwards-compat with every existing call site
+  (REQ_F_QNT_006 surfaces a stricter "do not ship" verdict on
+  callers that don't fill in the new fields, because the default
+  `n_train_periods=0` makes the ratio infinite).
+
+75 quant tests; full suite 1405 passed. 16 of 20 QNT REQs reach
+TEST: `REQ_F_QNT_001..004`, `REQ_F_QNT_006`, `REQ_NF_QNT_001..002`,
+`REQ_SDS_QNT_001..004`, `REQ_SDD_QNT_001..005`. Offline-only
+invariant (REQ_NF_QNT_001) enforced by a structural test that AST-walks
+every `.py` under `trading_system/` and asserts no module outside
+`strategy_lab/` imports `strategy_lab.quant`.
+
+**Phase B still pending** (4 REQs at TP/CODE):
+- `ImprovementReport.hypothesis_ids: tuple[HypothesisId, ...]`
+  field (REQ_F_QNT_005 / REQ_SDD_QNT_007) — touches
+  `strategy_lab.optimizer` + the registry promotion path.
+- Optimizer integration — `adjusted_sharpe` substituted into the
+  REQ_F_MTO_003 score with unchanged 0.4/0.3/0.2/0.1 weights
+  (REQ_SDD_QNT_006).
+- `config/quant.yaml` 11th YAML loader (REQ_SDD_QNT_008).
+- `loop_controller.cycle` step-0 hook draining PENDING hypotheses
+  through the runner.
+- CR-001 `AnomalyAlert` wiring on REJECTED transitions
+  (waiting on CR-001 implementation).
+- `persistence/migrations/0004_quant.sql` + SQLite
+  `HypothesisRepository` (CR-008 follow-up; the Protocol surface
+  in `library.py` is the drop-in target).
 
 ---
 

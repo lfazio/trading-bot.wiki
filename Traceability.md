@@ -6,8 +6,8 @@
 
 **Total requirements:** 474
 
-- **Reached TEST:** 271 / 474 (57%)
-- **Reached CODE:** 328 / 474 (69%)
+- **Reached TEST:** 287 / 474 (60%)
+- **Reached CODE:** 345 / 474 (72%)
 - **Reached TP:** 472 / 474 (99%)
 - **Reached SDD:** 474 / 474 (100%)
 - **Reached SDS:** 474 / 474 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (144)
+### TP (127)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -54,12 +54,6 @@
 | `REQ_F_NOT_006` | A summary publisher SHALL deliver routine digests on `daily`, `weekly… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_001` | The system SHALL define a `Hypothesis` frozen dataclass with fields `… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_002` | `HypothesisLibrary` SHALL be the read/write surface over `HypothesisR… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_003` | Strategy generation (REQ_F_MTO_002 step 1, "generator") SHALL consume… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_F_QNT_004` | A `HypothesisValidator` SHALL run BEFORE the backtester (REQ_F_MTO_00… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_006` | `StrategyMetrics` SHALL be extended with three overfitting-aware fiel… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -78,8 +72,6 @@
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_QNT_001` | `strategy_lab/quant/` SHALL be offline-only and SHALL match the exist… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_QNT_002` | Hypothesis-result determinism: identical `(hypothesis, dataset, seed)… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
@@ -110,11 +102,6 @@
 | `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_001` | `Hypothesis` SHALL be a `@dataclass(frozen=True, slots=True)` whose `… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_002` | `HypothesisValidator.validate(h)` SHALL invoke the five gates strictl… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_003` | `HypothesisLibrary.store(h)` SHALL reject `h.state != PENDING` with `… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_004` | `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL: (a) validate… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_005` | `overfitting.parameter_to_data_ratio(metrics)` SHALL return `Decimal(… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_008` | `config/quant.yaml` SHALL be the 11th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | · | · |
@@ -143,10 +130,6 @@
 | `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_003` | Approval-response verification SHALL reuse `HmacOperatorTokenVerifier… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL invoke every configured… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_QNT_001` | `strategy_lab/quant/` SHALL sit at L6 inside `strategy_lab/`. The run… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_QNT_002` | `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL invoke the fi… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_QNT_003` | `HypothesisLibrary` SHALL be the read/write surface over CR-008's `Hy… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_QNT_004` | Overfitting gates SHALL be pure functions exposed by `overfitting.py`… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -171,7 +154,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (57)
+### CODE (58)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -183,6 +166,7 @@
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_001` | Per-phase max drawdown | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_002` | Single-asset exposure cap | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_003` | Correlation monitoring | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -233,7 +217,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (271)
+### TEST (287)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -325,6 +309,11 @@
 | `REQ_F_PRT_001` | Track cash/positions/gains/dividends/equity | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_002` | Phase 6 NAV+attribution | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PRT_003` | Diversification enforced | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_001` | The system SHALL define a `Hypothesis` frozen dataclass with fields `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_002` | `HypothesisLibrary` SHALL be the read/write surface over `HypothesisR… | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_F_QNT_003` | Strategy generation (REQ_F_MTO_002 step 1, "generator") SHALL consume… | SRS | ✓ | · | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_004` | A `HypothesisValidator` SHALL run BEFORE the backtester (REQ_F_MTO_00… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_006` | `StrategyMetrics` SHALL be extended with three overfitting-aware fiel… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RAT_001` | Every `Trade` emitted by the system SHALL carry an associated `TradeR… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RAT_002` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` wit… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_RAT_003` | `TradeRationale` SHALL be frozen + audit-immutable. The dataclass SHA… | SRS | · | ✓ | ✓ | ✓ | ✓ |
@@ -371,6 +360,8 @@
 | `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_QNT_001` | `strategy_lab/quant/` SHALL be offline-only and SHALL match the exist… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_QNT_002` | Hypothesis-result determinism: identical `(hypothesis, dataset, seed)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_REP_001` | Strategy reproducibility | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_RGM_001` | Replay determinism: for identical bar history + identical `RegimeConf… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -446,6 +437,11 @@
 | `REQ_SDD_PMG_002` | `TaxHarvesterFacade.propose` SHALL silently drop suggestions whose `i… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PMG_003` | `SectorRotatorFacade.propose` SHALL return `()` when `rotation_propos… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PMG_004` | `AttributionDecomposition.__post_init__` SHALL verify each scope sums… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_001` | `Hypothesis` SHALL be a `@dataclass(frozen=True, slots=True)` whose `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_002` | `HypothesisValidator.validate(h)` SHALL invoke the five gates strictl… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_003` | `HypothesisLibrary.store(h)` SHALL reject `h.state != PENDING` with `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_004` | `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL: (a) validate… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_005` | `overfitting.parameter_to_data_ratio(metrics)` SHALL return `Decimal(… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_RAT_001` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` who… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_002` | The risk engine's `risk_approval` mapping SHALL use a closed gate-nam… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_003` | `BacktestResult.rationales` SHALL default to an empty tuple `()` so e… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -497,6 +493,10 @@
 | `REQ_SDS_PER_004` | The DB connection SHALL be opened with `journal_mode=WAL`, `synchrono… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PMG_001` | `portfolio_manager/` SHALL sit at L4 between `strategies/` (L4 / L5)… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PMG_002` | `attribution_decomposition(portfolio, *, scopes)` SHALL extend the ex… | SDS | ✓ | · | · | ✓ | ✓ |
+| `REQ_SDS_QNT_001` | `strategy_lab/quant/` SHALL sit at L6 inside `strategy_lab/`. The run… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_QNT_002` | `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL invoke the fi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_QNT_003` | `HypothesisLibrary` SHALL be the read/write surface over CR-008's `Hy… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_QNT_004` | Overfitting gates SHALL be pure functions exposed by `overfitting.py`… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RAT_001` | The rationale SHALL flow through the trade-decision pipeline as each… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_001` | `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` co… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | · | ✓ | ✓ |

@@ -31,6 +31,15 @@ and approved before the next begins.
   un-numbered until accepted, at which point they cascade through the
   full SRS → SDS → SDD → Test-Plan re-approval sequence per
   `REQ_NF_LIF_002`. See the status table below for the current picture.
+- **[MVP-Roadmap](MVP-Roadmap)** — proposal for closing the gap
+  between "1609 tests pass" and "an operator can use this".
+  Surfaced after running every command in the User-Manual against
+  a real venv; the system is engineering-complete but
+  operationally unusable (yfinance recorder needs network, demo
+  doesn't consume real data, no CLI subcommands, no actionable
+  output artifacts, no curated universes). Defines a 6-item
+  MVP-v1 critical path (~5–8 days) + MVP-v2..v5 follow-ups.
+  Pending operator approval as CR-024.
 - **[User-Manual](User-Manual)** — getting-started guide for new
   operators / developers. Walks through prerequisites,
   installation, the bundled demo, configuration map, real-data

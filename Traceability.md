@@ -4,14 +4,14 @@
 
 ## Coverage Summary
 
-**Total requirements:** 488
+**Total requirements:** 508
 
-- **Reached TEST:** 335 / 488 (68%)
-- **Reached CODE:** 394 / 488 (80%)
-- **Reached TP:** 486 / 488 (99%)
-- **Reached SDD:** 488 / 488 (100%)
-- **Reached SDS:** 488 / 488 (100%)
-- **Reached SRS:** 488 / 488 (100%)
+- **Reached TEST:** 335 / 508 (65%)
+- **Reached CODE:** 394 / 508 (77%)
+- **Reached TP:** 506 / 508 (99%)
+- **Reached SDD:** 508 / 508 (100%)
+- **Reached SDS:** 508 / 508 (100%)
+- **Reached SRS:** 508 / 508 (100%)
 
 ## Requirements by Status
 
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (92)
+### TP (112)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -35,6 +35,13 @@
 | `REQ_F_CAP_010` | Phase 5 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_011` | Phase 6 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_FAS_001` | The system SHALL ship a FastAPI application under `trading_system/web… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_FAS_002` | The FastAPI application SHALL serve a server-rendered HTMX frontend a… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_FAS_003` | Live-state updates SHALL be pushed via **Server-Sent Events** (`text/… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_FAS_004` | OpenAPI documentation SHALL be auto-generated at `GET /docs` (Swagger… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_F_FAS_005` | Authentication SHALL reuse `AccountScopedTokenVerifier` (REQ_F_PER_00… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_F_FAS_006` | Async backtest invocations SHALL run through a `JobQueue` (FastAPI's… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_F_FAS_007` | The repository SHALL ship a top-level `Dockerfile` + `.dockerignore`… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_HOV_001` | The system SHALL ship an `institutional/hedge_overlay/` module contai… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_HOV_002` | `compute_portfolio_beta(portfolio_returns, *, benchmark_returns, wind… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_HOV_003` | `HedgeOverlay.size(*, portfolio, current_beta, policy, phase) -> Resu… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -51,11 +58,20 @@
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_009` | Backtest jobs SHALL be asynchronous: submission SHALL return immediat… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_FAS_001` | Every `REQ_NF_WEB_*` invariant SHALL hold under the FastAPI surface i… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_001` | `trading_system/webapp/` SHALL import only from `fastapi`, `uvicorn`,… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_002` | All Pydantic response models SHALL inherit `CanonicalModel` defined i… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_003` | The HTMX frontend SHALL ship `htmx.min.js` + `htmx-sse.min.js` bundle… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_004` | Authentication SHALL be implemented as two FastAPI dependencies in `a… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_005` | `InProcessJobQueue` SHALL run jobs in a `concurrent.futures.ProcessPo… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_006` | The OpenAPI schema SHALL include every endpoint's request + response… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_FAS_007` | The `Dockerfile` SHALL use the `ARG BASE_DIGEST` pattern + `FROM pyth… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_HOV_001` | `institutional/hedge_overlay/` SHALL import from `models`, `portfolio… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_HOV_002` | `HedgeOverlay.size` SHALL check `phase < 6` **before** reading `curre… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_HOV_003` | `compute_portfolio_beta` SHALL be a pure function: no rolling-state c… | SDD | · | ✓ | ✓ | · | · |
@@ -89,6 +105,10 @@
 | `REQ_SDS_ARC_003` | The safety layer SHALL act as a veto over execution; every call to `B… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_004` | The runtime SHALL be a single-process event-driven loop; the same loo… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_CRS_004` | Behavioral defaults (preferring stocks, rejecting marginal trades, bl… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_FAS_001` | `trading_system/webapp/` SHALL sit at L7 alongside `webui/` / `accoun… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_FAS_002` | Pydantic response models SHALL serialise via `model_dump_json(sort_ke… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_FAS_003` | The HTMX frontend SHALL be **server-rendered Jinja2 only** — no clien… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_FAS_004` | The `Dockerfile` SHALL be multi-stage with a `builder` stage producin… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_HOV_001` | `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_HOV_002` | `HedgeOverlay.size` SHALL be a pure function: the only mutable state… | SDS | ✓ | ✓ | ✓ | · | · |

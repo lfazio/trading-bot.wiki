@@ -3148,6 +3148,192 @@ MVP-1 starts.
 
 ---
 
+## CR-017 — FastAPI webapp (backend + frontend, post-MVP-6)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-17 by Laurent Fazio
+*Last update:* 2026-05-17
+*Related approved REQs:* REQ_F_WEB_001..010 (CR-004 web UI — stdlib
+HTTP API + Phase-A Router/Server), REQ_NF_WEB_001 (HTTP crash SHALL
+NOT propagate to trading), REQ_NF_WEB_002 (read-response
+determinism), REQ_F_PER_006 (HMAC-gated registry promotion),
+REQ_SDD_WEB_001 (stdlib `wsgiref.simple_server` / `http.server`;
+FastAPI / Flask deferred to a separate CR).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_FAS_001..006`
+(FastAPI app surface + endpoints + WebSocket live-state push +
+OpenAPI docs + auth integration + JobQueue async coupling),
+`REQ_NF_FAS_001` (FastAPI deployment SHALL preserve every
+REQ_NF_WEB_* invariant — child-process isolation, read-response
+determinism, no execution-layer reach), `REQ_SDS_FAS_001..003`,
+`REQ_SDD_FAS_001..006`, `REQ_TP_FAS_*`.
+
+### Motivation
+
+The CR-004 Phase A web UI ships a stdlib-only HTTP server
+(`http.server.ThreadingHTTPServer`) with two reference routes
+(live-state read + registry-promotion mutation). That is the right
+choice for the **first** version — zero new dependencies, full
+control over the request shape, byte-identical canonical JSON
+responses. But once the MVP-v1 critical path (CR-016) ships and the
+operator has a working CLI + report artefacts, the web UI needs to
+graduate to a **professional webapp**:
+
+- **Backend ergonomics.** FastAPI auto-generates OpenAPI docs,
+  Pydantic-validated request/response schemas, dependency
+  injection for the auth + persistence wiring. The Phase-A
+  hand-written `Router` + `JsonResponse` are excellent
+  scaffolding but won't scale to a dozen endpoints + complex
+  validation.
+- **Async I/O coupling.** The Phase-B `JobQueue` for async
+  backtests + the CR-001 notification fan-out + the CR-006
+  per-account tick fan-out all want async dispatch. FastAPI's
+  async-first design is a natural fit; the stdlib server's
+  thread-per-request model adds gratuitous serialisation.
+- **Frontend.** Operators want a browser dashboard — live state,
+  equity-curve charts, KS event timeline, strategy promotion
+  workflow, backtest archive query. A SPA frontend is the
+  expected shape; the Phase-A "embed PNG in HTML" approach
+  scales only to one page.
+- **WebSocket live-state push.** A polling-based dashboard wastes
+  bandwidth + lags by the poll interval; FastAPI's WebSocket
+  support lets the trading process push KS state changes +
+  trade fills + tick updates the moment they happen.
+- **Phase 7 deployability.** Once the live broker adapter lands
+  (CR-021 candidate), operators need a hardened HTTP surface —
+  TLS termination, rate limiting, structured error responses,
+  request-id correlation, OpenAPI client codegen. The stdlib
+  path is fine for `localhost` dev; production needs more.
+
+### Scope
+
+A **new** opt-in webapp under `trading_system/webapp/` (distinct
+from the existing `trading_system/webui/` stdlib path, which stays
+as the no-dependencies fallback). Operators choose at deploy time
+via `config/webapp.yaml`'s `enabled: true` flag; default is the
+Phase-A stdlib path so backwards-compat is automatic.
+
+The backend uses **FastAPI + uvicorn + pydantic**. The frontend
+uses **React + Vite + TanStack Query** (recommendation; see open
+question 2 for alternatives). The auth layer reuses
+`AccountScopedTokenVerifier` unchanged. Every Phase-A route gets
+a FastAPI sibling that satisfies the same REQ_NF_WEB_002 byte-
+identical-response invariant via Pydantic's `model_dump_json`
+configured with `sort_keys=True` + `Decimal`-as-string.
+
+### Affected artifacts
+
+- **SRS:** new `REQ_F_FAS_001..006` introduce the FastAPI app +
+  endpoint contract + WebSocket live-state push + OpenAPI auto-doc
+  + auth integration + async JobQueue coupling. `REQ_NF_FAS_001`
+  pins that every REQ_NF_WEB_* invariant SHALL hold under FastAPI
+  too (child-process isolation, read-response determinism, no
+  execution-layer reach). `REQ_F_WEB_001` SHALL be amended to
+  cite both surfaces (stdlib + FastAPI) as accepted
+  implementations.
+- **SDS:** new section §3.x for `trading_system/webapp/` (L7
+  alongside `webui/`); flow diagram showing the
+  `cli` → `webapp.uvicorn` → `webapp.routers.*` →
+  `(existing repositories + services)` path.
+- **SDD:** continuation of `REQ_SDD_FAS_001..006`; FastAPI
+  dependency-injection pattern; Pydantic schemas; WebSocket
+  protocol; integration with the JobQueue (Phase-B CR-004
+  follow-up — both CRs intersect at the queue's submit surface).
+- **Test Plan:** new `TC_FAS_*` group covering parity with the
+  Phase-A endpoints (byte-identical JSON shapes), WebSocket
+  protocol, idempotency, OpenAPI schema stability across releases.
+- **Code modules:** new `trading_system/webapp/` package
+  (`app.py`, `routers/`, `schemas.py`, `auth_deps.py`, `ws.py`,
+  `lifespan.py`); new `frontend/` directory (React app, Vite
+  config, package.json); new `config/webapp.yaml`; new
+  `pyproject.toml` `[project.optional-dependencies.webapp]` extra
+  for `fastapi`, `uvicorn[standard]`, `pydantic`,
+  `python-multipart`.
+
+### Sequencing
+
+CR-017 lands **after MVP-v1 (CR-016) ships** and **after CR-004
+Phase B** brings up the stdlib webui's concrete read endpoints +
+JobQueue + persistence integration. Rationale:
+
+1. MVP-v1 establishes the CLI + report artefacts that an operator
+   needs *before* a dashboard is useful.
+2. CR-004 Phase B fills the route catalogue against the stdlib
+   path — the FastAPI rewrite then has a target to match
+   route-for-route.
+3. Once CR-017 reaches parity with the stdlib path, the SRS
+   amendment can deprecate the stdlib path (CR-017 follow-up;
+   stdlib server stays for offline / sandbox use).
+
+Implementation slice (per the gap-analysis convention — Phase A
++ Phase B):
+
+- **Phase A (~7 days):** FastAPI app skeleton + `/health` +
+  port the live-state read endpoint + port the registry-promotion
+  mutation endpoint; OpenAPI auto-doc enabled; integration test
+  using `httpx.AsyncClient` driving the app in-process. Frontend
+  is a minimal placeholder — single `index.html` showing the
+  OpenAPI docs link.
+- **Phase B (~10 days):** Port the remaining Phase-B
+  CR-004 read endpoints (financial summary, registry, backtest
+  archive, ImprovementReport history); add the WebSocket
+  live-state push channel; ship the React frontend with 4
+  pages (dashboard, equity-curve viewer, registry, backtests).
+
+### Open questions
+
+1. **Frontend framework.** React + Vite + TanStack Query is the
+   recommendation (mature ecosystem, type-safe queries, small
+   bundle). Alternatives: Vue 3 + Pinia, Svelte 5 + SvelteKit,
+   HTMX + server-rendered (no SPA build step). The trade-off is
+   roughly: React ⇒ familiar to most operators / largest community
+   / heaviest build chain. HTMX ⇒ zero build step / smallest
+   surface / less interactive. **Operator decision needed before
+   Phase A starts.**
+2. **WebSocket vs. SSE.** WebSocket is bidirectional + binary-
+   friendly but heavier; Server-Sent Events are simpler +
+   one-directional (which is all the dashboard needs). The
+   trade-off is small. *Recommendation: SSE for the dashboard
+   push channel; WebSocket only if the operator wants
+   interactive features later.*
+3. **Auth: bearer in header vs. cookie session.** Phase A uses
+   `Authorization: Bearer <token>` (CR-004); a SPA may prefer
+   HTTP-only cookies for browser-native session management.
+   *Recommendation:* both — Bearer for tooling / curl;
+   short-TTL cookies for the browser session. The CR-006
+   AccountScopedTokenVerifier still gates every mutation.
+4. **Dependency vs. installation surface.** `fastapi` +
+   `uvicorn[standard]` + `pydantic` pull in ~30 MB of
+   transitive dependencies. Acceptable in a dev or server
+   deployment; problematic for an air-gapped offline setup.
+   *Recommendation:* keep the stdlib path as the fallback;
+   CR-017 is an opt-in extra (`pip install
+   trading-bot[webapp]`).
+5. **Phase 7 production hardening.** TLS, rate limiting,
+   structured error responses, request-id correlation — does
+   this CR ship them or defer to a follow-up CR-018?
+   *Recommendation:* CR-017 ships TLS via uvicorn's built-in
+   support + request-id correlation; rate limiting + structured
+   errors defer to the live-broker readiness CR (after CR-021).
+
+### Notes / discussion
+
+(2026-05-17, Laurent) The CR-004 Phase A web UI deliberately
+ships stdlib-only as the "v1 baseline that's always available". A
+FastAPI path is the natural next step **after** the stdlib path
+has a complete route catalogue (CR-004 Phase B) and **after** the
+operator has a working CLI (CR-016 MVP-v1). Filing CR-017 now
+documents the intent + the open questions; acceptance opens the
+SRS amendment cascade.
+
+The "two webapp surfaces" picture (stdlib + FastAPI) is
+deliberately backward-compatible. Operators who don't want the
+heavy dependencies keep the stdlib path; operators who want a
+modern SPA opt in. Long-term (Phase 7+) the stdlib path may be
+retired once FastAPI reaches parity, but that retirement is a
+**separate** decision in a follow-up CR — not bundled here.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

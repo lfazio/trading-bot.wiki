@@ -317,6 +317,37 @@ verification pass + the prior Phase-6 Phase-B audit
   enforcement. Both are blocked on the bigger Phase-B "main.py
   consumes the registry for tick fan-out" refactor.
 
+### MVP-v6 — FastAPI webapp (~17 days; tracked as CR-017)
+
+Once MVP-v1 ships the CLI + report artefacts AND CR-004 Phase B
+fills the stdlib webui's concrete read endpoints + JobQueue +
+persistence integration, the natural next step is graduating the
+HTTP surface to a **professional webapp**: FastAPI + uvicorn +
+pydantic on the backend; a SPA frontend (React + Vite + TanStack
+Query — recommendation, see CR-017 §open question 1) on the
+client.
+
+- **Phase A (~7 days):** FastAPI app skeleton + `/health` + port
+  the live-state read endpoint + port the registry-promotion
+  mutation endpoint; OpenAPI auto-doc enabled; minimal placeholder
+  frontend (single `index.html` linking the OpenAPI docs).
+- **Phase B (~10 days):** Port the remaining Phase-B CR-004 read
+  endpoints (financial summary, registry, backtest archive,
+  ImprovementReport history); add a WebSocket / SSE live-state
+  push channel; ship the React frontend with 4 pages (dashboard,
+  equity-curve viewer, registry, backtests).
+
+The stdlib webui (CR-004) stays as the no-dependencies fallback.
+Operators choose at deploy time via `config/webapp.yaml`'s
+`enabled: true` flag. `pip install trading-bot[webapp]` pulls in
+the heavy dependencies; default install stays lean.
+
+Tracked as **CR-017** in
+[Change-Requests](Change-Requests#cr-017--fastapi-webapp-backend--frontend-post-mvp-6).
+Five open questions for operator decision (frontend framework,
+WebSocket vs SSE, auth scheme, dependency surface, Phase 7
+hardening scope).
+
 ### MVP-v5 — production hardening (5–10 days)
 
 - Web UI **child-process isolation** (REQ_NF_WEB_001 kill-the-webui

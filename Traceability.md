@@ -6,8 +6,8 @@
 
 **Total requirements:** 474
 
-- **Reached TEST:** 316 / 474 (66%)
-- **Reached CODE:** 377 / 474 (79%)
+- **Reached TEST:** 317 / 474 (66%)
+- **Reached CODE:** 378 / 474 (79%)
 - **Reached TP:** 472 / 474 (99%)
 - **Reached SDD:** 474 / 474 (100%)
 - **Reached SDS:** 474 / 474 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (95)
+### TP (94)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -77,7 +77,6 @@
 | `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_008` | `config/quant.yaml` SHALL be the 11th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | · | · |
@@ -188,7 +187,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (316)
+### TEST (317)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -417,6 +416,7 @@
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL spawn one task per chann… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_005` | `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pu… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_003` | `RiskEngine.pre_trade()` SHALL execute in O(P) where P is the number… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |

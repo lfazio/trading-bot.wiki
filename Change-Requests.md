@@ -2948,9 +2948,10 @@ exposes the lookup.
 
 ## CR-016 — MVP Hardening (operator-usable v1)
 
-*Status:* **Accepted (design cascade pending; implementation MVP-v1 queue)**
+*Status:* **Accepted (design cascade complete; implementation MVP-v1 queue)**
 *Proposed:* 2026-05-17 by Laurent Fazio
-*Accepted:* 2026-05-17 by Laurent Fazio (design cascade lands now; REQ_F_RPT_001..003 + REQ_NF_RPT_001 + REQ_O_004 ids reserved per REQ_NF_LIF_001 — immutable; implementation follows the 6-item MVP-v1 critical path documented above)
+*Accepted:* 2026-05-17 by Laurent Fazio (design cascade landed same-day; REQ_F_RPT_001..003 + REQ_NF_RPT_001 + REQ_O_004 ids reserved per REQ_NF_LIF_001 — immutable; implementation follows the 6-item MVP-v1 critical path documented above)
+*Lifecycle gates re-approved:* SRS @ `ba7b70e`, SDS @ `8c1f96f`, SDD @ `5015ef0`, Test Plan @ `5411e59` (all 2026-05-17)
 *Last update:* 2026-05-17
 *Related approved REQs:* REQ_O_001 (runnable Python project; no
 missing modules), REQ_O_002 (`main.py` end-to-end demo), REQ_O_003

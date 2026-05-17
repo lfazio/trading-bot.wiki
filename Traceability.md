@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 352 / 508 (69%)
-- **Reached CODE:** 411 / 508 (80%)
+- **Reached TEST:** 365 / 508 (71%)
+- **Reached CODE:** 424 / 508 (83%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (97)
+### TP (84)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -26,7 +26,6 @@
 | `REQ_F_CAP_008` | Phase 3 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_009` | Phase 4 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_010` | Phase 5 constraints | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_CAP_011` | Phase 6 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_FAS_001` | The system SHALL ship a FastAPI application under `trading_system/web… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_FAS_002` | The FastAPI application SHALL serve a server-rendered HTMX frontend a… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -35,11 +34,6 @@
 | `REQ_F_FAS_005` | Authentication SHALL reuse `AccountScopedTokenVerifier` (REQ_F_PER_00… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_FAS_006` | Async backtest invocations SHALL run through a `JobQueue` (FastAPI's… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_FAS_007` | The repository SHALL ship a top-level `Dockerfile` + `.dockerignore`… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_HOV_001` | The system SHALL ship an `institutional/hedge_overlay/` module contai… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_HOV_002` | `compute_portfolio_beta(portfolio_returns, *, benchmark_returns, wind… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_HOV_003` | `HedgeOverlay.size(*, portfolio, current_beta, policy, phase) -> Resu… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_HOV_004` | `OverlayPolicy(target_beta, target_vol, beta_band, hedge_ratio, rebal… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_HOV_005` | Overlay positions SHALL live in a separate `OverlayLedger` (NOT in `P… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -47,7 +41,6 @@
 | `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_FAS_001` | Every `REQ_NF_WEB_*` invariant SHALL hold under the FastAPI surface i… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
@@ -58,10 +51,6 @@
 | `REQ_SDD_FAS_005` | `InProcessJobQueue` SHALL run jobs in a `concurrent.futures.ProcessPo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_FAS_006` | The OpenAPI schema SHALL include every endpoint's request + response… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_FAS_007` | The `Dockerfile` SHALL use the `ARG BASE_DIGEST` pattern + `FROM pyth… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_HOV_001` | `institutional/hedge_overlay/` SHALL import from `models`, `portfolio… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_HOV_002` | `HedgeOverlay.size` SHALL check `phase < 6` **before** reading `curre… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_HOV_003` | `compute_portfolio_beta` SHALL be a pure function: no rolling-state c… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_HOV_004` | `OverlayLedger.mark` SHALL implement exactly `notional × (current_ind… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_001` | Source-tree layout SHALL match the SDS module decomposition exactly:… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_002` | Each module SHALL declare an `__all__` listing its public surface; sy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_003` | The dependency graph between top-level packages SHALL be acyclic; an… | SDD | · | ✓ | ✓ | · | · |
@@ -90,8 +79,6 @@
 | `REQ_SDS_FAS_003` | The HTMX frontend SHALL be **server-rendered Jinja2 only** — no clien… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_FAS_004` | The `Dockerfile` SHALL be multi-stage with a `builder` stage producin… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_HOV_001` | `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_HOV_002` | `HedgeOverlay.size` SHALL be a pure function: the only mutable state… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -181,7 +168,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (352)
+### TEST (365)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -212,6 +199,7 @@
 | `REQ_F_CAP_004` | Phase thresholds configurable | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_005` | Hysteresis on phase downgrades | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_006` | Phase 1 constraints | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_CAP_011` | Phase 6 constraints | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_012` | Phase 5+ portfolio vol cap | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_013` | Risk per trade per phase | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_014` | Stop-loss mandatory | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -240,6 +228,11 @@
 | `REQ_F_FXH_004` | `HedgePolicy(threshold_pct, target_hedge_ratio, rebalance_frequency)`… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FXH_005` | FX hedge positions SHALL live in a separate `FXHedgeLedger` (NOT in `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FXH_006` | FX hedge P&L SHALL be tax-treated as a separate line item under REQ_C… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_HOV_001` | The system SHALL ship an `institutional/hedge_overlay/` module contai… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_HOV_002` | `compute_portfolio_beta(portfolio_returns, *, benchmark_returns, wind… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_HOV_003` | `HedgeOverlay.size(*, portfolio, current_beta, policy, phase) -> Resu… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_HOV_004` | `OverlayPolicy(target_beta, target_vol, beta_band, hedge_ratio, rebal… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_HOV_005` | Overlay positions SHALL live in a separate `OverlayLedger` (NOT in `P… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_001` | The system SHALL ship a `backtesting/monte_carlo/` module containing… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_002` | Path generation SHALL be reached through an `MCGenerator` Protocol wi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_003` | `MCConfig(generator, n_paths, seed, block_length, gbm_params, regime_… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -345,6 +338,7 @@
 | `REQ_NF_DET_001` | Deterministic backtest engine | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -420,6 +414,10 @@
 | `REQ_SDD_FXH_003` | `compute_fx_exposure` SHALL be a pure function with no hidden state.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FXH_004` | `FXHedgeLedger.open(proposal, *, entry_fx_rate, opened_at)` SHALL app… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FXH_005` | `mark(forward, current_fx_rate)` SHALL be a pure function returning `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_HOV_001` | `institutional/hedge_overlay/` SHALL import from `models`, `portfolio… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_HOV_002` | `HedgeOverlay.size` SHALL check `phase < 6` **before** reading `curre… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_HOV_003` | `compute_portfolio_beta` SHALL be a pure function: no rolling-state c… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_HOV_004` | `OverlayLedger.mark` SHALL implement exactly `notional × (current_ind… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_MCS_001` | `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `b… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_MCS_002` | `MonteCarloRunner` SHALL compose the public `Backtest` surface via an… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -497,6 +495,8 @@
 | `REQ_SDS_FND_001` | `data/fundamentals/` SHALL sit at L2 inside `data/` and SHALL satisfy… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FXH_001` | `wealth_ops/fx_hedger/` SHALL sit at L3 inside `wealth_ops/` alongsid… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FXH_002` | `compute_fx_exposure` and `FXHedger.propose_hedges` SHALL be pure fun… | SDS | ✓ | · | · | ✓ | ✓ |
+| `REQ_SDS_HOV_001` | `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_HOV_002` | `HedgeOverlay.size` SHALL be a pure function: the only mutable state… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_INT_002` | The `MarketDataProvider` interface SHALL specify `bars`, `latest`, `d… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MCS_001` | `backtesting/monte_carlo/` SHALL sit at L5 between `backtesting/engin… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MCS_002` | Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

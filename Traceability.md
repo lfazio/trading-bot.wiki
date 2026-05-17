@@ -7,7 +7,7 @@
 **Total requirements:** 488
 
 - **Reached TEST:** 321 / 488 (65%)
-- **Reached CODE:** 380 / 488 (77%)
+- **Reached CODE:** 381 / 488 (78%)
 - **Reached TP:** 486 / 488 (99%)
 - **Reached SDD:** 488 / 488 (100%)
 - **Reached SDS:** 488 / 488 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (106)
+### TP (105)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -46,7 +46,6 @@
 | `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_RPT_001` | Every backtest run SHALL emit a versioned report directory at `var/re… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RPT_002` | `trades.csv` SHALL be UTF-8, comma-separated, with a documented colum… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_RPT_003` | `manifest.json` SHALL carry: `config_hash` (SHA-256 of the canonical-… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
@@ -133,7 +132,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (59)
+### CODE (60)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -147,6 +146,7 @@
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_F_RPT_001` | Every backtest run SHALL emit a versioned report directory at `var/re… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_001` | Per-phase max drawdown | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_002` | Single-asset exposure cap | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_003` | Correlation monitoring | SRS | ✓ | ✓ | ✓ | ✓ | · |

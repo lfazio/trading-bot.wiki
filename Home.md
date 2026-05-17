@@ -31,6 +31,13 @@ and approved before the next begins.
   un-numbered until accepted, at which point they cascade through the
   full SRS → SDS → SDD → Test-Plan re-approval sequence per
   `REQ_NF_LIF_002`. See the status table below for the current picture.
+- **[User-Manual](User-Manual)** — getting-started guide for new
+  operators / developers. Walks through prerequisites,
+  installation, the bundled demo, configuration map, real-data
+  backtests, output interpretation, strategy lifecycle,
+  multi-account intro, operator-token + web-UI intro,
+  troubleshooting, and pointers to the deeper lifecycle docs. v0.1
+  draft alongside CR-001 + CR-004 Phase A.
 - **[Operations](Operations)** — operator runbook for live deployment.
   Covers kill-switch state machine, trigger taxonomy (financial /
   strategy / execution / integrity / household drawdown), the

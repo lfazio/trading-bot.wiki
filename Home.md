@@ -31,6 +31,16 @@ and approved before the next begins.
   un-numbered until accepted, at which point they cascade through the
   full SRS → SDS → SDD → Test-Plan re-approval sequence per
   `REQ_NF_LIF_002`. See the status table below for the current picture.
+- **[Operations](Operations)** — operator runbook for live deployment.
+  Covers kill-switch state machine, trigger taxonomy (financial /
+  strategy / execution / integrity / household drawdown), the
+  HMAC-signed recovery procedure, manual override (DEGRADED state
+  only), operator-token generation + rotation, multi-account
+  recovery (CR-006), SQLite WAL recovery (CR-008), snapshot
+  reconstruction, common issues, emergency stop, and post-incident
+  checklist. v0.1 draft — finalised after CR-001 / CR-004 Phase B
+  ship the email / WhatsApp adapters + the safety-layer fan-out
+  bridge.
 - **[Operator-Research-Questions](Operator-Research-Questions)** — technical
   note cataloging realistic research questions operators pose to the
   meta-optimization loop (CR-002). Includes well-formed vs.

@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 382 / 508 (75%)
-- **Reached CODE:** 441 / 508 (86%)
+- **Reached TEST:** 385 / 508 (75%)
+- **Reached CODE:** 444 / 508 (87%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (67)
+### TP (64)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -27,8 +27,6 @@
 | `REQ_F_CAP_009` | Phase 4 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_010` | Phase 5 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_FAS_003` | Live-state updates SHALL be pushed via **Server-Sent Events** (`text/… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_FAS_006` | Async backtest invocations SHALL run through a `JobQueue` (FastAPI's… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -37,7 +35,6 @@
 | `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_FAS_005` | `InProcessJobQueue` SHALL run jobs in a `concurrent.futures.ProcessPo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_001` | Source-tree layout SHALL match the SDS module decomposition exactly:… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_002` | Each module SHALL declare an `__all__` listing its public surface; sy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_003` | The dependency graph between top-level packages SHALL be acyclic; an… | SDD | · | ✓ | ✓ | · | · |
@@ -151,7 +148,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (382)
+### TEST (385)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -202,8 +199,10 @@
 | `REQ_F_DSH_001` | Dashboard fields | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FAS_001` | The system SHALL ship a FastAPI application under `trading_system/web… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FAS_002` | The FastAPI application SHALL serve a server-rendered HTMX frontend a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FAS_003` | Live-state updates SHALL be pushed via **Server-Sent Events** (`text/… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FAS_004` | OpenAPI documentation SHALL be auto-generated at `GET /docs` (Swagger… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FAS_005` | Authentication SHALL reuse `AccountScopedTokenVerifier` (REQ_F_PER_00… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_FAS_006` | Async backtest invocations SHALL run through a `JobQueue` (FastAPI's… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FAS_007` | The repository SHALL ship a top-level `Dockerfile` + `.dockerignore`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FND_001` | The system SHALL ship a `CSVFundamentalsProvider` under `trading_syst… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FND_002` | `CSVFundamentalsProvider` SHALL keep `Decimal` as the boundary type f… | SRS | · | ✓ | ✓ | ✓ | ✓ |
@@ -400,6 +399,7 @@
 | `REQ_SDD_FAS_002` | All Pydantic response models SHALL inherit `CanonicalModel` defined i… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FAS_003` | The HTMX frontend SHALL ship `htmx.min.js` + `htmx-sse.min.js` bundle… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_FAS_004` | Authentication SHALL be implemented as two FastAPI dependencies in `a… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FAS_005` | `InProcessJobQueue` SHALL run jobs in a `concurrent.futures.ProcessPo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FAS_006` | The OpenAPI schema SHALL include every endpoint's request + response… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_FAS_007` | The `Dockerfile` SHALL use the `ARG BASE_DIGEST` pattern + `FROM pyth… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_FND_001` | `CSVFundamentalsProvider.__post_init__` SHALL load the CSV via stdlib… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -488,7 +488,7 @@
 | `REQ_SDS_DAT_004` | The provider SHALL panic at construction if `system.yaml`'s `run_mode… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FAS_001` | `trading_system/webapp/` SHALL sit at L7 alongside `webui/` / `accoun… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FAS_002` | Pydantic response models SHALL serialise via `model_dump_json(sort_ke… | SDS | ✓ | ✓ | ✓ | · | ✓ |
-| `REQ_SDS_FAS_003` | The HTMX frontend SHALL be **server-rendered Jinja2 only** — no clien… | SDS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_SDS_FAS_003` | The HTMX frontend SHALL be **server-rendered Jinja2 only** — no clien… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FAS_004` | The `Dockerfile` SHALL be multi-stage with a `builder` stage producin… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_FLO_002` | `phase_engine` SHALL distribute `PhaseConstraints` to `risk/`, `strat… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FLO_003` | Backtests SHALL use the same trade-decision pipeline as live runs, sw… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

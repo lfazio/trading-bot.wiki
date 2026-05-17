@@ -6,8 +6,8 @@
 
 **Total requirements:** 488
 
-- **Reached TEST:** 321 / 488 (65%)
-- **Reached CODE:** 382 / 488 (78%)
+- **Reached TEST:** 335 / 488 (68%)
+- **Reached CODE:** 394 / 488 (80%)
 - **Reached TP:** 486 / 488 (99%)
 - **Reached SDD:** 488 / 488 (100%)
 - **Reached SDS:** 488 / 488 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (104)
+### TP (92)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -46,8 +46,6 @@
 | `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_RPT_002` | `trades.csv` SHALL be UTF-8, comma-separated, with a documented colum… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_RPT_003` | `manifest.json` SHALL carry: `config_hash` (SHA-256 of the canonical-… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -56,11 +54,8 @@
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_RPT_001` | Bit-identical artefact replay: identical `(config_hash, seed, start_a… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_CLI_001` | `cli.py.main(argv)` SHALL be the single CLI entry. Each subcommand ha… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_CLI_002` | The `trading-bot` console script SHALL be registered via `pyproject.t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_HOV_001` | `institutional/hedge_overlay/` SHALL import from `models`, `portfolio… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_HOV_002` | `HedgeOverlay.size` SHALL check `phase < 6` **before** reading `curre… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_HOV_003` | `compute_portfolio_beta` SHALL be a pure function: no rolling-state c… | SDD | · | ✓ | ✓ | · | · |
@@ -83,9 +78,6 @@
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_RPT_001` | `write_report` SHALL refuse to overwrite an existing populated direct… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_RPT_002` | `render_trades_csv` row order SHALL be `sorted(trades, key=lambda t:… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_RPT_003` | `manifest.json` SHALL carry exactly the seven keys: `config_hash`, `s… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_005` | Kill-switch tests SHALL cover every trigger code (financial, strategy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_006` | Backtest reproducibility SHALL be asserted by running each shipped st… | SDD | · | ✓ | ✓ | · | · |
@@ -96,8 +88,6 @@
 | `REQ_SDD_WEB_008` | `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_003` | The safety layer SHALL act as a veto over execution; every call to `B… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_004` | The runtime SHALL be a single-process event-driven loop; the same loo… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_CLI_001` | `trading_system/cli.py` SHALL be a thin argparse dispatcher. Each sub… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_CLI_002` | The `trading-bot` console script SHALL be registered via `pyproject.t… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_CRS_004` | Behavioral defaults (preferring stocks, rejecting marginal trades, bl… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_HOV_001` | `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -107,8 +97,6 @@
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_RPT_001` | `analytics/report.py` SHALL sit at L7 alongside `dashboard/`. The pac… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_RPT_002` | `write_report(result, *, config_hash, out_dir, seed, start_at, end_at… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | · |
@@ -131,7 +119,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (61)
+### CODE (59)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -145,7 +133,6 @@
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_F_RPT_001` | Every backtest run SHALL emit a versioned report directory at `var/re… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_001` | Per-phase max drawdown | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_002` | Single-asset exposure cap | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_003` | Correlation monitoring | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -157,7 +144,6 @@
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_O_004` | The package SHALL register a `trading-bot` console script via `pyproj… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_006` | Single-day loss kill-switch threshold SHALL default to 5% of after-ta… | SDD | · | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_007` | Rapid-decline detection SHALL trip on a ≥10% drawdown over 5 trading… | SDD | · | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_008` | Correlation guard SHALL use 60-day rolling Pearson correlation betwee… | SDD | · | ✓ | ✓ | ✓ | · |
@@ -197,7 +183,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (321)
+### TEST (335)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -312,6 +298,9 @@
 | `REQ_F_RGM_004` | The system SHALL define a `TransitionTracker` that consumes successiv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RGM_005` | Each confirmed `TransitionEvent` SHALL raise a `KillSwitchTrigger(cat… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RGM_006` | `RegimeConfig` SHALL carry the parameters enumerated in REQ_F_RGM_002… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RPT_001` | Every backtest run SHALL emit a versioned report directory at `var/re… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RPT_002` | `trades.csv` SHALL be UTF-8, comma-separated, with a documented colum… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_RPT_003` | `manifest.json` SHALL carry: `config_hash` (SHA-256 of the canonical-… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCR_001` | EU dividend screener criteria | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCR_002` | Scored ranking output | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCT_001` | The system SHALL ship a sector rotator under `wealth_ops/sector_rotat… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -360,12 +349,14 @@
 | `REQ_NF_QNT_002` | Hypothesis-result determinism: identical `(hypothesis, dataset, seed)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_REP_001` | Strategy reproducibility | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_RGM_001` | Replay determinism: for identical bar history + identical `RegimeConf… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_RPT_001` | Bit-identical artefact replay: identical `(config_hash, seed, start_a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_001` | The repository SHALL deliver a runnable Python project with no pseudo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_002` | `main.py` SHALL demonstrate end-to-end: connect (mock or selected bro… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_003` | Starting capital, broker selection, and phase thresholds SHALL be rea… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_O_004` | The package SHALL register a `trading-bot` console script via `pyproj… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ACC_001` | `Account` SHALL be a `@dataclass(frozen=True, slots=True)` with the e… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate `sorted(self._accounts)` an… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ACC_003` | `TaxModel.apply_realized(gain, position_meta)` SHALL return `Ok(gross… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -401,6 +392,8 @@
 | `REQ_SDD_CFG_001` | Default tax rate SHALL be `0.30` in `tax.yaml`. *Derives from: REQ_F_… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_CFG_002` | Default trade-gate multiplier SHALL be `5` in `tax.yaml`. *Derives fr… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_CFG_003` | Default phase boundaries SHALL be `[3000, 10000, 50000, 200000, 10000… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_CLI_001` | `cli.py.main(argv)` SHALL be the single CLI entry. Each subcommand ha… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_CLI_002` | The `trading-bot` console script SHALL be registered via `pyproject.t… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_DAT_001` | `Order` and `Position` SHALL carry a non-optional `StopLoss` field; c… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_DAT_004` | `RegistryEntry` SHALL store `(strategy_id, git_sha, config_hash, seed… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_DAT_005` | `Trade.fees` SHALL be the executed fee amount returned by the adapter… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -455,6 +448,9 @@
 | `REQ_SDD_RGM_003` | `TransitionTracker` SHALL be the single mutable element of `regime/`.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RGM_004` | Every `TransitionEvent` SHALL be paired with a `safety.SafetyLayer.ra… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RGM_005` | `TransitionRepository` SHALL persist every emitted `TransitionEvent`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RPT_001` | `write_report` SHALL refuse to overwrite an existing populated direct… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_RPT_002` | `render_trades_csv` row order SHALL be `sorted(trades, key=lambda t:… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_RPT_003` | `manifest.json` SHALL carry exactly the seven keys: `config_hash`, `s… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_SCT_001` | `RegimeSectorBias.table` weights SHALL sum to `1.0 +/- 1e-9` per regi… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_002` | `SectorRotator.evaluate(state, phase)` SHALL short-circuit to `()` wh… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_003` | `SectorTaxonomy.validate(sector)` SHALL return `Err("data:unknown_sec… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -477,6 +473,8 @@
 | `REQ_SDS_ARC_006` | Time SHALL be abstracted via a `Clock` interface; no module outside `… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CFG_001` | Configuration SHALL be split across eight YAML files (`system`, `phas… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CFG_002` | Schema validation SHALL run before any decisioning module initializes… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_CLI_001` | `trading_system/cli.py` SHALL be a thin argparse dispatcher. Each sub… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_CLI_002` | The `trading-bot` console script SHALL be registered via `pyproject.t… | SDS | ✓ | · | ✓ | · | ✓ |
 | `REQ_SDS_CRS_001` | All logs SHALL be JSON-line records with categories (`trade`, `decisi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CRS_003` | The strategy registry SHALL store, for every validated entry: code re… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_DAT_001` | `data/yfinance/` SHALL sit at L2 alongside `MockProvider`; runtime mo… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -511,6 +509,8 @@
 | `REQ_SDS_RAT_001` | The rationale SHALL flow through the trade-decision pipeline as each… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_001` | `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` co… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | · | ✓ | ✓ |
+| `REQ_SDS_RPT_001` | `analytics/report.py` SHALL sit at L7 alongside `dashboard/`. The pac… | SDS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_SDS_RPT_002` | `write_report(result, *, config_hash, out_dir, seed, start_at, end_at… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_SCT_001` | `wealth_ops/sector_rotator/` SHALL sit at L4 alongside `strategies/`;… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_002` | The phase engine SHALL be the single authority that activates the rot… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_003` | Holding-period and rotation-cap state SHALL live on the rotator's fro… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

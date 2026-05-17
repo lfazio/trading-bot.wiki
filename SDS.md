@@ -1205,6 +1205,150 @@ algorithms are deferred to the SDD.
 
 ---
 
+### 3.36 `trading_system/webapp/` — L7 — FastAPI webapp (CR-017)
+- **Purpose:** opt-in graduation of the CR-004 stdlib
+  `webui/` HTTP surface to a **FastAPI + uvicorn + pydantic**
+  application paired with a **server-rendered HTMX frontend**.
+  The webapp exposes every CR-004 Phase A + Phase B endpoint
+  route-for-route + a Jinja2-templated browser dashboard +
+  SSE live-state push + auto-generated OpenAPI docs.
+- **Placement:** L7 alongside `webui/`, `accounts/`, and
+  `main.py`. Two webapp surfaces coexist: CR-004 stdlib (default,
+  zero deps) + CR-017 FastAPI (opt-in via
+  `config/webapp.yaml`'s `enabled: true` flag + the
+  `[webapp]` pip extra). Operators who don't want the heavy deps
+  keep the stdlib path; the FastAPI path is for operators who
+  want a modern dashboard.
+- **Sub-components:**
+  - `app.py` — `create_app(config) -> FastAPI`. Builds the
+    FastAPI application with `lifespan` for startup/shutdown
+    hooks (warm caches; close persistence connections cleanly).
+  - `routers/api/` — one router per concern matching the CR-004
+    routes: `live_state.py`, `summary.py`, `registry.py`,
+    `backtests.py`, `improvement_reports.py`. Every route
+    returns a Pydantic response model and serialises via
+    `model_dump_json(sort_keys=True)` so REQ_NF_WEB_002 +
+    `REQ_NF_FAS_001` byte-identical-replay holds.
+  - `routers/views/` — HTMX-driven page handlers returning
+    `HTMLResponse` from Jinja2 templates. Pages: `dashboard.html`
+    (main `/`), `equity_curve.html` (`/equity-curve/{run_id}`),
+    `registry.html`, `backtests.html`. Each template uses
+    HTMX `hx-get` / `hx-post` for interactivity + `hx-sse` for
+    the live-state push channel.
+  - `templates/` — Jinja2 templates. Single shared `base.html`
+    with the navigation chrome; per-page partials extend it.
+    Templates SHALL NOT import Python modules; data is passed
+    in via FastAPI's `templates.TemplateResponse(...)`.
+  - `static/` — `htmx.min.js` (bundled offline), optional
+    `tailwind.css`, the equity-curve PNG renderer's output
+    cache. No node_modules; no build step.
+  - `sse.py` — `live_state_stream(request) -> EventSourceResponse`
+    (via `sse-starlette`). Emits an event per portfolio tick;
+    event id is the monotonic `as_of` ISO-8601 timestamp so
+    HTMX `hx-sse` can resume after disconnect.
+  - `auth_deps.py` — FastAPI dependency-injection wrappers
+    around `AccountScopedTokenVerifier`. Two dependencies:
+    `require_account_token` (accepts Bearer or cookie session)
+    + `require_household_token`. Cookie session SHALL set
+    `HttpOnly` + `Secure` + `SameSite=Strict` + a short TTL
+    matching the existing token expiry.
+  - `job_queue.py` — Protocol-shaped queue + `InProcessJobQueue`
+    v1 implementation. `submit(job_spec) -> Result[JobId, str]`
+    returns an opaque job id; `status(job_id) -> Option[JobState]`
+    polls; `stream(job_id) -> AsyncIterator[JobEvent]` feeds SSE.
+    Jobs run in a child process pool (concurrent.futures.ProcessPoolExecutor)
+    so REQ_NF_WEB_001 (HTTP crash SHALL NOT propagate to trading)
+    holds — the FastAPI worker process is distinct from the job
+    workers.
+  - `lifespan.py` — async context manager wired into FastAPI's
+    `lifespan` hook. Opens the persistence read connections + the
+    JobQueue worker pool on startup; closes them on shutdown.
+  - `schemas.py` — pydantic v2 request/response models. Decimal
+    fields SHALL be serialised as strings (`json_encoders =
+    {Decimal: str}`); datetimes as ISO-8601 with timezone.
+  - `health.py` — `GET /health` returns `{"status": "ok",
+    "as_of": <iso8601>, "version": <git_sha>}`. The container's
+    `HEALTHCHECK` directive consumes this endpoint.
+- **Configuration:** new 18th YAML `config/webapp.yaml`
+  (REQ_SDS_CFG_001 amended) with `enabled: false` default,
+  `host`, `port` (default 8000), `tls_cert_path` / `tls_key_path`
+  optional, `session_secret_key`, `session_ttl_seconds`,
+  `job_workers` (default 2).
+- **Boundaries:** import-graph audit forbids
+  `trading_system.webapp.*` from importing
+  `trading_system.execution.*` / `safety.*` / `risk.*` /
+  `strategy_lab.*` — the FastAPI surface reads through CR-008
+  repositories + the CR-006 `AccountRegistry` + the existing
+  promotion entry, never inlines decisioning code.
+- **Persistence:** reuses CR-008 repositories (every read
+  endpoint is a repository query); the JobQueue persists
+  job headers through `BacktestResultRepository` so a process
+  restart resumes pending work.
+- **Determinism:** REQ_NF_FAS_001 — every CR-004 invariant
+  holds: read-response determinism via canonical Pydantic
+  serialisation; child-process isolation via the ProcessPoolExecutor;
+  import-graph audit catches reach into decisioning modules.
+- **Covers:** REQ_F_FAS_001..006, REQ_NF_FAS_001.
+
+---
+
+### 3.37 `Dockerfile` + `compose.yaml` — root — Container deployment (CR-017)
+- **Purpose:** ship a reproducible container image so the
+  FastAPI webapp deploys with one `docker run` (or
+  `docker compose up`). The container is the production deploy
+  mechanism; `pip install` stays the local-dev path.
+- **Placement:** repository root — alongside `pyproject.toml`,
+  `README.md`. The image bundles the entire Python package + the
+  HTMX `static/` assets + the bundled fixtures so it runs offline.
+- **Sub-components:**
+  - `Dockerfile` — **multi-stage**. Stage 1 (`builder`): base
+    `python:3.12-slim-bookworm@sha256:<digest>`; installs
+    build deps (gcc, libssl-dev) via `apt-get`; runs `pip wheel
+    --no-deps --wheel-dir /wheels -e ".[webapp,reports]"` to
+    pre-compile every dependency into wheels. Stage 2
+    (`runtime`): same base image; `apt-get install` runtime deps
+    only (no compilers); `useradd --no-create-home --shell
+    /usr/sbin/nologin trading`; `COPY --from=builder /wheels
+    /wheels`; `pip install --no-index /wheels/*`; `COPY src/
+    /app/`; `WORKDIR /app`; `USER trading`; `EXPOSE 8000`;
+    `HEALTHCHECK CMD python -c "import urllib.request,sys;
+    sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health',
+    timeout=2).status==200 else 1)"`; `ENTRYPOINT ["uvicorn"]`;
+    `CMD ["trading_system.webapp.app:app", "--host", "0.0.0.0",
+    "--port", "8000"]`.
+  - `.dockerignore` — excludes `.git/`, `.venv/`, `var/`,
+    `__pycache__/`, `tests/`, `Documentations/`, `tools/` to
+    keep the build context lean (target < 50 MB).
+  - `compose.yaml` — one service (`webapp`) + one named volume
+    (`trading-data:/data` for `var/state.sqlite` +
+    `var/reports/`). Exposes 8000 → host; injects
+    `TRADING_BOT_CONFIG_DIR=/config` env var; bind-mounts a
+    `./config:/config:ro` for operator configs.
+  - `requirements.lock` — pip-tools / uv-generated lockfile
+    pinning every transitive dependency by version + SHA-256
+    hash; the Dockerfile installs from this exclusively (no
+    `[webapp]` resolution at build time).
+- **Configuration:** the container reads `config/system.yaml` etc.
+  from `$TRADING_BOT_CONFIG_DIR` (default `/config`). Operators
+  bind-mount their config directory at runtime.
+- **Boundaries:** the container SHALL NOT bake in operator
+  secrets (HMAC keys, broker credentials) — those are injected
+  via env vars or bind-mounted secret files at runtime. The
+  baked-in `static/` and `templates/` are immutable; runtime
+  modifications require a new image build.
+- **Persistence:** `compose.yaml`'s `trading-data` volume mounts
+  at `/data`; the persistence layer's SQLite database SHALL be
+  written there so it survives container restarts.
+- **Determinism:** REQ_NF_FAS_002 — `docker build` against the
+  same Dockerfile + `requirements.lock` + base-image digest
+  produces the same image digest (modulo build-time metadata).
+  CI builds the image on every push and asserts the resulting
+  digest equals the previous CI build's digest when no Dockerfile
+  / lockfile / source change touched the image surface.
+- **Covers:** REQ_F_FAS_007, REQ_NF_FAS_002.
+
+---
+
 ## 4. External Interfaces
 
 ### 4.1 `BrokerAdapter`
@@ -1630,6 +1774,15 @@ CR-016 cascade — operator entry point.
 - **REQ_SDS_CLI_001** — `trading_system/cli.py` SHALL be a thin argparse dispatcher. Each subcommand SHALL be implemented as a `(args: Namespace) -> int` callable that returns the process exit code. Subcommand handlers SHALL delegate to existing public entry points (`trading_system.main.run`, `tools.yfinance_recorder.record`, `trading_system.config.validate_all`) — they SHALL NOT inline decisioning code paths. *Derives from: REQ_O_004, REQ_SDS_ARC_001.* *V: T*
 - **REQ_SDS_CLI_002** — The `trading-bot` console script SHALL be registered via `pyproject.toml`'s `[project.scripts]`. Bad / missing subcommand SHALL print the usage banner + exit non-zero (REQ_SDS_CFG_002 fail-fast pattern). Each subcommand's flag list SHALL match the documented Quickstart guide byte-for-byte (TC_CLI_005). *Derives from: REQ_O_004.* *V: T, I*
 
+### 8.23 FastAPI webapp + container — `REQ_SDS_FAS`
+
+CR-017 cascade. Constrains the `trading_system/webapp/` sub-package introduced in §3.36 and the `Dockerfile` + `compose.yaml` introduced in §3.37.
+
+- **REQ_SDS_FAS_001** — `trading_system/webapp/` SHALL sit at L7 alongside `webui/` / `accounts/` / `main.py`. The package SHALL import only from `models`, `analytics`, `notifications.canonical`, the CR-008 repository Protocols, the CR-006 `AccountRegistry`, `accounts.token_verifier.AccountScopedTokenVerifier`, `result`, plus FastAPI + uvicorn + pydantic + jinja2 + sse-starlette + stdlib. It SHALL NOT import `execution`, `safety`, `risk`, `strategy_lab` directly — every read flows through repositories; the single mutation (registry promotion) flows through the existing CR-004 promotion entry. Import-graph audit (TC_FAS_010) catches violations. *Derives from: REQ_F_FAS_001, REQ_NF_FAS_001, REQ_F_WEB_007, REQ_SDS_ARC_001.* *V: T, I*
+- **REQ_SDS_FAS_002** — Pydantic response models SHALL serialise via `model_dump_json(sort_keys=True)` with `Decimal` ⇒ string + datetime ⇒ ISO-8601 + timezone. Two responses from the same `(account_id, as_of)` SHALL be byte-identical (REQ_NF_WEB_002 / REQ_NF_FAS_001). The HTTP envelope (request id, server-timestamp header) is the only allowed difference across replays — the response body SHALL be byte-identical. *Derives from: REQ_F_FAS_001, REQ_NF_FAS_001, REQ_NF_WEB_002.* *V: T*
+- **REQ_SDS_FAS_003** — The HTMX frontend SHALL be **server-rendered Jinja2 only** — no client-side JavaScript bundle beyond `htmx.min.js` shipped from `static/`. Templates SHALL be located under `trading_system/webapp/templates/`; static assets under `trading_system/webapp/static/`. No node_modules directory, no Vite / webpack / esbuild config, no `package.json` SHALL appear in the repository (audited by a structural test). The SSE channel SHALL use `text/event-stream` via `sse-starlette`; events SHALL be canonical-JSON payloads matching the equivalent REST endpoint shape. *Derives from: REQ_F_FAS_002, REQ_F_FAS_003.* *V: T, I*
+- **REQ_SDS_FAS_004** — The `Dockerfile` SHALL be multi-stage with a `builder` stage producing wheels into `/wheels` and a `runtime` stage installing exclusively from `/wheels` (`pip install --no-index /wheels/*`). The runtime base SHALL be `python:3.12-slim-bookworm` pinned by digest; ubuntu-based images SHALL NOT be used. The runtime image SHALL run as a non-root user; expose port 8000 only; include a `HEALTHCHECK` hitting `GET /health`; target ≤ 200 MB compressed. `requirements.lock` SHALL be the single source of pinned versions + SHA-256 hashes — `pip install` at build time SHALL use `--require-hashes`. *Derives from: REQ_F_FAS_007, REQ_NF_FAS_002.* *V: T, A*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1689,5 +1842,6 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `6cd233b`     | Re-approved (CR-014 cascade Phase 2 — full Phase-5 cascade: §3.28 added — `data/fundamentals/` at L2 alongside `data/yfinance/`. Sub-components: `csv_provider` (CSVFundamentalsProvider: loads + validates + freezes a snapshot on construction; only `fundamentals()` is supported — every other MarketDataProvider method returns `Err("data:not_supported:csv_only")`; `refresh()` is the only mutation hook), `composite` (CompositeFundamentalsProvider: tries delegates in registration order, returns first Ok or LAST Err so the operator sees the most-specific reason), `config` (FundamentalsConfig frozen via `load_or_exit`; defaults when absent). Config: 13th YAML `config/fundamentals.yaml` (REQ_SDS_CFG_001 amended) — csv_path + max_age_days (default 547). Seed: `data/seed_fundamentals.csv` ships ~50 EU dividend stocks; `tools/fundamentals_csv_template.py` emits a stub. Persistence: CR-008's `FundamentalsRepository` slot is the long-term home; v1 CSV path stays canonical for replay. New `REQ_SDS_FND_001` in §8.15: L2 placement + Protocol satisfaction + no-direct-CSV-import rule + frozen deterministic-iteration mapping. SRS REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001. SDS gate to SDD reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `92f909f`     | Re-approved (CR-013 cascade Phase 2 — full Phase-5 cascade: §3.27 added — `regime/` at L3 alongside `phase_engine/` / `capital_flow/`. Sub-components: `detector` (pure function over bars + RegimeConfig; public RULE_ORDER constant for tie-break observability), `transition` (single mutable cursor; persistable via CR-008), `config` (frozen RegimeConfig with documented defaults), `bar_source` (Protocol with SyntheticEUComposite default — no extra data dep). Wiring: main loop calls detector.evaluate after market-data ingestion; sector rotator + structured-products + risk-engine regime gate consume the result; TransitionTracker.observe emits TransitionEvent into `safety.SafetyLayer.raise_trigger` with no Protocol changes. Config: 12th YAML `config/regime.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `TransitionRepository` slot reserved; migration 0002_regime.sql lands in the implementation slice. New `REQ_SDS_RGM_001..002` in §8.14: sole runtime regime source — consumers receive `MarketRegime` as input not computed (REQ_SDS_RGM_001); pure-function detector + persistable transition cursor (REQ_SDS_RGM_002). SRS REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001. SDS gate to SDD reopens for the regime cascade only. |
 | 2026-05-17 | Laurent Fazio  | wiki against `8c1f96f`     | Re-approved (CR-016 cascade Phase 2 — MVP Hardening: §3.34 added — `analytics/report.py` at L7 alongside `dashboard/`. Sub-components: `report` (the `write_report` entry), `trades_csv` (pure CSV renderer with `(at, instrument_id)` sort key), `equity_chart` (matplotlib PNG + base64-embedded HTML wrapper), `summary_json` + `manifest_json` (canonical-JSON writers via `notifications.canonical.canonical_json_line`). Import-graph: `models` / `backtesting.result` / `analytics` / `notifications.canonical` / `result` + matplotlib + stdlib only — no `execution` / `safety` / `strategy_lab` / `risk` / `webui` reach. §3.35 added — `trading_system/cli.py` at L7. Subcommands (`backtest` / `record-data` / `validate-config`) delegate to existing public entry points (`main.run` / `tools.yfinance_recorder.record` / `config.validate_all`). Plumbing only — no new decisioning code path (REQ_O_004 invariant). New `REQ_SDS_RPT_001..002` in §8.21: L7 placement + closed import-graph; pure `write_report` with byte-identical replay + protective `webui:report_dir_exists` Err. New `REQ_SDS_CLI_001..002` in §8.22: thin argparse dispatcher delegating to existing entry points; console script registered via `[project.scripts]`. SRS REQs covered: REQ_F_RPT_001..003, REQ_NF_RPT_001, REQ_O_004. SDS gate to SDD reopens for the MVP-Hardening cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-17 | Laurent Fazio  | wiki against `<this commit>` | Re-approved (CR-017 cascade Phase 2 — FastAPI webapp + container: §3.36 added — `trading_system/webapp/` at L7 alongside `webui/` / `accounts/` / `main.py`. Sub-components: `app` (FastAPI app factory + lifespan), `routers/api/` (one router per CR-004 concern; Pydantic responses serialise via `model_dump_json(sort_keys=True)` with Decimal-as-string for REQ_NF_FAS_001 byte-identical replay), `routers/views/` (HTMX page handlers returning `HTMLResponse` from Jinja2 templates — dashboard / equity-curve / registry / backtests), `templates/` (Jinja2 base + per-page partials; **no node_modules**), `static/` (bundled `htmx.min.js` + optional Tailwind CDN CSS; offline-self-contained), `sse` (Server-Sent Events for the dashboard live-state push via `sse-starlette`; event id = monotonic `as_of` so HTMX `hx-sse` resumes after disconnect), `auth_deps` (FastAPI DI wrappers around `AccountScopedTokenVerifier`; Bearer + HTTP-only Secure SameSite=Strict cookie sessions), `job_queue` (Protocol-shaped queue + `InProcessJobQueue` v1 running jobs in a ProcessPoolExecutor so REQ_NF_WEB_001 child-process isolation holds under FastAPI), `lifespan` (async context manager for startup/shutdown), `schemas` (Pydantic v2 request/response models), `health` (`/health` for the container HEALTHCHECK). §3.37 added — `Dockerfile` + `compose.yaml` at repo root. Multi-stage Dockerfile (builder ⇒ runtime) on `python:3.12-slim-bookworm` digest-pinned base; non-root `trading` user; port 8000 only; HEALTHCHECK on `/health`; ≤ 200 MB compressed; `requirements.lock` is the single source of pinned versions + SHA-256 hashes — `pip install --require-hashes`. `compose.yaml` defines the `webapp + persistence-volume` topology. **Ubuntu-based images SHALL NOT be used** (deliberately tighter footprint). Config: new 18th YAML `config/webapp.yaml` (REQ_SDS_CFG_001 amended) with `enabled: false` default. Wiring: import-graph audit (TC_FAS_010) forbids `trading_system.webapp.*` from importing `execution` / `safety` / `risk` / `strategy_lab` — every read flows through CR-008 repositories; the single mutation (registry promotion) flows through the existing CR-004 entry. New `REQ_SDS_FAS_001..004` in §8.23: L7 placement + closed import-graph (REQ_SDS_FAS_001); Pydantic canonical-JSON serialisation for byte-identical replays (REQ_SDS_FAS_002); HTMX server-rendered Jinja2 only — no node_modules / Vite / package.json (REQ_SDS_FAS_003); multi-stage Dockerfile on `python:3.12-slim-bookworm` digest-pinned + non-root + HEALTHCHECK + `--require-hashes` (REQ_SDS_FAS_004). SRS REQs covered: REQ_F_FAS_001..007, REQ_NF_FAS_001..002. SDS gate to SDD reopens for the FastAPI + container cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-16 | Laurent Fazio  | wiki against `7b4f2d9`     | Re-approved (CR-012 cascade Phase 2 — design-only, code Phase 6: §3.33 added — `institutional/hedge_overlay/` at L4 alongside `wealth_ops/sector_rotator/` / `wealth_ops/fx_hedger/`. Sub-components: `exposure` (pure `compute_portfolio_beta`; categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs), `overlay` (pure `HedgeOverlay.size`; phase gate first; at most one OverlayProposal per call; in-band beta returns `Ok(())`), `policy` (frozen OverlayPolicy with hard ≤ 10% max_overlay_pct ceiling per REQ_F_CAP_011), `instruments` (frozen `IndexFuturePosition` + `OverlayPositionState` StrEnum + frozen `OverlayProposal`), `ledger` (append-only OPEN→CLOSED cursor + deterministic mark formula + tax accessors), `errors` (closed `OverlayError` set). v1: index futures only (linear delta); EUR-denominated overlays only (CR-011 coordination deferred); EuroSTOXX 50 benchmark; 60-day rolling beta matching REQ_F_RSK_003's correlation-guard window. Config: 17th YAML `config/hedge_overlay.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `OverlayLedgerRepository` slot via migration `0006_overlay.sql` (mirrors CR-011's `FXHedgeLedgerRepository`); `institutional.overlay_archive: memory | persistence` toggle. New `REQ_SDS_HOV_001..002` in §8.20: L4 placement + no `InstrumentClass.OVERLAY` extension + import-graph audit (REQ_SDS_HOV_001); pure `HedgeOverlay.size` with phase-gating-first + determinism (REQ_SDS_HOV_002). SRS REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001. SDS gate to SDD reopens for the hedge-overlay cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-16 | Laurent Fazio  | wiki against `2b84446`     | Re-approved (CR-007 cascade Phase 2 — design-only, code Phase 6/7: §3.32 added — `backtesting/monte_carlo/` at L5 alongside `backtesting/engine.py` / `backtesting/walk_forward.py`. Sub-components: `runner` (MonteCarloRunner; owns per-path RNG seeding via SHA-256-derived seeds; composes the existing deterministic engine — never modifies it), `generator` (MCGenerator Protocol + BlockBootstrapGenerator + GBMGenerator + RegimeStitchedGenerator closed set), `config` (frozen MCConfig with `n_paths ∈ [100, 100_000]` + RNGSeed NewType + categorised `mc:config_mismatch:<field>` validator), `result` (frozen MonteCarloResult — percentile maps with closed quintile keyset + monotonicity invariant + KS trip rate + config_hash for CR-008 join), `errors` (MonteCarloError category set). Wiring: import-graph audit forbids reaching `risk/` / `execution/` / `safety/`; only the public `Backtest` surface + CR-013 RegimeDetector + `MarketDataProvider` Protocol are dependencies. Meta-loop hook: `strategy_lab/loop_controller.py` consumes the runner as an optional post-walk-forward step rejecting candidates whose 5th-percentile drawdown exceeds the phase-floor cap (REQ_F_MCS_005 strict-improvement extension). Config: 16th YAML `config/monte_carlo.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `MonteCarloResultRepository` slot keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New `REQ_SDS_MCS_001..004` in §8.19: L5 placement + no `engine.py` modification (REQ_SDS_MCS_001); per-path RNG seeding via documented SHA-256 derivation (REQ_SDS_MCS_002); MonteCarloResult percentile maps with closed quintile keyset + monotonicity invariant (REQ_SDS_MCS_003); MCGenerator Protocol single-method surface — `generate(historical_bars, *, seed, n_steps) -> Result` (REQ_SDS_MCS_004). SRS REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001. SDS gate to SDD reopens for the Monte-Carlo cascade only — all prior groups remain at their previously-approved revisions. |

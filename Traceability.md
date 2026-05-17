@@ -6,23 +6,16 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 335 / 508 (65%)
-- **Reached CODE:** 394 / 508 (77%)
-- **Reached TP:** 506 / 508 (99%)
+- **Reached TEST:** 352 / 508 (69%)
+- **Reached CODE:** 411 / 508 (80%)
+- **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
 - **Reached SRS:** 508 / 508 (100%)
 
 ## Requirements by Status
 
-### SDD (2)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
-| `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
-
-### TP (112)
+### TP (97)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -47,12 +40,6 @@
 | `REQ_F_HOV_003` | `HedgeOverlay.size(*, portfolio, current_beta, policy, phase) -> Resu… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_HOV_004` | `OverlayPolicy(target_beta, target_vol, beta_band, hedge_ratio, rebal… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_HOV_005` | Overlay positions SHALL live in a separate `OverlayLedger` (NOT in `P… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_MCS_001` | The system SHALL ship a `backtesting/monte_carlo/` module containing… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_MCS_002` | Path generation SHALL be reached through an `MCGenerator` Protocol wi… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_MCS_003` | `MCConfig(generator, n_paths, seed, block_length, gbm_params, regime_… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
@@ -62,7 +49,6 @@
 | `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_FAS_001` | `trading_system/webapp/` SHALL import only from `fastapi`, `uvicorn`,… | SDD | · | ✓ | ✓ | · | · |
@@ -80,12 +66,6 @@
 | `REQ_SDD_IMP_002` | Each module SHALL declare an `__all__` listing its public surface; sy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_003` | The dependency graph between top-level packages SHALL be acyclic; an… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_004` | Each module's package docstring SHALL list the SRS / SDS / SDD requir… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_MCS_001` | `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `b… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_MCS_002` | `MonteCarloRunner` SHALL compose the public `Backtest` surface via an… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_MCS_003` | Per-path RNG seeding SHALL implement exactly: `seed_for_path(seed: RN… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_MCS_004` | `MonteCarloResult.__post_init__` SHALL panic with `RuntimeError("mc:p… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_MCS_005` | `MCConfig.__post_init__` SHALL enforce the closed validator set: `n_p… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_MCS_006` | `MonteCarloResultRepository` (CR-008 slot — Phase-6 follow-up) SHALL… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_001` | Type names SHALL be `PascalCase`; function and variable names SHALL b… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
@@ -112,8 +92,6 @@
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_HOV_001` | `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_HOV_002` | `HedgeOverlay.size` SHALL be a pure function: the only mutable state… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_MCS_001` | `backtesting/monte_carlo/` SHALL sit at L5 between `backtesting/engin… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_MCS_002` | Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
@@ -203,7 +181,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (335)
+### TEST (352)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -262,6 +240,12 @@
 | `REQ_F_FXH_004` | `HedgePolicy(threshold_pct, target_hedge_ratio, rebalance_frequency)`… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FXH_005` | FX hedge positions SHALL live in a separate `FXHedgeLedger` (NOT in `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_FXH_006` | FX hedge P&L SHALL be tax-treated as a separate line item under REQ_C… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_001` | The system SHALL ship a `backtesting/monte_carlo/` module containing… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_002` | Path generation SHALL be reached through an `MCGenerator` Protocol wi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_003` | `MCConfig(generator, n_paths, seed, block_length, gbm_params, regime_… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_001` | Configurable milestone list | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_002` | Milestone validation conditions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_003` | Gradual scaling at milestone | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -362,6 +346,7 @@
 | `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -436,6 +421,12 @@
 | `REQ_SDD_FXH_004` | `FXHedgeLedger.open(proposal, *, entry_fx_rate, opened_at)` SHALL app… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FXH_005` | `mark(forward, current_fx_rate)` SHALL be a pure function returning `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_MCS_001` | `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `b… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_002` | `MonteCarloRunner` SHALL compose the public `Backtest` surface via an… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_MCS_003` | Per-path RNG seeding SHALL implement exactly: `seed_for_path(seed: RN… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_004` | `MonteCarloResult.__post_init__` SHALL panic with `RuntimeError("mc:p… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_005` | `MCConfig.__post_init__` SHALL enforce the closed validator set: `n_p… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_006` | `MonteCarloResultRepository` (CR-008 slot — Phase-6 follow-up) SHALL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_001` | Notification payloads SHALL be `@dataclass(frozen=True, slots=True)`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -507,6 +498,10 @@
 | `REQ_SDS_FXH_001` | `wealth_ops/fx_hedger/` SHALL sit at L3 inside `wealth_ops/` alongsid… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FXH_002` | `compute_fx_exposure` and `FXHedger.propose_hedges` SHALL be pure fun… | SDS | ✓ | · | · | ✓ | ✓ |
 | `REQ_SDS_INT_002` | The `MarketDataProvider` interface SHALL specify `bars`, `latest`, `d… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_MCS_001` | `backtesting/monte_carlo/` SHALL sit at L5 between `backtesting/engin… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_MCS_002` | Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | ✓ |
+| `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_MOD_005` | `capital_flow/` SHALL expose an "equity excluding injections" series… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_006` | Every concrete strategy SHALL implement a single `evaluate(state) ->… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_008` | Structured products that cannot be decomposed into equity-equiv expos… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

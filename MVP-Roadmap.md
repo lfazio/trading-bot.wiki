@@ -186,7 +186,7 @@ already in the `dev` extra (transitively via `pandas`).
 - Integration test writing a fresh report + asserting the four
   files exist + the manifest's `config_hash` is stable.
 
-**REQ refs:** new — proposed `REQ_F_RPT_001..003` (CR-024
+**REQ refs:** new — proposed `REQ_F_RPT_001..003` (CR-016
 follow-up; see §5).
 
 ### MVP-5 — `trading-bot` CLI entry point (1 day)
@@ -348,7 +348,7 @@ verification pass + the prior Phase-6 Phase-B audit
   reuse existing REQs. The two proposed new REQ ids
   (`REQ_F_RPT_001..003`, `REQ_O_004`) would land via small SRS /
   SDS / SDD / Test-Plan amendments (~2 days total cascade work);
-  acceptable to fold into CR-024 (proposed new CR for this MVP
+  acceptable to fold into CR-016 (proposed new CR for this MVP
   effort).
 - **It does not unblock CR-006 / CR-007 / CR-012 runtime wiring.**
   Those remain Phase B follow-ups. MVP-v1 keeps the
@@ -358,12 +358,12 @@ verification pass + the prior Phase-6 Phase-B audit
 
 ## 7. Recommendation
 
-**Accept this roadmap as CR-024.** Sequence MVP-v1 first; ship
+**Accept this roadmap as CR-016.** Sequence MVP-v1 first; ship
 MVP-v2 / v3 / v4 / v5 in subsequent operator-approved batches.
 
 Concrete next action if approved:
 
-1. Open CR-024 in `Documentations/Change-Requests.md` ("MVP
+1. Open CR-016 in `Documentations/Change-Requests.md` ("MVP
    Hardening — operator-usable v1").
 2. Land MVP-1 (bundled fixtures) first — it unblocks every later
    item AND fixes the immediate network-failure mode that

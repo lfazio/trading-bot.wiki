@@ -39,14 +39,16 @@ and approved before the next begins.
   doesn't consume real data, no CLI subcommands, no actionable
   output artifacts, no curated universes). Defines a 6-item
   MVP-v1 critical path (~5–8 days) + MVP-v2..v5 follow-ups.
-  Pending operator approval as CR-024.
+  Pending operator approval as CR-016.
 - **[User-Manual](User-Manual)** — getting-started guide for new
   operators / developers. Walks through prerequisites,
   installation, the bundled demo, configuration map, real-data
   backtests, output interpretation, strategy lifecycle,
   multi-account intro, operator-token + web-UI intro,
-  troubleshooting, and pointers to the deeper lifecycle docs. v0.1
-  draft alongside CR-001 + CR-004 Phase A.
+  troubleshooting, and pointers to the deeper lifecycle docs.
+  **v0.2 (verified pass — every command run against a real venv;
+  outputs quoted verbatim; two real bugs found + fixed during the
+  pass).**
 - **[Operations](Operations)** — operator runbook for live deployment.
   Covers kill-switch state machine, trigger taxonomy (financial /
   strategy / execution / integrity / household drawdown), the
@@ -98,6 +100,7 @@ to its section.
 | [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | ✅ Done | Shipped 2026-05-15 across 2 commits; 14 RGM REQs at TEST |
 | [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | ✅ Done | Shipped 2026-05-15; 10 FND REQs at TEST |
 | [CR-015](Change-Requests#cr-015--trade-rationale-audit-trail) | Trade rationale audit trail | ✅ Done | Shipped 2026-05-15; 9 RAT REQs at TEST |
+| [CR-016](Change-Requests#cr-016--mvp-hardening-operator-usable-v1) | MVP Hardening — operator-usable v1 | ⚪ Proposed (2026-05-17) | 6-item critical path (~5–8 days) to close the gap between "1609 tests pass" and "operator can use this": bundled offline yfinance fixtures, config-driven data provider in `main.py`, curated universe presets, actionable output artifacts (CSV / equity-curve.html / summary.json), `trading-bot` CLI entry point, Quickstart guide. See [MVP-Roadmap](MVP-Roadmap). |
 
 Legend: ⚪ Proposed · 🟡 Accepted (design-only, code Phase 6) · 🟢 Accepted (full cascade, code Phase 5) · 🔵 In-Progress · ✅ Done · 🔴 Rejected / Deferred.
 

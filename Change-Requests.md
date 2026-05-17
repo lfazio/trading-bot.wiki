@@ -2946,6 +2946,206 @@ exposes the lookup.
 
 ---
 
+## CR-016 — MVP Hardening (operator-usable v1)
+
+*Status:* **Proposed**
+*Proposed:* 2026-05-17 by Laurent Fazio
+*Last update:* 2026-05-17
+*Related approved REQs:* REQ_O_001 (runnable Python project; no
+missing modules), REQ_O_002 (`main.py` end-to-end demo), REQ_O_003
+(starting capital / broker / phase thresholds from config),
+REQ_F_DAT_001..010 (CR-009 yfinance cache contract), REQ_NF_DAT_001
+(cache is system-of-record for replays).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_RPT_001..003`
+(report artifacts — trades.csv / equity-curve.html / summary.json
++ manifest), `REQ_O_004` (operator CLI entry point `trading-bot`).
+*Source:* see [MVP-Roadmap](MVP-Roadmap) for the full proposal.
+
+### Motivation
+
+After running every command in
+[User-Manual](User-Manual) v0.1 against a real venv, the gap
+between "1609 tests pass" and "an operator can use this" became
+visible:
+
+- The yfinance recorder requires network. Air-gapped hosts +
+  first-time evaluators can't even produce a real-data cache. The
+  failure mode is opaque (`curl: (7) Failed to connect to
+  fc.yahoo.com`).
+- `main.py` always uses `MockMarketDataProvider`. Even if you
+  record a yfinance cache, the bundled demo ignores it.
+- No CLI subcommands. Every operator action requires
+  `python -m trading_system.<long.path> ...` invocations.
+- No actionable output. The demo prints a stdout summary; no CSV
+  trade log, no chart, no JSON for tooling integration.
+- No curated universe presets. The operator has to know EU
+  dividend tickers off the top of their head.
+- Persistence layer shipped (CR-008, 23 REQs at TEST) but not
+  wired into `main.py` — runs leave no durable state.
+- Strategy promotion requires a hand-written Python snippet
+  constructing a `Connection` + `RegistryRepository` + token.
+- A real bug surfaced — the documented `AccountScopedTokenVerifier`
+  snippet in §9.1 crashed because the default `_clock` returned a
+  naive `datetime`. Fixed in commit `8bde148`. The class of bug —
+  "documented operator-facing snippet has never actually been
+  run by anyone" — motivates this CR.
+
+What's shipped is excellent **library** infrastructure (474 REQs,
+1609 tests, full DO-178C cascade, four CRs at "Phase A
+implementation", every safety / audit / determinism invariant
+covered). But it's not yet a usable **application**.
+
+### Scope — MVP-v1 critical path
+
+Six contained items, ordered by dependency. Total effort estimate:
+**5–8 working days**. None of the items advance Phase 6 gate
+readiness; they are **perpendicular** plumbing closing the
+operator UX gap.
+
+| # | Item | Effort | Unblocks |
+|---|---|---|---|
+| MVP-1 | **Bundled offline yfinance fixtures.** 10–15 EU dividend tickers' worth of `1d` bars + dividend history checked into `data/yfinance-fixtures/<symbol>/<timeframe>.jsonl`. Wire the runtime to fall back when the operator's cache root is empty. `tools/yfinance_recorder.py --use-bundled-fixtures` skips the network entirely. | 1d | 2, 4 |
+| MVP-2 | **`main.py` consumes a config-driven data provider.** New `data:` section in `config/system.yaml` (`provider: mock \| yfinance`; `cache_root`; `bundled_fixtures`); `SystemConfig.data` field; factory in `main.py`. | 1d | 4 |
+| MVP-3 | **Bundled universe presets.** Three curated YAMLs (`eu-dividend-starter` ~10 stocks; `cac40` ~40 stocks; `eu-aristocrats` ~30+ stocks). `Universe` frozen dataclass + loader; `tools/yfinance_recorder.py --universe <name>` reads the preset + loops internally. | 0.5d | 4, 5 |
+| MVP-4 | **Actionable output artifacts.** `analytics/report.py` emits `var/reports/<timestamp>/{trades.csv, equity-curve.html, equity-curve.png, summary.json, manifest.json}`. Static HTML with embedded base64 PNG (no JS dependencies). Stable `manifest.config_hash` for replay verification. New `REQ_F_RPT_001..003`. | 2d | 6 |
+| MVP-5 | **`trading-bot` CLI entry point.** `[project.scripts]` in `pyproject.toml`; `trading_system/cli.py` with `argparse` subcommands (`backtest` / `record-data` / `validate-config` / `status` stretch). New `REQ_O_004`. | 1d | 6 |
+| MVP-6 | **Quickstart.md** (≤50 lines: three commands → equity-curve.html). Pre-recorded `var/reports/2024-baseline/` shipped so operators see expected output before running. Home.md link. | 0.5d | — |
+
+**Dependency map:**
+
+```
+MVP-1 ┐
+MVP-2 ┤
+MVP-3 ┴─► MVP-4 ┐
+                ├─► MVP-6
+MVP-3 ─► MVP-5 ─┘
+```
+
+Items 1, 2, 3 can run in parallel. Items 4 + 5 can run in parallel
+after 1+2+3 land. Item 6 closes the loop.
+
+### Target MVP-v1 operator path (≤5 minutes)
+
+```
+git clone --recurse-submodules <repo>
+cd trading-bot && make install
+trading-bot backtest --universe eu-dividend-starter \
+                     --start 2023-01-01 --end 2025-12-31
+open var/reports/<latest>/equity-curve.html
+cat var/reports/<latest>/trades.csv
+```
+
+No Python required. No manual data fetching. No editing `main.py`.
+
+### MVP-v2..v5 (out of scope for CR-016)
+
+Tracked in [MVP-Roadmap](MVP-Roadmap) §5 for sequencing post-CR-016:
+
+- **MVP-v2 — operator workflows (~5–7 days):** CR-006 runtime
+  wiring; CR-008 persistence wired into `main.py`; CR-004 webui
+  brought up by default; CR-001 `EmailNotificationChannel`.
+- **MVP-v3 — research workflow (~3–5 days):** CR-002
+  `loop_controller` step-0 hook; `trading-bot strategy {list,
+  promote, reject}` CLI; ImprovementReport.hypothesis_ids field
+  (REQ_F_QNT_005).
+- **MVP-v4 — live deployment readiness (~10–15 days):** live
+  broker adapter (XTB candidate per CR-021); CR-012 hedge overlay
+  implementation; CR-007 MC runner implementation;
+  REQ_F_ACC_004 / REQ_F_ACC_006 last two ACC REQs at CODE.
+- **MVP-v5 — production hardening (~5–10 days):** web-UI
+  child-process isolation (REQ_NF_WEB_001 kill-the-webui drill);
+  concrete email + WhatsApp adapters; persistence audit-row
+  schema; AnomalyAlert emitters; `config/webui.yaml` typed loader
+  (REQ_SDD_WEB_008); REQ_NF_NOT_003 privacy invariant
+  cross-cutting verification.
+
+### Affected artifacts
+
+- **SRS:** new `REQ_F_RPT_001..003` (report artifact contract —
+  CSV / HTML / JSON shape + manifest config_hash determinism);
+  `REQ_O_004` (operator CLI entry). Small amendment, no cascade
+  to other groups.
+- **SDS:** new section §3.x for `analytics/report.py`; new
+  section §3.y for `trading_system/cli.py`. Existing
+  `MarketDataProvider` Protocol used unchanged.
+- **SDD:** algorithms for the chart rendering (matplotlib PNG +
+  base64 embed); JSON manifest shape; CLI subcommand dispatch
+  table.
+- **Test Plan:** new TC group `TC_RPT_*` (report artifacts
+  bit-identical replay; CSV row-order determinism; manifest
+  config_hash stability); new `TC_CLI_*` group (each subcommand's
+  happy path + bad-args path).
+- **Code modules:** new `trading_system/analytics/report.py`,
+  `trading_system/cli.py`, `trading_system/data/universes.py`,
+  `data/universes/{eu-dividend-starter, cac40, eu-aristocrats}.yaml`,
+  `data/yfinance-fixtures/<symbol>/{1d, dividends}.jsonl`,
+  `Documentations/Quickstart.md`, `var/reports/2024-baseline/`
+  (pre-recorded shipped report).
+- **Bug fix already landed:**
+  `trading_system/accounts/token_verifier.py` default `_clock` now
+  returns a tz-aware UTC datetime (commit `8bde148`). Surfaced
+  during the User-Manual v0.2 verification pass.
+
+### Open questions
+
+1. **Fixture licensing.** Bundling ~15 MB of yfinance-derived
+   historical bars in the repo is the simplest path; the Yahoo
+   ToS allow this for non-commercial public-data use but worth a
+   5-minute review. Alternative: a CI-published artifact + a fetch
+   step that doesn't go through Yahoo's frontend. *Recommendation:
+   bundle the fixtures.*
+2. **Universe scope.** Three universes feels right for v1
+   (starter / CAC40 / EU aristocrats). The 10-ticker `starter`
+   set needs operator sign-off — recommended: ASML / Nestlé /
+   Roche / Novartis / Unilever / LVMH / TotalEnergies / Sanofi /
+   Schneider / Air Liquide.
+3. **Chart library.** Plain matplotlib is the minimum. Operators
+   may prefer plotly for an interactive chart. *Recommendation:
+   ship matplotlib in MVP-v1; revisit in MVP-v2 if operators
+   request interactivity.*
+4. **CLI vs Make.** Both? *Recommendation:* the new `trading-bot`
+   CLI is the primary operator interface; `Makefile` stays for
+   engineers and CI; user-facing `Makefile` targets delegate to
+   the CLI.
+5. **Live broker timeline.** MVP-v4 names XTB (per CR-021
+   candidate); no firm decision in the wiki yet. *Recommendation:*
+   hold this decision until MVP-v1 ships and the operator has
+   confidence the simulator is correct against real data.
+
+### Notes / discussion
+
+(2026-05-17, Laurent / Claude Code) This CR was surfaced by
+running every command in the User-Manual v0.1 draft against a
+real venv. The verification pass found:
+
+- The yfinance recorder failed with a `curl: (7)` network error.
+- The bundled demo runs 0 trades regardless of `--with-slippage`
+  because the synthetic mock-provider universe doesn't drive
+  signals through `CoreStrategy`'s entry filter in the demo's
+  date range.
+- A real production bug in `AccountScopedTokenVerifier` (default
+  `_clock` returned naive datetime — fixed in `8bde148`).
+
+The proposal **does not** advance Phase 6 gate readiness. The
+gate is about "is the architecture good enough to ship to
+production"; CR-016 is about "is the UX good enough to use it at
+all". Both matter, but the gate criteria from
+[Feature-Gap-Analysis-2026-05-16](Feature-Gap-Analysis-2026-05-16)
+are perpendicular to this CR.
+
+The proposal **does not** weaken any safety guarantee. Every
+gate, every invariant, every audit hook stays exactly as
+designed. MVP-v1 is thin connective tissue — wiring + presets +
+artifacts — over the existing implementation.
+
+The proposal **does not** require a full SRS / SDS / SDD / Test
+Plan cascade. Two small REQ groups (`REQ_F_RPT_*`, `REQ_O_004`)
+need landing via short amendments (~2 days total cascade work);
+that work folds into CR-016's design phase, scheduled before
+MVP-1 starts.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

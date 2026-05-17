@@ -6,8 +6,8 @@
 
 **Total requirements:** 474
 
-- **Reached TEST:** 317 / 474 (66%)
-- **Reached CODE:** 378 / 474 (79%)
+- **Reached TEST:** 320 / 474 (67%)
+- **Reached CODE:** 379 / 474 (79%)
 - **Reached TP:** 472 / 474 (99%)
 - **Reached SDD:** 474 / 474 (100%)
 - **Reached SDS:** 474 / 474 (100%)
@@ -22,7 +22,7 @@
 | `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | · |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | · | · |
 
-### TP (94)
+### TP (93)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -74,7 +74,6 @@
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | · | · |
@@ -121,7 +120,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (61)
+### CODE (59)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -133,7 +132,6 @@
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_F_NOT_003` | Every `KillSwitchEvent` payload SHALL continue to be delivered throug… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_001` | Per-phase max drawdown | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -183,11 +181,10 @@
 | `REQ_SDS_MOD_014` | `strategy_lab/` SHALL be offline-only; runtime modules SHALL import o… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_001` | Three states | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_005` | Execution anomaly triggers | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_S_KS_007` | Kill actions | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (317)
+### TEST (320)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -260,6 +257,7 @@
 | `REQ_F_MTO_008` | Regime evaluation | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_001` | The system SHALL define a `NotificationChannel` Protocol with one met… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_002` | Channels SHALL be selected from `config/notifications.yaml`; the runt… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_003` | Every `KillSwitchEvent` payload SHALL continue to be delivered throug… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_004` | A trade-approval gate SHALL be interposed between the per-account `Ri… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_005` | Approval responses SHALL be signed via the same HMAC scheme used by K… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_006` | A summary publisher SHALL deliver routine digests on `daily`, `weekly… | SRS | · | ✓ | ✓ | ✓ | ✓ |
@@ -413,6 +411,7 @@
 | `REQ_SDD_FXH_005` | `mark(forward, current_fx_rate)` SHALL be a pure function returning `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_001` | Notification payloads SHALL be `@dataclass(frozen=True, slots=True)`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL spawn one task per chann… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_005` | `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pu… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -505,6 +504,7 @@
 | `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_002` | Override priority | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_003` | Financial triggers | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_S_KS_007` | Kill actions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_008` | Degraded mode behavior | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_S_KS_009` | Recovery requires manual confirmation | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |

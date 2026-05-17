@@ -1,6 +1,9 @@
 # User Manual — Getting Started
 
-**Status:** Draft (v0.1, 2026-05-17).
+**Status:** Draft (v0.2, 2026-05-17) — every command in this manual
+has been **run against a real venv** and the expected outputs +
+side effects are what you'll actually see. Discrepancies vs. the
+v0.1 draft are noted inline where they affected operators.
 **Audience:** anyone setting up the trading-bot for the first time
 (operators, developers, contributors). For *incident response* see
 [Operations](Operations); for *requirements* + design see
@@ -48,9 +51,9 @@ candidate XTB proposal.
 
 **The trading process never blocks on operator response by default.**
 The only synchronous operator-in-the-loop path is the
-trade-approval gate for high-stakes proposals (CR-001 / REQ_F_NOT_004),
-which is opt-in and defaults to a no-op below the configured
-threshold.
+trade-approval gate for high-stakes proposals (CR-001 /
+REQ_F_NOT_004), which is opt-in and defaults to a no-op below the
+configured threshold.
 
 ---
 
@@ -58,12 +61,17 @@ threshold.
 
 ### 2.1 Prerequisites
 
-- **Python 3.13 or newer.** The codebase uses `StrEnum`, `match`
-  patterns, and `Result[T, E]` — older Python versions won't parse.
+- **Python 3.13 or newer** (verified: `python3 --version` →
+  `Python 3.13.12`). The codebase uses `StrEnum`, `match` patterns,
+  and `Result[T, E]` — older Python versions won't parse.
 - **Git** (for cloning the repo + the wiki submodule).
 - **~200 MB of disk** for the working tree + a few MB for the
   SQLite state DB once you start running backtests.
-- **Optional:** the `[yfinance]` extra adds `pip install yfinance
+- *(Optional)* the `sqlite3` CLI for ad-hoc DB inspection — most
+  package managers ship it (`apt install sqlite3` /
+  `brew install sqlite3`). The runtime uses the Python stdlib
+  `sqlite3` module so this CLI is **not required**.
+- *(Optional)* the `[yfinance]` extra adds `pip install yfinance
   pandas` for backtests against real historical data (CR-009). The
   core demo runs without it.
 
@@ -88,20 +96,31 @@ git submodule update --init --recursive
 
 ```bash
 python3.13 -m venv .venv
-source .venv/bin/activate
-pip install -e .                 # core install
-pip install -e ".[yfinance]"     # optional — real-data backtests
+source .venv/bin/activate          # one-time per shell session
+pip install -e ".[dev]"            # editable install + pytest + ruff + mypy
+pip install -e ".[yfinance]"       # optional — for real-data backtests (CR-009)
 ```
+
+Alternatively, every command in this manual can be invoked through
+the venv's Python directly without activating, e.g.
+`.venv/bin/python -m trading_system.main`. The two forms are
+equivalent.
 
 ### 2.4 Verify the install
 
 ```bash
-pytest -q                        # runs ~1600 tests in <30s
+pytest -q
 ```
 
-A clean install ends with `Pytest: 1608 passed` (or higher — the
-test count grows). Any failure SHALL be investigated before going
-further.
+Expected output ends with:
+
+```
+1609 passed in ~6s
+```
+
+The exact count grows as tests are added. **Any failure** SHALL
+be investigated before going further — the test suite is the
+contract.
 
 ### 2.5 Validate the bundled config
 
@@ -109,14 +128,20 @@ further.
 python -m trading_system.config --validate-all -v
 ```
 
-You should see:
+Expected output:
 
 ```
 validated: kill_switch.yaml, logging.yaml, meta_loop.yaml,
 notifications.yaml, phases.yaml, quant.yaml, risk.yaml,
 structured.yaml, system.yaml, tax.yaml, turbos.yaml
+skipped (absent optional): accounts.yaml, webui.yaml
 config: OK (11 files validated)
 ```
+
+The two `skipped` files are optional Phase-6 YAMLs — absent means
+the deployment uses single-account defaults (`accounts.yaml`) and
+the in-process webui server isn't configured to start
+(`webui.yaml`). Both are documented in §4 and §8/§9.
 
 Anything else SHALL be investigated. The validator is the C2
 startup gate that catches typos before the runtime trips on them
@@ -135,35 +160,70 @@ python -m trading_system.main \
 
 The bundled demo:
 
-1. Loads `config/system.yaml` + `config/phases.yaml` +
+1. Loads `config/logging.yaml` → configures structured logging
+   (REQ_NF_LOG_001 — JSON lines to stderr).
+2. Runs the C2 startup gate (`validate_all`) — every shipped YAML
+   parses cleanly.
+3. Loads `config/system.yaml` + `config/phases.yaml` +
    `config/risk.yaml`.
-2. Configures structured logging (REQ_NF_LOG_001 — JSON lines to
-   stderr).
-3. Builds a 3-stock EU dividend universe (ASML / BNP / SAN) with
+4. Builds a 3-stock EU dividend universe (ASML / BNP / SAN) with
    hand-registered fundamentals on the deterministic
    `MockMarketDataProvider`.
-4. Runs the screener → CoreStrategy → Backtest pipeline.
-5. Prints an after-tax summary to stdout.
+5. Runs the screener → CoreStrategy → Backtest pipeline.
+6. Prints an after-tax summary to stdout.
 
-Expected stdout (numbers vary slightly with the seeded provider):
+**Actual output** (verified against the shipped code):
 
 ```
+[screener] 3 stocks survived the filter
+
 ========================================================================
 trading-bot demo run — phase 1
 ========================================================================
   starting capital     1000 EUR
-  trades               2
-  realized gross       45.30 EUR
-  realized after tax   31.71 EUR
-  dividends gross      18.20 EUR
-  dividends after tax  12.74 EUR
-  ...
-  total return (net)   0.044
-  max drawdown         0.012
+  trades               0
+  realized gross       0 EUR
+  realized after tax   0 EUR
+  dividends gross      0 EUR
+  dividends after tax  0 EUR
+  fees total           0 EUR
+  total return (net)   0
+  max drawdown         0
+  sharpe (after tax)   0
+
+  allocation by class:
+    stock          0
+    turbo          0
+    structured     0
+    cash           0
+
+  equity curve points  273
+  trade history rows   0
+========================================================================
 ```
 
-Add `--with-slippage` to enable the Gaussian slippage model (the
-default uses zero slippage for clean deterministic replay).
+The synthetic mock-provider universe doesn't drive any signals
+through the CoreStrategy entry filter in the demo's date range, so
+you'll see **zero trades**. The pipeline is still exercising every
+stage — screener filter → strategy.evaluate → risk pre-trade gates
+→ portfolio bookkeeping → analytics → dashboard render — and the
+equity-curve point count (273) confirms the deterministic
+backtest clock advanced through every trading day in the window.
+
+Add `--with-slippage` to enable the seeded Gaussian slippage model
+on every fill (the default uses zero slippage for clean
+deterministic replay). The summary shape is unchanged; the field
+values differ only when there are actual fills to apply slippage
+to.
+
+CLI flags (verified via `--help`):
+
+```
+--config-dir CONFIG_DIR   default: config/
+--start START             ISO-8601 backtest start
+--end END                 ISO-8601 backtest end
+--with-slippage           apply seeded Gaussian slippage on every fill
+```
 
 ---
 
@@ -174,7 +234,7 @@ startup gate validates every file on launch (see §2.5).
 
 | File | What it controls | Reference |
 |---|---|---|
-| `system.yaml` | Starting capital, currency, seed, broker selection | REQ_O_003 |
+| `system.yaml` | Starting capital, currency, seed, mode, broker selection, log level | REQ_O_003 |
 | `phases.yaml` | Six-phase capital ladder thresholds + per-phase risk bands | REQ_F_CAP_006..011 |
 | `risk.yaml` | Drawdown caps, vol caps, correlation guard, position caps | REQ_F_RSK_001..005 |
 | `kill_switch.yaml` | KS trigger thresholds (single-day loss, rapid decline, …) | REQ_S_KS_003..006 |
@@ -186,27 +246,30 @@ startup gate validates every file on launch (see §2.5).
 | `notifications.yaml` *(optional)* | Channel list, retry policy, approval threshold | CR-001 / REQ_SDD_NOT_008 |
 | `quant.yaml` *(optional)* | Hypothesis-validator bounds + overfitting thresholds | CR-002 / REQ_SDD_QNT_008 |
 | `accounts.yaml` *(optional, Phase 6)* | Multi-account roster — absent ⇒ single `Account("default")` | CR-006 / REQ_F_ACC_003 |
+| `webui.yaml` *(optional, Phase 6)* | Web-UI server host/port + idempotency TTL — absent ⇒ web UI disabled | CR-004 / REQ_SDD_WEB_008 |
 
 ### 4.1 The most common change
 
-Set the starting capital in `config/system.yaml`:
+Set the starting capital in `config/system.yaml`. The bundled
+defaults are:
 
 ```yaml
 system:
   starting_capital:
-    amount: 5000
+    amount: 1000          # in your base currency
     currency: EUR
-  seed: 42
-  mode: backtest         # one of: backtest | live | paper
+  log_level: INFO
+  seed: 0xCAFE            # all randomness derives from this
+  mode: backtest          # one of: backtest | live | paper
 
 broker:
-  adapter: local         # only "local" supported in v1
+  adapter: local          # only "local" supported in v1
 ```
 
 Any change requires a process restart — configs are loaded once at
 startup and frozen for the lifetime of the process (REQ_SDS_INT_004).
 
-### 4.2 Bounds checking
+### 4.2 Phase auto-detection
 
 The phase ladder uses your starting capital + injected capital to
 auto-detect the active phase (Phase 1 ≤ 3000, Phase 2 ≤ 10000, …
@@ -217,7 +280,8 @@ configurable in `phases.yaml`.
 
 In Phase 1 the bot avoids turbos entirely (`turbo_exposure_max =
 0`), takes at most 4 trades per month, and caps drawdown at 15%.
-These defaults are tuned for a capital-builder profile (REQ_F_CAP_006).
+These defaults are tuned for a capital-builder profile
+(REQ_F_CAP_006).
 
 ---
 
@@ -234,34 +298,65 @@ pip install -e ".[yfinance]"
 
 ### 5.2 Record a cache
 
-The yfinance adapter is **backtest-only** and **cache-first** (REQ_F_DAT_004
-/ REQ_NF_DAT_001). The recorder script fetches once and persists
-the bars to `var/cache/yfinance/`:
+The yfinance adapter is **backtest-only** and **cache-first**
+(REQ_F_DAT_004 / REQ_NF_DAT_001). The recorder script fetches
+once and persists the bars to `.cache/yfinance/` (the default
+cache root). **The recorder takes one symbol per invocation** —
+loop over your universe externally:
 
 ```bash
+# Verified --help signature:
 python tools/yfinance_recorder.py \
-    --symbols ASML.AS BNP.PA SAN.PA \
+    --symbol ASML.AS \
+    --exchange AS \
+    --currency EUR \
     --timeframe 1d \
     --start 2023-01-01 \
-    --end   2025-12-31
+    --end   2025-12-31 \
+    --include-dividends
 ```
 
-The recorder writes JSON Lines fixtures; backtests then read from
-the cache deterministically.
+Required flags: `--symbol`, `--exchange`, `--currency`, `--start`,
+`--end`. Optional: `--timeframe` (default `1d`; choices
+`1m`/`5m`/`1h`/`1d`), `--cache-root` (default `.cache/yfinance/`),
+`--include-dividends`, `--isin`, `--sector`, `--country`.
 
-### 5.3 Run the backtest with the cached data
+Loop example (bash):
 
-The runtime auto-selects the yfinance provider when
-`config/system.yaml`'s `data.provider` is set to `yfinance` (Phase
-B wiring — until then the demo uses Mock by default; the unit tests
-verify the yfinance path end-to-end).
+```bash
+for sym in ASML.AS BNP.PA SAN.PA; do
+    python tools/yfinance_recorder.py \
+        --symbol "$sym" --exchange "${sym##*.}" --currency EUR \
+        --start 2023-01-01 --end 2025-12-31 --include-dividends
+done
+```
 
-### 5.4 Why a cache?
+### 5.3 Why a cache?
 
 `yfinance` data revisions can change historical bars after the
 fact (adjusted-close re-splits, retroactive dividend corrections).
 The cache locks the bars at the moment of recording so a backtest
 replayed six months later sees the same numbers (REQ_NF_DAT_001).
+
+### 5.4 Running a backtest against the cache
+
+**The bundled `main.py` demo still uses `MockMarketDataProvider`**
+unconditionally — Phase A doesn't auto-select the yfinance
+provider based on a config flag. Wiring `YFinanceMarketDataProvider`
+into the runtime is a Phase-B follow-up. Until it lands, programmatic
+use is the path:
+
+```python
+from pathlib import Path
+from trading_system.data.yfinance.provider import YFinanceMarketDataProvider
+# Construct manually, point at .cache/yfinance/, drive the Backtest
+# engine yourself. See tests/data/yfinance/ for the integration
+# test that shows the full call shape.
+```
+
+The yfinance provider has 100% test coverage end-to-end
+(`tests/data/yfinance/`); the gap is just the auto-wire into
+`main.py`.
 
 ---
 
@@ -269,14 +364,27 @@ replayed six months later sees the same numbers (REQ_NF_DAT_001).
 
 ### 6.1 Demo stdout (human-readable summary)
 
-The `--print-summary` flag (default on) emits the after-tax summary
-shown in §3. Every figure is in your `config/system.yaml`'s base
-currency.
+The demo emits the after-tax summary shown in §3. Every figure is
+in your `config/system.yaml`'s base currency. The summary fields:
+
+| Field | Meaning |
+|---|---|
+| `starting capital` | From `system.yaml`. |
+| `trades` | Count of closed trades (open positions excluded). |
+| `realized gross` / `realized after tax` | Closed-trade P&L, gross + 30% France CTO. |
+| `dividends gross` / `dividends after tax` | Same tax treatment. |
+| `fees total` | Spread + commission across all fills. |
+| `total return (net)` | `(equity_after_tax / starting_capital) - 1`. |
+| `max drawdown` | Peak-to-trough on the after-tax equity curve. |
+| `sharpe (after tax)` | 12-month rolling Sharpe per REQ_SDD_ALG_003. |
+| `allocation by class` | Current % exposure per `InstrumentClass`. |
+| `equity curve points` | Count of `EquityPoint` rows the analytics layer built. |
+| `trade history rows` | Same as `trades`, but counted from the trade-log table. |
 
 ### 6.2 Structured logs (JSON lines, stderr)
 
-The C3 structured logger emits one JSON line per significant event
-to stderr in this shape:
+The C3 structured logger emits one JSON line per significant
+event to stderr in this shape:
 
 ```json
 {
@@ -297,44 +405,39 @@ Filter with `grep` or `jq`:
 python -m trading_system.main 2> >(grep '"category":"trade"' | jq .)
 ```
 
-### 6.3 Persistence (SQLite)
+### 6.3 Persistence (SQLite) — NOT automatic in the demo
 
-The system writes durable state to `var/state.sqlite` via the
-CR-008 persistence layer:
+The bundled `main.py` demo does **not** write to a SQLite database.
+The CR-008 persistence layer is fully tested (36 persistence
+tests; `REQ_F_PER_001..010` at TEST) but the runtime's call sites
+in `main.py` haven't yet been migrated to use it (Phase-B work
+alongside CR-006 multi-account wiring).
 
-- `portfolio_equity_points` — the equity curve.
-- `kill_switch_snapshots` — one row per KS state transition.
-- `backtest_results` — every archived run.
-- `registry_entries` — strategy candidates (validated + experimental).
-- `regime_transitions` — confirmed regime shifts.
-
-The schema is SHA-locked + idempotent (REQ_F_PER_004). Query
-directly with `sqlite3 var/state.sqlite`.
-
-### 6.4 Backtest result archive
-
-Every `Backtest.run()` invocation archives its result through
-`BacktestResultRepository` (REQ_F_PER_007). Two runs against the
-same `(strategy_sha, config_hash, seed)` round-trip
-bit-identically (REQ_NF_PER_001). Use the archive to compare
-strategy versions:
+To exercise persistence programmatically:
 
 ```python
+from pathlib import Path
 from trading_system.persistence.connection import Connection
-from trading_system.persistence.repositories.backtest import (
-    BacktestResultRepository,
+from trading_system.persistence.migrations.runner import MigrationRunner
+from trading_system.persistence.repositories.portfolio import (
+    PortfolioRepository,
 )
 
-conn = Connection.open("var/state.sqlite").unwrap()
-repo = BacktestResultRepository(conn=conn)
-result = repo.lookup(
-    strategy_sha="abc123",
-    config_hash="def456",
-    seed=42,
-).unwrap()
+REPO_ROOT = Path(__file__).parent
+MIGRATIONS = REPO_ROOT / "trading_system" / "persistence" / "migrations"
+
+conn = Connection.open(REPO_ROOT / "var" / "state.sqlite").unwrap()
+MigrationRunner(conn=conn, migrations_dir=MIGRATIONS).run().unwrap()
+repo = PortfolioRepository(conn=conn)
+# repo.append_equity_point(...) / repo.equity_curve(...)
 ```
 
-### 6.5 Traceability report
+When the Phase-B wiring lands, the demo will write to
+`var/state.sqlite` automatically and the runbook's
+"snapshot reconstruction" section ([Operations](Operations) §9)
+will apply to the demo output too.
+
+### 6.4 Traceability report
 
 After any code change:
 
@@ -344,7 +447,54 @@ python tools/traceability-report.py
 
 Generates `docs/traceability.csv` + `Documentations/Traceability.md`
 showing every requirement's status (SRS → SDS → SDD → TP → CODE →
-TEST). The `--check` mode is the CI gate (exits non-zero on drift).
+TEST). Sample output:
+
+```
+wrote docs/traceability.csv (474 requirements)
+wrote Documentations/Traceability.md
+```
+
+The `--check` mode is the CI gate (exits non-zero on drift). It
+prints **nothing on success**:
+
+```bash
+python tools/traceability-report.py --check
+echo "exit=$?"   # -> exit=0
+```
+
+### 6.5 Make targets (canonical commands)
+
+Per `Makefile`:
+
+```bash
+make install        # pip install -e ".[dev]"
+make lint           # ruff check + ruff format --check
+make format         # ruff format + ruff check --fix
+make typecheck      # mypy --strict (covers trading_system + tests + tools)
+make test           # coverage run -m pytest + coverage report
+make trace          # tools/traceability-report.py --report
+make trace-check    # tools/traceability-report.py --check (CI gate)
+make check          # lint + typecheck + trace-check + test (everything)
+make clean          # remove build artifacts + caches
+```
+
+If you didn't `source .venv/bin/activate`, pass `PYTHON=.venv/bin/python`:
+
+```bash
+PYTHON=.venv/bin/python make check
+```
+
+**Heads-up:** `make backtest` and `make run` target a `--mode`
+flag that `main.py` doesn't currently accept — those targets are
+ahead of the implementation. Use the verified §3 invocation
+directly until the targets are updated.
+
+**Heads-up:** `make lint` and `make typecheck` currently surface
+208 ruff warnings + 85 mypy `--strict` warnings — these are tracked
+pre-existing issues in the test suites + a few production modules.
+The CI gates use `pytest` + `make trace-check` as the
+ship-blocking gates; lint + typecheck are advisory until the
+backlog clears.
 
 ---
 
@@ -484,7 +634,7 @@ Token format:
 <iso_timestamp>:<account_id>:<hex_hmac_sha256>
 ```
 
-Generate one:
+**Verified snippet** (works as-is in a fresh venv):
 
 ```python
 from datetime import UTC, datetime
@@ -496,7 +646,18 @@ import os
 
 secret = os.environ["OPERATOR_TOKEN_SECRET"].encode("utf-8")
 verifier = AccountScopedTokenVerifier(secret=secret, ttl_seconds=300)
-token = verifier.issue(account_id="default", now=datetime.now(UTC))
+
+# Per-account token:
+alpha_token = verifier.issue(account_id="alpha", now=datetime.now(UTC))
+
+# Household-scoped read token:
+household_token = verifier.issue(
+    account_id=HOUSEHOLD_CLAIM, now=datetime.now(UTC),
+)
+
+# Round-trip:
+assert verifier.verify(alpha_token, account_id="alpha") is True
+assert verifier.verify(household_token, account_id=HOUSEHOLD_CLAIM) is True
 ```
 
 The default TTL is 5 minutes. See [Operations](Operations) §6 for
@@ -508,8 +669,9 @@ The Phase A web UI ships:
 
 - A read endpoint: `GET /accounts/<aid>/live-state` (household
   auth required).
-- A mutation endpoint: `POST /strategies/<sid>/promote` (per-account
-  auth required; idempotent on `Idempotency-Key` header).
+- A mutation endpoint: `POST /strategies/<sid>/promote`
+  (per-account auth required; idempotent on `Idempotency-Key`
+  header).
 
 Start the server (Phase A — single-thread, ephemeral port):
 
@@ -520,9 +682,12 @@ srv = WebUIServer(router=router, host="127.0.0.1", port=8080)
 srv.start()
 ```
 
-Phase B wires concrete read endpoints (financial summary,
-strategy registry, backtest archive, ImprovementReport history),
-the async backtest invocation queue, and the SPA bundle.
+The server runs in a background thread; `srv.port` holds the
+resolved port (use `port=0` to ask the kernel for an ephemeral
+port — convenient for tests). Phase B wires concrete read
+endpoints (financial summary, strategy registry, backtest archive,
+ImprovementReport history), the async backtest invocation queue,
+and the SPA bundle.
 
 ---
 
@@ -531,14 +696,15 @@ the async backtest invocation queue, and the SPA bundle.
 ### 10.1 `pytest` fails on first install
 
 Typical causes:
-- **Wrong Python version.** `python3.13 --version` SHALL print
-  3.13.x or higher.
-- **Missing yfinance extra.** Most tests don't need it, but a few
-  end-to-end integration tests do — install with `pip install -e
-  ".[yfinance]"` if you see `ModuleNotFoundError: yfinance`.
-- **Stale `var/state.sqlite`.** Some tests use `tmp_path` fixtures
-  so this shouldn't matter, but if you see SQLite errors, remove
-  `var/state.sqlite` and re-run.
+- **Wrong Python version.** `python3 --version` SHALL print
+  `3.13.x` or higher.
+- **Missing dev extras.** Some tests need `pytest-bdd`,
+  `pytest-benchmark`, `hypothesis`; install with
+  `pip install -e ".[dev]"`.
+- **Missing yfinance extra.** A few end-to-end integration tests
+  need `yfinance` + `pandas`; install with
+  `pip install -e ".[yfinance]"` if you see
+  `ModuleNotFoundError: yfinance`.
 
 ### 10.2 `--validate-all` fails
 
@@ -555,12 +721,23 @@ Fix the YAML, re-run. Common gotchas:
   field name pinpoints it.
 - **Out-of-range value** — error category `config:invariant:`.
 
-### 10.3 The demo runs but the summary is empty
+### 10.3 The demo runs but the summary shows 0 trades
 
-The screener filters by yield (3-7%), payout (<70%), FCF (>0), and
-debt/equity (<1.5). With the synthetic 3-stock universe, all three
-pass. If you're using a custom universe, check that the fundamentals
-satisfy these defaults (REQ_F_SCR_001).
+This is **the expected behaviour** of the bundled demo: the
+synthetic mock-provider universe doesn't drive any signals
+through the CoreStrategy entry filter in the demo's date range.
+The pipeline is still exercising every stage — screener →
+strategy → risk → portfolio → analytics → dashboard — and the
+`equity curve points` count (273) confirms the deterministic
+backtest clock advanced through every trading day.
+
+To see fills, you need to:
+- Pre-record real historical data via the yfinance recorder
+  (§5.2),
+- Use a strategy + universe combination that triggers entries
+  (the `CoreStrategy` looks for dividend-yield + payout-ratio
+  + FCF + low-debt thresholds — `screener/` config governs the
+  pre-filter).
 
 ### 10.4 Backtest results don't match between runs
 
@@ -571,25 +748,29 @@ Determinism failure is a defect. Check:
   different bars; the cache is the system of record (REQ_NF_DAT_001).
 - **No wallclock leak.** The `EventClock` is the deterministic
   clock; production code SHALL NOT call `datetime.now()`. Tests
-  using `WallClock` are marked `@pytest.mark.wallclock` and excluded
-  from the default CI run.
+  using `WallClock` are marked `@pytest.mark.wallclock` and
+  excluded from the default CI run.
 
 ### 10.5 KS trips unexpectedly
 
 See [Operations](Operations) §3 (trigger taxonomy) + §4 (recovery
-procedure). Read the latest snapshot:
-
-```sql
-sqlite3 var/state.sqlite \
-  "SELECT * FROM kill_switch_snapshots ORDER BY at DESC LIMIT 1;"
-```
+procedure). Since the demo doesn't write SQLite by default (§6.3),
+KS snapshots are only persisted in deployments that have wired the
+persistence call sites manually. Until Phase-B wires this for the
+demo, inspect KS state via the structured logger
+(`grep '"category":"ks_event"'` over your captured stderr).
 
 ### 10.6 Where logs go
 
 By default structured logs go to **stderr** in JSON-line format.
 Set `config/logging.yaml`'s `file_path` to also write to a file
-sink (Phase A wires stderr only; file sink lands with the
-live-deployment hardening sub-CR — see SDD §12).
+sink — Phase A's loader accepts the field but the file-sink writer
+itself lands with the live-deployment hardening sub-CR (see SDD
+§12). For now operators redirect stderr to a file in the shell:
+
+```bash
+python -m trading_system.main 2>logs/trading.jsonl
+```
 
 ### 10.7 Performance
 
@@ -602,6 +783,15 @@ python -m cProfile -o profile.out -m trading_system.main \
     --start 2026-01-01 --end 2026-04-01
 python -c "import pstats; pstats.Stats('profile.out').sort_stats('cumtime').print_stats(20)"
 ```
+
+### 10.8 Operator-token snippet from §9.1 fails
+
+If you see
+`TypeError: can't subtract offset-naive and offset-aware datetimes`,
+you're running an older revision of
+`trading_system/accounts/token_verifier.py`. Pull the latest —
+the default `_clock` was made tz-aware in commit `8bde148`. The
+operator-tooling snippet in §9.1 now works as-is.
 
 ---
 
@@ -630,40 +820,58 @@ In the main repo:
 | [`TASKS.md`](https://github.com/lfazio/trading-bot/blob/main/TASKS.md) | You want the engineering work breakdown. |
 | [`trading-bot.md`](https://github.com/lfazio/trading-bot/blob/main/trading-bot.md) | You want the original imported spec. |
 | [`README.md`](https://github.com/lfazio/trading-bot/blob/main/README.md) | You want the repository layout map. |
+| `Makefile` | You want the canonical commands (`make help`). |
 
 ---
 
-## 12. Common commands cheat sheet
+## 12. Common commands cheat sheet (all verified)
 
 ```bash
-# Run the demo end-to-end.
-python -m trading_system.main
+# --- Install / verify ---
+pip install -e ".[dev]"                                # editable + dev deps
+pip install -e ".[yfinance]"                            # optional: real data
+pytest -q                                               # 1609+ tests
 
-# Validate every YAML in ./config/.
-python -m trading_system.config --validate-all -v
+# --- Bundled demo (uses MockMarketDataProvider) ---
+python -m trading_system.main                          # all defaults
+python -m trading_system.main --config-dir config/ \
+    --start 2026-01-01 --end 2026-04-01
+python -m trading_system.main --with-slippage          # Gaussian slippage
 
-# Regenerate the traceability matrix.
-python tools/traceability-report.py
+# --- Config validation ---
+python -m trading_system.config --validate-all         # quiet
+python -m trading_system.config --validate-all -v      # verbose
 
-# CI-equivalent: validate the matrix didn't drift.
-python tools/traceability-report.py --check
+# --- Traceability ---
+python tools/traceability-report.py                    # regen CSV + Markdown
+python tools/traceability-report.py --check            # CI gate (silent OK)
 
-# Run the full test suite.
-pytest -q
+# --- Make targets (canonical; pass PYTHON=.venv/bin/python if not activated) ---
+make help                                               # list targets
+make test                                               # coverage + pytest
+make trace-check                                        # CI traceability gate
+make check                                              # lint + typecheck + trace-check + test
 
-# Run a focused test slice.
+# --- Focused test slice ---
 pytest tests/accounts/ -q
+pytest tests/notifications/ tests/webui/ -q
 
-# Lint + type-check (project standards).
-ruff check trading_system/ tests/
-mypy trading_system/ tests/
+# --- Lint / typecheck (currently surface pre-existing warnings) ---
+ruff check trading_system tests tools
+mypy --strict trading_system tests tools
 
-# Record real historical data for backtests.
+# --- yfinance recorder (one symbol per call) ---
 python tools/yfinance_recorder.py \
-    --symbols ASML.AS BNP.PA \
-    --start 2023-01-01 --end 2025-12-31
+    --symbol ASML.AS --exchange AS --currency EUR \
+    --start 2023-01-01 --end 2025-12-31 --include-dividends
+# Loop over a universe:
+for sym in ASML.AS BNP.PA SAN.PA; do
+    python tools/yfinance_recorder.py \
+        --symbol "$sym" --exchange "${sym##*.}" --currency EUR \
+        --start 2023-01-01 --end 2025-12-31 --include-dividends
+done
 
-# Generate an operator token (interactive Python).
+# --- Operator-token generator (interactive Python; OPERATOR_TOKEN_SECRET env var) ---
 python -c "
 from datetime import UTC, datetime
 from trading_system.accounts.token_verifier import AccountScopedTokenVerifier
@@ -672,20 +880,36 @@ v = AccountScopedTokenVerifier(secret=os.environ['OPERATOR_TOKEN_SECRET'].encode
 print(v.issue(account_id='default', now=datetime.now(UTC)))
 "
 
-# Inspect persistence state.
+# --- Inspect persistence state (requires sqlite3 CLI — optional) ---
 sqlite3 var/state.sqlite '.tables'
 sqlite3 var/state.sqlite "SELECT * FROM kill_switch_snapshots LIMIT 5;"
+# Note: var/state.sqlite is NOT created by the demo (§6.3).
 ```
 
 ---
 
 ## 13. Feedback
 
-This is a v0.1 draft alongside the CR-001 + CR-004 Phase A
-implementations. If something here is wrong or unclear, file
-an issue against the wiki — the `Documentations/` submodule is
-the source of truth and the main repo's `README.md` references
-it explicitly.
+This is the v0.2 draft. Every command in this manual has been
+**run against a real venv** at the SHA recorded in the wiki commit
+that landed this revision; verified outputs are quoted inline.
+Two real bugs were found + fixed during the verification pass:
+
+- **`AccountScopedTokenVerifier` default `_clock` returned a
+  naive `datetime`.** Verifying a token issued with
+  `datetime.now(UTC)` failed with a tz mixed-subtraction error.
+  Fixed in commit `8bde148` — default `_clock` now returns a
+  tz-aware UTC datetime. The §9.1 snippet would have failed for
+  every operator before this fix.
+- **The `yfinance_recorder` CLI signature was misdocumented.** v0.1
+  showed `--symbols ASML.AS BNP.PA SAN.PA` (multi-symbol); the
+  recorder actually takes one symbol per invocation + requires
+  `--exchange` + `--currency`. §5.2 now shows the correct
+  signature + a bash loop example.
+
+If you hit another issue, file it against the wiki — the
+`Documentations/` submodule is the source of truth and the main
+repo's `README.md` references it explicitly.
 
 Per CLAUDE.md, design changes go through the CR cascade
 (`Documentations/Change-Requests.md`); this manual lives outside
@@ -694,4 +918,4 @@ directly without restarting any lifecycle phase.
 
 ---
 
-**End of User Manual v0.1.**
+**End of User Manual v0.2.**

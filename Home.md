@@ -40,6 +40,12 @@ and approved before the next begins.
   output artifacts, no curated universes). Defines a 6-item
   MVP-v1 critical path (~5–8 days) + MVP-v2..v5 follow-ups.
   Pending operator approval as CR-016.
+- **[Quickstart](Quickstart)** — five-minute path from a fresh
+  clone to a working `trading-bot backtest` run + the 5-file report
+  directory under `var/reports/`. Includes the pre-recorded
+  `var/reports/2024-baseline/` so operators can see the output
+  shape **before** installing the `[reports]` extra. Closes
+  CR-016 MVP-6.
 - **[User-Manual](User-Manual)** — getting-started guide for new
   operators / developers. Walks through prerequisites,
   installation, the bundled demo, configuration map, real-data
@@ -100,8 +106,8 @@ to its section.
 | [CR-013](Change-Requests#cr-013--regime-detector--transition-trigger) | Regime detector + transition trigger | ✅ Done | Shipped 2026-05-15 across 2 commits; 14 RGM REQs at TEST |
 | [CR-014](Change-Requests#cr-014--fundamentals-provider-csv-seeded-v1) | Fundamentals provider (CSV-seeded v1) | ✅ Done | Shipped 2026-05-15; 10 FND REQs at TEST |
 | [CR-015](Change-Requests#cr-015--trade-rationale-audit-trail) | Trade rationale audit trail | ✅ Done | Shipped 2026-05-15; 9 RAT REQs at TEST |
-| [CR-016](Change-Requests#cr-016--mvp-hardening-operator-usable-v1) | MVP Hardening — operator-usable v1 | 🟡 Accepted (design cascade done 2026-05-17) | 14 REQs at TP (REQ_F_RPT_001..003, REQ_NF_RPT_001, REQ_O_004, REQ_SDS_RPT_001..002, REQ_SDS_CLI_001..002, REQ_SDD_RPT_001..003, REQ_SDD_CLI_001..002); SRS @ `ba7b70e`, SDS @ `8c1f96f`, SDD @ `5015ef0`, TP @ `5411e59`; implementation follows the 6-item MVP-v1 critical path. See [MVP-Roadmap](MVP-Roadmap). |
-| [CR-017](Change-Requests#cr-017--fastapi-webapp-backend--frontend-post-mvp-6) | FastAPI webapp (backend + frontend, post-MVP-6) | ⚪ Proposed (2026-05-17) | Graduates the stdlib HTTP surface to FastAPI + uvicorn + pydantic; ships a SPA frontend (React + Vite — see CR open question 1). Opt-in via `config/webapp.yaml`; stdlib path stays as the no-dependencies fallback. Lands AFTER MVP-v1 (CR-016) + CR-004 Phase B. ~17 days (7d Phase A + 10d Phase B). 5 open questions for operator decision. See [MVP-Roadmap](MVP-Roadmap) §MVP-v6. |
+| [CR-016](Change-Requests#cr-016--mvp-hardening-operator-usable-v1) | MVP Hardening — operator-usable v1 | ✅ Done (2026-05-17) | All 14 RPT/CLI REQs at TEST; 6-item MVP-v1 critical path complete (MVP-1 fixtures @ `23a1660`, MVP-2+3 config + universes @ `c5fe390`, MVP-4 report artefacts + MVP-5 CLI @ `73bd0cb`, MVP-6 Quickstart + baseline report). 1685 tests pass. |
+| [CR-017](Change-Requests#cr-017--fastapi-webapp-backend--frontend--dockerfile-post-mvp-6) | FastAPI webapp + container deployment | 🟡 Accepted (2026-05-17, design cascade pending) | Graduates the stdlib HTTP surface to FastAPI + uvicorn + pydantic + a SPA frontend (React + Vite — see CR open question 1) **and ships a multi-stage Dockerfile on `python:3.12-slim-bookworm` (~150 MB target, non-root, HEALTHCHECK)**. New REQs: `REQ_F_FAS_001..007` + `REQ_NF_FAS_001..002`. Opt-in via `config/webapp.yaml`; stdlib path stays as the no-dependencies fallback. Lands AFTER CR-004 Phase B. ~19 days (7d Phase A + 10d Phase B + 2d Phase C container). |
 
 Legend: ⚪ Proposed · 🟡 Accepted (design-only, code Phase 6) · 🟢 Accepted (full cascade, code Phase 5) · 🔵 In-Progress · ✅ Done · 🔴 Rejected / Deferred.
 

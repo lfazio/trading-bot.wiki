@@ -3148,10 +3148,11 @@ MVP-1 starts.
 
 ---
 
-## CR-017 — FastAPI webapp (backend + frontend, post-MVP-6)
+## CR-017 — FastAPI webapp + container deployment (backend + frontend + Dockerfile, post-MVP-6)
 
-*Status:* **Proposed**
+*Status:* **Accepted** (2026-05-17)
 *Proposed:* 2026-05-17 by Laurent Fazio
+*Accepted:* 2026-05-17 by Laurent Fazio (with Dockerfile scope addition)
 *Last update:* 2026-05-17
 *Related approved REQs:* REQ_F_WEB_001..010 (CR-004 web UI — stdlib
 HTTP API + Phase-A Router/Server), REQ_NF_WEB_001 (HTTP crash SHALL
@@ -3159,13 +3160,18 @@ NOT propagate to trading), REQ_NF_WEB_002 (read-response
 determinism), REQ_F_PER_006 (HMAC-gated registry promotion),
 REQ_SDD_WEB_001 (stdlib `wsgiref.simple_server` / `http.server`;
 FastAPI / Flask deferred to a separate CR).
-*Tentative new REQ ids (pending acceptance):* `REQ_F_FAS_001..006`
+*New REQ ids (cascade pending):* `REQ_F_FAS_001..007`
 (FastAPI app surface + endpoints + WebSocket live-state push +
-OpenAPI docs + auth integration + JobQueue async coupling),
+OpenAPI docs + auth integration + JobQueue async coupling +
+**containerised deployment via Dockerfile**),
 `REQ_NF_FAS_001` (FastAPI deployment SHALL preserve every
 REQ_NF_WEB_* invariant — child-process isolation, read-response
-determinism, no execution-layer reach), `REQ_SDS_FAS_001..003`,
-`REQ_SDD_FAS_001..006`, `REQ_TP_FAS_*`.
+determinism, no execution-layer reach), `REQ_NF_FAS_002` (container
+image SHALL be reproducible — pinned base image digest, pinned
+Python + pip, deterministic apt/apk install, no network at runtime
+beyond the configured broker / data adapters), `REQ_SDS_FAS_001..004`
+(adds Dockerfile design surface), `REQ_SDD_FAS_001..007`,
+`REQ_TP_FAS_*`.
 
 ### Motivation
 
@@ -3248,6 +3254,21 @@ configured with `sort_keys=True` + `Decimal`-as-string.
   `pyproject.toml` `[project.optional-dependencies.webapp]` extra
   for `fastapi`, `uvicorn[standard]`, `pydantic`,
   `python-multipart`.
+- **Container image:** new top-level `Dockerfile` (multi-stage —
+  builder stage compiles wheels, runtime stage ships the slim
+  image) + `.dockerignore` + optional `compose.yaml` for the
+  `webapp + persistence-volume` topology. **Base image SHALL be
+  `python:3.12-slim-bookworm` (Debian-slim) or `python:3.12-alpine`
+  — never an ubuntu-based image. Target image size ≤ 200 MB** for
+  the slim variant. Operator decision between debian-slim vs.
+  alpine is captured in open question 6 below; the cascade picks
+  one as the default and ships the other as an opt-in build arg
+  if both prove maintainable. **Image SHALL run as non-root,
+  expose only the webapp port (default 8000), include a HEALTHCHECK
+  hitting `/health`, and pin Python + base-image digest** for
+  reproducibility (REQ_NF_FAS_002). The runtime layer SHALL NOT
+  include build toolchains (gcc / musl-dev / make stripped from
+  the final stage via multi-stage build).
 
 ### Sequencing
 
@@ -3278,6 +3299,13 @@ Implementation slice (per the gap-analysis convention — Phase A
   archive, ImprovementReport history); add the WebSocket
   live-state push channel; ship the React frontend with 4
   pages (dashboard, equity-curve viewer, registry, backtests).
+- **Phase C — container (~2 days, parallel with Phase B):** Ship
+  the `Dockerfile` + `.dockerignore` + `compose.yaml`. Multi-stage
+  build (builder ⇒ runtime) lands first, then the operator-facing
+  `docker run trading-bot backtest` smoke test, then the
+  `docker compose up webapp` topology. CI step builds the image
+  on every push to validate REQ_NF_FAS_002's reproducibility
+  contract (same Dockerfile + same lock file ⇒ same image digest).
 
 ### Open questions
 
@@ -3314,6 +3342,19 @@ Implementation slice (per the gap-analysis convention — Phase A
    *Recommendation:* CR-017 ships TLS via uvicorn's built-in
    support + request-id correlation; rate limiting + structured
    errors defer to the live-broker readiness CR (after CR-021).
+6. **Base image — debian-slim vs. alpine.** Both meet the
+   ≤ 200 MB ceiling. Trade-off: debian-slim ships glibc +
+   `apt`-installable build deps, has the broadest wheel
+   compatibility (matplotlib, numpy, pandas wheels Just Work),
+   final size ~150 MB. Alpine ships musl + `apk`-installable
+   build deps, smaller (~80 MB) but several scientific-Python
+   wheels are absent on musl and need source builds (slower CI,
+   larger build stage). **Recommendation: ship `python:3.12-slim-bookworm`
+   as the default** (matplotlib + pandas wheel compatibility is
+   non-negotiable for the `[reports]` extra); add a `build-arg
+   BASE=alpine` opt-in only after the slim path is proven. The
+   Dockerfile SHALL pin the base by digest (`@sha256:...`) so
+   reproducibility holds across Docker Hub mirror churn.
 
 ### Notes / discussion
 
@@ -3331,6 +3372,18 @@ heavy dependencies keep the stdlib path; operators who want a
 modern SPA opt in. Long-term (Phase 7+) the stdlib path may be
 retired once FastAPI reaches parity, but that retirement is a
 **separate** decision in a follow-up CR — not bundled here.
+
+(2026-05-17, Laurent) **Accepted with Dockerfile scope addition.**
+The webapp's deploy story needs a one-command-install path or the
+"5-minute Quickstart" promise CR-016 just landed regresses the
+moment the operator wants a remote dashboard. Container deployment
+is therefore part of the same cascade — not deferred to a follow-up
+CR — so the FastAPI app + the deploy mechanism ship together. New
+`REQ_F_FAS_007` covers the container surface; `REQ_NF_FAS_002` pins
+the reproducibility invariant. Cascade order: SRS amendment opens
+with §3.31 (FastAPI app) + §3.32 (Container deployment) as sibling
+groups; SDS, SDD, Test Plan re-approval follow per
+`REQ_NF_LIF_002`.
 
 ---
 

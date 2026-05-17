@@ -3994,6 +3994,271 @@ serialisation is exact.
 
 ---
 
+## 11.19 FastAPI Webapp + Container Deployment (`trading_system/webapp/` + `Dockerfile`) — REQ_F_FAS_001..007, REQ_NF_FAS_001..002, REQ_SDS_FAS_001..004 (CR-017)
+
+CR-017 cascade Phase 3 — graduates the CR-004 stdlib `webui/` HTTP surface to FastAPI + uvicorn + pydantic paired with an HTMX-driven server-rendered frontend (Jinja2 templates; **no node_modules**, no SPA build step). Pairs with a multi-stage Dockerfile so `docker compose up webapp` is the production deploy path.
+
+### Layout
+
+```
+trading_system/
+└── webapp/
+    ├── __init__.py
+    ├── app.py                  # create_app(config) -> FastAPI
+    ├── health.py               # GET /health for the container HEALTHCHECK
+    ├── lifespan.py             # async context manager (startup + shutdown)
+    ├── sse.py                  # live-state SSE stream via sse-starlette
+    ├── job_queue.py            # Protocol + InProcessJobQueue (ProcessPoolExecutor)
+    ├── auth_deps.py            # FastAPI DI wrappers (Bearer + cookie session)
+    ├── schemas.py              # pydantic v2 request/response models
+    ├── routers/
+    │   ├── __init__.py
+    │   ├── api/
+    │   │   ├── live_state.py
+    │   │   ├── summary.py
+    │   │   ├── registry.py
+    │   │   ├── backtests.py
+    │   │   └── improvement_reports.py
+    │   └── views/
+    │       ├── dashboard.py
+    │       ├── equity_curve.py
+    │       ├── registry.py
+    │       └── backtests.py
+    ├── templates/
+    │   ├── base.html           # navigation chrome + shared <head>
+    │   ├── dashboard.html
+    │   ├── equity_curve.html
+    │   ├── registry.html
+    │   ├── backtests.html
+    │   └── partials/           # HTMX hx-get fragments
+    └── static/
+        ├── htmx.min.js         # bundled offline (v1 pinned)
+        └── tailwind.css        # optional, bundled
+
+Dockerfile                       # multi-stage; runtime non-root @ python:3.12-slim-bookworm
+.dockerignore
+compose.yaml                     # webapp + persistence-volume
+requirements.lock                # pinned + SHA-256 hashed deps
+config/webapp.yaml               # 18th YAML; default enabled: false
+```
+
+### Public surface — FastAPI app
+
+```python
+# app.py
+def create_app(config: WebappConfig) -> FastAPI:
+    """REQ_F_FAS_001 — FastAPI app factory.
+
+    Wires routers, templates, static files, lifespan, auth dependencies.
+    """
+    app = FastAPI(
+        title="trading-bot webapp",
+        version=_GIT_SHA,
+        lifespan=lifespan_factory(config),
+        # OpenAPI auto-generated at /docs + /redoc + /openapi.json (REQ_F_FAS_004).
+    )
+    app.mount(
+        "/static",
+        StaticFiles(directory=_PACKAGE_DIR / "static"),
+        name="static",
+    )
+    _templates = Jinja2Templates(directory=_PACKAGE_DIR / "templates")
+    app.state.templates = _templates
+
+    # API routers (canonical JSON; byte-identical replay per REQ_NF_FAS_001).
+    app.include_router(live_state_router, prefix="/api")
+    app.include_router(summary_router, prefix="/api")
+    app.include_router(registry_router, prefix="/api")
+    app.include_router(backtests_router, prefix="/api")
+    app.include_router(improvement_reports_router, prefix="/api")
+
+    # HTMX view routers — server-rendered HTML responses.
+    app.include_router(dashboard_view, prefix="")
+    app.include_router(equity_curve_view, prefix="")
+    app.include_router(registry_view, prefix="/registry")
+    app.include_router(backtests_view, prefix="/backtests")
+
+    # SSE live-state push channel (REQ_F_FAS_003).
+    app.include_router(live_state_sse_router, prefix="/events")
+
+    app.include_router(health_router)  # /health
+    return app
+
+
+# schemas.py — canonical Pydantic v2 base
+class CanonicalModel(BaseModel):
+    """All response models inherit this so model_dump_json is canonical."""
+
+    model_config = ConfigDict(
+        json_encoders={Decimal: str, datetime: lambda v: v.isoformat()},
+        # sort_keys=True is applied at the dump callsite — Pydantic v2
+        # doesn't expose it via ConfigDict; helpers below apply it.
+    )
+
+    def to_canonical_bytes(self) -> bytes:
+        """Sorted-keys + Decimal-as-string ⇒ byte-identical replay."""
+        return self.model_dump_json(sort_keys=True).encode("utf-8")
+
+
+# routers/api/live_state.py
+@live_state_router.get("/live-state", response_class=Response)
+def get_live_state(
+    account_id: AccountId = Depends(require_account_token),
+    reader: LiveStateReader = Depends(get_live_state_reader),
+) -> Response:
+    """REQ_F_FAS_001 + REQ_NF_FAS_001 — byte-identical JSON per (account_id, as_of)."""
+    state = reader.read(account_id)
+    response = LiveStateResponse.from_domain(state)
+    return Response(
+        content=response.to_canonical_bytes(),
+        media_type="application/json",
+    )
+
+
+# routers/views/dashboard.py
+@dashboard_view.get("/", response_class=HTMLResponse)
+def get_dashboard(
+    request: Request,
+    account_id: AccountId = Depends(require_account_token),
+    reader: LiveStateReader = Depends(get_live_state_reader),
+) -> HTMLResponse:
+    """REQ_F_FAS_002 — server-rendered HTMX page."""
+    state = reader.read(account_id)
+    return request.app.state.templates.TemplateResponse(
+        "dashboard.html",
+        {"request": request, "state": state, "account_id": account_id},
+    )
+
+
+# sse.py — REQ_F_FAS_003
+@live_state_sse_router.get("/live-state")
+async def live_state_stream(
+    account_id: AccountId = Depends(require_account_token),
+    reader: LiveStateReader = Depends(get_live_state_reader),
+) -> EventSourceResponse:
+    async def gen() -> AsyncIterator[dict]:
+        async for snapshot in reader.subscribe(account_id):
+            yield {
+                "id": snapshot.as_of.isoformat(),
+                "event": "live-state",
+                "data": LiveStateResponse.from_domain(snapshot).to_canonical_bytes().decode(),
+            }
+    return EventSourceResponse(gen())
+
+
+# job_queue.py — Protocol + InProcessJobQueue
+class JobQueue(Protocol):
+    def submit(self, spec: JobSpec) -> Result[JobId, str]: ...
+    def status(self, job_id: JobId) -> Option[JobState]: ...
+    async def stream(self, job_id: JobId) -> AsyncIterator[JobEvent]: ...
+
+
+class InProcessJobQueue:
+    """v1 — runs jobs in a ProcessPoolExecutor so REQ_NF_WEB_001
+    child-process isolation holds. Jobs persist through CR-008's
+    BacktestResultRepository so a webapp restart resumes pending work."""
+    def __init__(self, *, workers: int, archive: BacktestResultRepository) -> None: ...
+```
+
+### Public surface — HTMX templates
+
+```html
+<!-- templates/base.html — REQ_F_FAS_002 -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{% block title %}trading-bot{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='tailwind.css') }}" />
+  <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='htmx-sse.min.js') }}" defer></script>
+</head>
+<body>
+  <nav>...</nav>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
+
+<!-- templates/dashboard.html — live-state via SSE -->
+{% extends "base.html" %}
+{% block content %}
+<section hx-ext="sse" sse-connect="/events/live-state">
+  <h1>trading-bot — live state</h1>
+  <div hx-get="/api/live-state" hx-trigger="sse:live-state" hx-swap="innerHTML">
+    {{ state | as_html }}
+  </div>
+</section>
+{% endblock %}
+```
+
+### Dockerfile + compose
+
+```dockerfile
+# Dockerfile — REQ_F_FAS_007, REQ_NF_FAS_002, REQ_SDS_FAS_004
+ARG BASE_DIGEST=sha256:<pinned-digest>
+FROM python:3.12-slim-bookworm@${BASE_DIGEST} AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc libssl-dev libffi-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+COPY pyproject.toml requirements.lock ./
+COPY trading_system/ ./trading_system/
+RUN pip wheel --require-hashes --no-deps --wheel-dir /wheels \
+    -r requirements.lock \
+ && pip wheel --no-deps --wheel-dir /wheels .
+
+# ---------- runtime stage ----------
+FROM python:3.12-slim-bookworm@${BASE_DIGEST} AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libssl3 libffi8 ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --no-create-home --shell /usr/sbin/nologin --uid 10001 trading
+
+COPY --from=builder /wheels /wheels
+RUN pip install --no-index --no-deps /wheels/*.whl && rm -rf /wheels
+
+WORKDIR /app
+USER trading
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD python -c "import urllib.request,sys; \
+    sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=2).status==200 else 1)"
+
+ENV TRADING_BOT_CONFIG_DIR=/config
+ENTRYPOINT ["uvicorn"]
+CMD ["trading_system.webapp.app:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+```yaml
+# compose.yaml — REQ_F_FAS_007
+services:
+  webapp:
+    build: .
+    image: trading-bot:${VERSION:-latest}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./config:/config:ro
+      - trading-data:/data
+    environment:
+      TRADING_BOT_CONFIG_DIR: /config
+    restart: unless-stopped
+
+volumes:
+  trading-data:
+```
+
+### Detailed-design rules — §13.29
+
+(See §13.29 below.)
+
+---
+
 ## 12. Logging & Audit (`analytics/`, `safety/`)
 
 JSON-line log schema — REQ_SDS_CRS_001:
@@ -4267,6 +4532,16 @@ alongside the pseudo-code; cross-referenced here for the §13 index.)
 - **REQ_SDD_MCS_005** — `MCConfig.__post_init__` SHALL enforce the closed validator set: `n_paths` in `[100, 100_000]` else `ValueError("mc:n_paths_out_of_bounds")`; `generator == "block_bootstrap"` requires `block_length is not None`; `generator == "gbm"` requires `gbm_params is not None`; `generator == "regime_stitched"` requires `regime_window is not None`. Mismatches SHALL panic with `ValueError("mc:config_mismatch:<field>")` where `<field>` names the missing or extraneous field. `GBMParams.__post_init__` SHALL require `sigma >= 0`. *Derives from: REQ_F_MCS_003, REQ_SDS_MCS_004.* *V: T*
 - **REQ_SDD_MCS_006** — `MonteCarloResultRepository` (CR-008 slot — Phase-6 follow-up) SHALL key archives on `(strategy_sha, config_hash, seed, n_paths)`. The JSON mapper SHALL serialise percentile maps as `{"0.05": "<decimal-as-text>", ..., "0.95": "<decimal-as-text>"}` and `kill_switch_trip_rate` as `Decimal`-as-TEXT, preserving bit-identical equality on round-trip per REQ_NF_PER_001. `config_hash` SHALL be `sha256(canonical_json(MCConfig).encode("utf-8")).hexdigest()`, where the canonical JSON serialiser is the same one used for `BacktestResultRepository`'s replay tuple (REQ_F_PER_007 / REQ_NF_PER_001). *Derives from: REQ_F_MCS_006, REQ_F_PER_005, REQ_NF_PER_001.* *V: T*
 
+### 13.29 FastAPI webapp + container — `REQ_SDD_FAS` (CR-017)
+
+- **REQ_SDD_FAS_001** — `trading_system/webapp/` SHALL import only from `fastapi`, `uvicorn`, `pydantic`, `jinja2`, `sse-starlette`, `starlette`, `multipart`, the stdlib, plus the following project modules: `models`, `analytics`, `accounts`, `notifications.canonical`, `persistence.repositories.*`, `result`. It SHALL NOT import `execution.*`, `safety.*`, `risk.*`, `strategy_lab.*`, `data.*` (the FastAPI app reads exclusively through repositories — data adapters are constructed once in `main.run` and the runtime-only). A structural AST audit at `tests/webapp/test_structural.py` SHALL fail if the import set grows. *Derives from: REQ_SDS_FAS_001, REQ_NF_FAS_001, REQ_F_WEB_007.* *V: T, I*
+- **REQ_SDD_FAS_002** — All Pydantic response models SHALL inherit `CanonicalModel` defined in `schemas.py`. Every model SHALL set `model_config = ConfigDict(json_encoders={Decimal: str, datetime: lambda v: v.isoformat()})`. Response serialisation SHALL be `response.model_dump_json(sort_keys=True).encode("utf-8")` — the route returns a `starlette.responses.Response(content=<bytes>, media_type="application/json")` rather than letting FastAPI auto-serialise so byte-identical replay (REQ_NF_FAS_001) holds. A serialisation determinism test SHALL build a sample response twice and assert byte-identical `.to_canonical_bytes()` output. *Derives from: REQ_NF_FAS_001, REQ_SDS_FAS_002, REQ_NF_WEB_002.* *V: T*
+- **REQ_SDD_FAS_003** — The HTMX frontend SHALL ship `htmx.min.js` + `htmx-sse.min.js` bundled under `trading_system/webapp/static/` at pinned versions; the templates SHALL load them via `url_for("static", path=...)` so the path stays self-contained. Jinja2 templates SHALL use `extends "base.html"` for the navigation chrome; per-page content lives in `{% block content %}`. Every page's interactive endpoint pair SHALL be one HTMX `hx-get` / `hx-post` attribute matched to an `/api/...` JSON endpoint. The SSE live-state channel SHALL use `hx-ext="sse"` + `sse-connect="/events/live-state"`; events SHALL be canonical-JSON payloads matching the equivalent `/api/live-state` response. A structural test SHALL grep the repository for `node_modules`, `package.json`, `vite.config`, `webpack.config`, `tsconfig.json` and SHALL fail if any are present. *Derives from: REQ_F_FAS_002, REQ_F_FAS_003, REQ_SDS_FAS_003.* *V: T, I*
+- **REQ_SDD_FAS_004** — Authentication SHALL be implemented as two FastAPI dependencies in `auth_deps.py`: `require_account_token(authorization: Header | None, cookie: Cookie | None) -> AccountId` (returns the verified account_id; raises `HTTPException(401)` on failure) + `require_household_token` (mirror with `HOUSEHOLD_CLAIM`). Cookie-session creation SHALL be a single `POST /api/session` endpoint that accepts an HMAC token in the body, verifies via `AccountScopedTokenVerifier`, and sets `Set-Cookie: trading-session=<jwt-like-cookie>; HttpOnly; Secure; SameSite=Strict; Max-Age=<config.session_ttl_seconds>`. The cookie payload SHALL be `account_id` + `expires_at` signed with `config.session_secret_key` via HMAC-SHA256 — same primitive as the existing operator-token surface; raw operator tokens SHALL NEVER be persisted server-side (REQ_F_PER_006 mirror). *Derives from: REQ_F_FAS_005, REQ_F_PER_006, REQ_F_NOT_005.* *V: T*
+- **REQ_SDD_FAS_005** — `InProcessJobQueue` SHALL run jobs in a `concurrent.futures.ProcessPoolExecutor(max_workers=config.job_workers)` opened in `lifespan` and closed on shutdown. Job submission SHALL persist a job header via `BacktestResultRepository.queue_pending(job_spec)` BEFORE the executor accepts the future so a worker crash leaves a queued row the next startup can resume. `status()` SHALL read from the repository (no in-process cache that drifts after restart); `stream()` SHALL combine repository polling at 250ms intervals with an in-process `asyncio.Event` so newly-submitted jobs notify their watchers immediately. *Derives from: REQ_F_FAS_006, REQ_F_PER_007, REQ_NF_WEB_001.* *V: T*
+- **REQ_SDD_FAS_006** — The OpenAPI schema SHALL include every endpoint's request + response Pydantic model. A schema-stability test SHALL load the live schema (`app.openapi()`) and compare against a checked-in `tests/webapp/openapi.expected.json` snapshot — any drift SHALL fail the test, forcing operators through a Test-Plan re-approval row per `REQ_NF_LIF_002`. The schema snapshot SHALL be regenerated only by an explicit `python tools/regenerate_openapi_snapshot.py` invocation. *Derives from: REQ_F_FAS_004, REQ_NF_LIF_002.* *V: T*
+- **REQ_SDD_FAS_007** — The `Dockerfile` SHALL use the `ARG BASE_DIGEST` pattern + `FROM python:3.12-slim-bookworm@${BASE_DIGEST}` for both stages, ensuring the same digest pins both stages. The runtime stage SHALL `useradd --no-create-home --shell /usr/sbin/nologin --uid 10001 trading` and `USER trading` before any code execution; `EXPOSE 8000` + `HEALTHCHECK` on `/health` are mandatory. `pip install` at build time SHALL pass `--require-hashes` so a tampered `requirements.lock` fails the build. An `apt-get clean` + `rm -rf /var/lib/apt/lists/*` SHALL follow every `apt-get install` to keep the runtime layer slim. CI SHALL build the image on every push + assert the resulting digest equals the previous run's digest when neither Dockerfile / lockfile / source touched the image surface (REQ_NF_FAS_002). *Derives from: REQ_F_FAS_007, REQ_NF_FAS_002, REQ_SDS_FAS_004.* *V: T, A*
+
 ---
 
 ## 14. Coverage
@@ -4356,5 +4631,6 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `752f691` [chronologically follows the CR-002 Phase 3 row below — committed after `8b78c4a` / `222c83c`]     | Re-approved (CR-013 Phase 3 — full Phase-5 cascade: §11.11 added — `regime/` pseudo-code: `RegimeConfig` (frozen, ma_short < ma_long invariant, vol percentile ordering invariant), `RegimeDetector.evaluate(bars)` (pure function over bars + config; public `RULE_ORDER` constant for tie-break observability; `Err("regime:insufficient_bars:...")` on degenerate input), `TransitionTracker` (single mutable cursor `(_current, _candidate, _candidate_count)`; seeds on first observation; resets on stable matches; advances `_current` only after `confirmation_periods` consecutive same-regime observations), `BarSource` Protocol + `SyntheticEUComposite` default (derives composite from screener output — no extra data dep). Wiring: main loop calls detector then tracker after market-data ingestion; `Some(event)` → `safety.SafetyLayer.raise_trigger` with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`; the trigger's snapshot_id flows through CR-008's KillSwitchSnapshotRepository (or legacy FileSnapshotSink behind the toggle). Persistence: `TransitionRepository` slot + migration `0002_regime.sql` (transitions table with account_id + at primary key). Restart rehydration: `TransitionTracker.from_persistence(repo)` seeds `_current` from the latest persisted transition. New design rules in §13.21: `REQ_SDD_RGM_001` (public RULE_ORDER constant), `REQ_SDD_RGM_002` (insufficient-bars Err + default fall-through + determinism), `REQ_SDD_RGM_003` (TransitionTracker state machine semantics), `REQ_SDD_RGM_004` (trigger goes through SafetyLayer.raise_trigger — never set_state directly per REQ_S_KS_002), `REQ_SDD_RGM_005` (TransitionRepository persistence schema + startup rehydration). SRS-level REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002. SDD gate to Test Plan reopens for the regime cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |
 | 2026-05-17 | Laurent Fazio  | wiki against `5015ef0`     | Re-approved (CR-016 Phase 3 — MVP Hardening: §11.18 added — `analytics/report.py` + `trading_system/cli.py` pseudo-code. `write_report` entry refuses to overwrite an existing populated directory (`webui:report_dir_exists:<path>` Err); writes the five-file artefact set (trades.csv + equity-curve.html + equity-curve.png + summary.json + manifest.json) under `var/reports/<utc-iso-timestamp>/`. `render_trades_csv` is pure with the documented 9-column header (`at, instrument_id, side, quantity, price, fees, gross_pnl, net_pnl, strategy_id`), `(at, instrument_id)`-sorted rows, ISO-8601 datetimes + Decimal-as-TEXT. `render_equity_png` uses matplotlib at fixed `figsize=(10, 4) dpi=100` for determinism; `render_equity_html` base64-embeds the PNG (no JS dependencies). `manifest.json` carries the closed 7-key shape (`config_hash` / `seed` / `start_at` / `end_at` / `data_provider` / `report_schema_version=\"1\"` / `png_sha256`) serialised via `notifications.canonical.canonical_json_line` for byte-identical replay. `cli.main(argv)` argparse dispatcher registers three subcommands (`backtest` / `record-data` / `validate-config`); each handler is `(Namespace) -> int` so tests drive without subprocess gymnastics; handlers SHALL NOT call `sys.exit` directly. New design rules in §13.28: `REQ_SDD_RPT_001` (overwrite protection + atomic `os.replace` pattern), `REQ_SDD_RPT_002` (CSV sort + header + Decimal-as-TEXT + empty-trades header-only), `REQ_SDD_RPT_003` (manifest 7-key shape + canonical-JSON serialiser), `REQ_SDD_CLI_001` (handler returns int, no sys.exit), `REQ_SDD_CLI_002` (`[project.scripts]` registration + AST audit forbidding execution/safety/risk/strategy_lab imports). SRS REQs covered: REQ_F_RPT_001..003, REQ_NF_RPT_001, REQ_O_004, REQ_SDS_RPT_001..002, REQ_SDS_CLI_001..002. SDD gate to Test Plan reopens for the MVP-Hardening cascade only. |
+| 2026-05-17 | Laurent Fazio  | wiki against `<this commit>` | Re-approved (CR-017 Phase 3 — FastAPI webapp + container: §11.19 added — `trading_system/webapp/` + `Dockerfile` + `compose.yaml` pseudo-code. FastAPI app factory `create_app(config) -> FastAPI` wires routers/static/templates/lifespan/auth dependencies; API routers under `routers/api/*` return `Response(content=model.to_canonical_bytes(), media_type="application/json")` so REQ_NF_FAS_001 byte-identical replay holds; HTMX view routers under `routers/views/*` return `HTMLResponse` from Jinja2 templates with `extends "base.html"` chrome + per-page `{% block content %}` + `hx-get/hx-post/hx-sse` interactivity; SSE `/events/live-state` via `sse-starlette` emits canonical-JSON events with monotonic `as_of` event ids for HTMX `hx-sse` resume-after-disconnect. `CanonicalModel` Pydantic v2 base configures `json_encoders={Decimal: str, datetime: lambda v: v.isoformat()}` + `to_canonical_bytes()` helper applying `model_dump_json(sort_keys=True)`. `InProcessJobQueue` runs jobs in a `ProcessPoolExecutor` opened in `lifespan` — child-process isolation preserves REQ_NF_WEB_001; jobs persist through `BacktestResultRepository.queue_pending` BEFORE the executor accepts the future so worker crash ⇒ resumable. Multi-stage `Dockerfile` on `python:3.12-slim-bookworm@${BASE_DIGEST}` with `ARG BASE_DIGEST` pinning both builder + runtime stages; builder produces wheels into `/wheels` with `--require-hashes` against `requirements.lock`; runtime stage `useradd --uid 10001 trading` + `USER trading` + `EXPOSE 8000` + `HEALTHCHECK` on `/health` + `ENTRYPOINT ["uvicorn"]`; `apt-get clean` + `rm -rf /var/lib/apt/lists/*` after every `apt-get install`. `compose.yaml` defines `webapp` service + `trading-data` named volume mounted at `/data` + `./config:/config:ro` bind. New design rules in §13.29: `REQ_SDD_FAS_001` (import-graph audit forbidding `execution/safety/risk/strategy_lab/data` imports), `REQ_SDD_FAS_002` (CanonicalModel + `model_dump_json(sort_keys=True)` byte-identical replay + serialisation determinism test), `REQ_SDD_FAS_003` (bundled `htmx.min.js` + `htmx-sse.min.js` under `static/`; structural test rejects `node_modules` / `package.json` / `vite.config` / `webpack.config` / `tsconfig.json`), `REQ_SDD_FAS_004` (auth dependencies — Bearer + HTTP-only Secure SameSite=Strict cookie session; HMAC-SHA256 cookie payload; raw operator tokens never persisted), `REQ_SDD_FAS_005` (InProcessJobQueue ProcessPoolExecutor + queue_pending before executor accepts), `REQ_SDD_FAS_006` (OpenAPI schema-stability test against checked-in snapshot; regen via explicit tool invocation), `REQ_SDD_FAS_007` (Dockerfile ARG BASE_DIGEST + non-root + HEALTHCHECK + pip `--require-hashes` + CI digest-stability assertion). SRS REQs covered: REQ_F_FAS_001..007, REQ_NF_FAS_001..002, REQ_SDS_FAS_001..004. SDD gate to Test Plan reopens for the FastAPI + container cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-16 | Laurent Fazio  | wiki against `3e901db`     | Re-approved (CR-012 Phase 3 — design-only, code Phase 6: §11.17 added — `institutional/hedge_overlay/` pseudo-code: `OverlayPolicy` frozen dataclass with hard ≤ 10% `max_overlay_pct` ceiling (REQ_F_CAP_011) + bounded `target_beta` / `target_vol` / `beta_band` / `hedge_ratio` invariants; `OverlayPositionState` StrEnum (`OPEN | CLOSED`); `IndexFuturePosition` frozen row with OPEN-vs-CLOSED-field invariants + positive `entry_index_level`; `OverlayProposal` frozen row; pure `compute_portfolio_beta` with categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs; pure `HedgeOverlay.size` with **phase gate first** (sub-Phase-6 returns `Ok(())` before reading other inputs); `OverlayLedger` append-only with `open` / `close` / `mark` / `carry_cost` / `realized_pnl_gross` / `realized_pnl_after_tax`; deterministic mark formula `notional × (current/entry - 1)`; deterministic carry formula `notional × carry_pct × days/365`; tax accessors mirror CR-011's `_after_tax` (gain × 0.70; loss pass-through per REQ_C_TAX_001). New design rules in §13.27 (defined in §11.17): `REQ_SDD_HOV_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / `accounts` / `notifications` / `webui` / `backtesting.monte_carlo`), `REQ_SDD_HOV_002` (phase gate first; property-test phases 1..5 always Ok(()); cap-clamp byte-exact example), `REQ_SDD_HOV_003` (`compute_portfolio_beta` purity + `window >= 2` invariant + replay determinism), `REQ_SDD_HOV_004` (mark + carry formulas Decimal-exact; `_after_tax` losses pass through). SRS-level REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001, REQ_SDS_HOV_001..002. SDD gate to Test Plan reopens for the hedge-overlay cascade only. |
 | 2026-05-16 | Laurent Fazio  | wiki against `958e63c`     | Re-approved (CR-007 Phase 3 — design-only, code Phase 6/7: §11.16 added — `backtesting/monte_carlo/` pseudo-code: `MCConfig` frozen dataclass with `RNGSeed` NewType + `n_paths ∈ [100, 100_000]` invariant + `mc:config_mismatch:<field>` generator/field cross-check + `GBMParams` (sigma >= 0); `MCGenerator` Protocol single-method surface (`generate(historical_bars, *, seed, n_steps) -> Result`); closed v1 generator set — `BlockBootstrapGenerator` (i.i.d. fixed-length-block resampling), `GBMGenerator` (closed-form one-step Normal transition), `RegimeStitchedGenerator` (per-regime sub-blocks using CR-013 detector labels); `MonteCarloRunner` (per-path seeding via `seed_for_path(seed, i) = sha256(seed||i)[:8]`; composes injected `backtest_factory`; never modifies engine.py); `MonteCarloResult` frozen with closed quintile keyset `{0.05, 0.25, 0.50, 0.75, 0.95}` + monotonicity invariant — `mc:percentile_invariant:<field>:<reason>` panic on violation; categorised `MonteCarloError` set. Meta-loop hook in `strategy_lab/loop_controller.py` rejects candidates whose 5th-percentile drawdown exceeds the phase-floor cap. CR-008 archive slot `MonteCarloResultRepository` keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New design rules in §13.26: `REQ_SDD_MCS_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / etc), `REQ_SDD_MCS_002` (no `engine.py` redeclaration; backtest_factory injection + grep audit), `REQ_SDD_MCS_003` (per-path seed formula `sha256(seed||index)[:8]`; per-path `random.Random` + no other RNG source; determinism test), `REQ_SDD_MCS_004` (`mc:percentile_invariant:<field>:<reason>` panic on key-set or monotonicity violation), `REQ_SDD_MCS_005` (`MCConfig.__post_init__` closed validator set + `mc:config_mismatch:<field>` Err categories), `REQ_SDD_MCS_006` (`MonteCarloResultRepository` archive key + canonical-JSON `config_hash` matching `BacktestResultRepository` pattern). SRS-level REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004. SDD gate to Test Plan reopens for the Monte-Carlo cascade only. |

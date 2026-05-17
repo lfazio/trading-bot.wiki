@@ -663,11 +663,11 @@ No REQ ids reserved / withdrawn.
 
 ## CR-004 — Web interface (monitor, summary, backtest manager)
 
-*Status:* **Accepted (design cascade complete; implementation Phase 6)**
+*Status:* **In-Progress (Phase A implementation landed; Phase B follow-up pending)**
 *Proposed:* 2026-05-05 by Laurent Fazio
 *Accepted:* 2026-05-14 by Laurent Fazio (design-only — implementation deferred to Phase 6)
 *Lifecycle gates re-approved:* SRS @ `dd82381`, SDS @ `d944e73`, SDD @ `c669f55`, Test Plan @ `691c322` (all 2026-05-15)
-*Last update:* 2026-05-15
+*Last update:* 2026-05-17
 *Related approved REQs:* REQ_F_DSH_001 (dashboard fields), REQ_SDS_MOD_015
 (`dashboard/` is read-only; no trade-execution actions exposed),
 REQ_F_PRT_001 / REQ_F_PRT_002 (portfolio reporting), REQ_F_MTO_005

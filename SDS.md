@@ -1134,6 +1134,77 @@ algorithms are deferred to the SDD.
 
 ---
 
+### 3.34 `analytics/report.py` — L7 — Report artifacts (CR-016)
+- **Purpose:** end-of-run plumbing that takes a `BacktestResult` +
+  the run's config-hash payload and emits the five-file
+  versioned report directory `var/reports/<utc-iso-timestamp>/`
+  (REQ_F_RPT_001). Read-only over `BacktestResult` /
+  `CapitalFlow` / `Analytics`; never reaches a broker / risk
+  engine / strategy module.
+- **Placement:** L7 alongside `dashboard/` — the report is a
+  dashboard-class output (read-only, snapshot-shaped, operator-
+  facing). Other modules SHALL NOT import it.
+- **Sub-components:**
+  - `report.py` — `write_report(result, config_hash, out_dir,
+    seed, start_at, end_at, data_provider) -> Result[Path,
+    ReportError]`. Returns the written directory on success;
+    categorised `Err` on any I/O failure.
+  - `trades_csv.py` — pure renderer for `trades.csv`. Sort key
+    `(at, instrument_id)`; UTF-8 + ISO-8601 + Decimal-as-TEXT
+    (REQ_F_PER_005 family).
+  - `equity_chart.py` — matplotlib-driven PNG renderer + the
+    base64-embedded HTML wrapper.
+  - `summary_json.py` + `manifest_json.py` — canonical-JSON
+    writers reusing `notifications.canonical.canonical_json_line`
+    for byte-identical replay (REQ_NF_RPT_001).
+- **Boundaries:** `analytics/report.py` SHALL import from
+  `models`, `backtesting.result`, `analytics`, `notifications.canonical`,
+  `result`, plus matplotlib + stdlib only. AST-audited.
+- **Configuration:** no new YAML; the `--report-dir` CLI flag +
+  the default `var/reports/<utc-iso-timestamp>/` cover the
+  operator surface.
+- **Persistence:** none — the report directory is the artefact.
+  The `BacktestResultRepository` archive remains the canonical
+  replay path (REQ_F_PER_007).
+- **Determinism:** REQ_NF_RPT_001 — identical
+  `(config_hash, seed, start_at, end_at, data_provider)` tuples
+  produce byte-identical `trades.csv` + `summary.json` +
+  `manifest.json`. PNG pixel determinism is matplotlib-version-
+  best-effort; the PNG SHA-256 is recorded in `manifest.json` for
+  verification.
+- **Covers:** REQ_F_RPT_001..003, REQ_NF_RPT_001.
+
+---
+
+### 3.35 `trading_system/cli.py` — L7 — Operator CLI (CR-016)
+- **Purpose:** thin argparse dispatcher registered as the
+  `trading-bot` console script via `pyproject.toml`'s
+  `[project.scripts]`. Replaces `python -m
+  trading_system.<long.path> ...` for operator workflows.
+- **Placement:** L7. The CLI imports the public surfaces of
+  every consumed module (`main.run` for `backtest`,
+  `tools.yfinance_recorder` for `record-data`,
+  `config.validator.validate_all` for `validate-config`) but
+  SHALL NOT inline any decisioning semantics (REQ_O_004 plumbing-
+  only invariant).
+- **Sub-commands (MVP-v1):**
+  - `trading-bot backtest --universe <name> --start <iso> --end
+    <iso> [--report-dir <path>] [--with-slippage]`
+  - `trading-bot record-data --universe <name> --start <iso>
+    --end <iso> [--cache-root <path>]`
+  - `trading-bot validate-config [--config-dir <path>] [-v]`
+- **Phase-B stretch (CR-016 follow-up):**
+  - `trading-bot status` — reads `var/state.sqlite` (requires
+    CR-006 runtime persistence wiring).
+  - `trading-bot strategy {list, promote, reject}` — operator-
+    signed registry actions.
+- **Boundaries:** `cli.py` SHALL NOT import `execution.*` /
+  `safety.*` / any decisioning module directly — every
+  subcommand delegates to an existing higher-level entry point.
+- **Covers:** REQ_O_004.
+
+---
+
 ## 4. External Interfaces
 
 ### 4.1 `BrokerAdapter`
@@ -1545,6 +1616,20 @@ CR-012 cascade — design-only, code Phase 6. Constrains the `institutional/hedg
 - **REQ_SDS_HOV_001** — `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/sector_rotator/` and `wealth_ops/fx_hedger/`. The package SHALL hold no mutable state outside the `OverlayLedger`'s single cursor. `InstrumentClass` SHALL NOT gain an `OVERLAY` value (REQ_F_HOV_005); the ledger is a parallel record-keeping surface mirroring CR-011's `FXHedgeLedger` so the existing `Portfolio` consumers stay untouched. The import-graph audit SHALL forbid reaching `risk`, `execution`, `safety`, `strategy_lab`, `accounts`, `notifications`, or `webui`. *Derives from: REQ_F_HOV_001, REQ_F_HOV_005, REQ_SDS_ARC_001.* *V: T, I*
 - **REQ_SDS_HOV_002** — `HedgeOverlay.size` SHALL be a pure function: the only mutable state in the package is the `OverlayLedger`'s append cursor, which the sizer SHALL NOT touch. Phase gating SHALL be the first check in `size` — `phase < 6` returns `Ok(())` before the policy or beta inputs are read, so the rest of the sizer code remains untested below Phase 6 and the Phase-6 caller is the single entry point. Identical `(portfolio_returns, benchmark_returns, household_equity, policy, phase, current_beta)` tuples SHALL produce identical proposal tuples — verified by a determinism TC that runs the sizer twice and asserts byte-identical results. *Derives from: REQ_F_HOV_003, REQ_NF_HOV_001, REQ_NF_DET_001.* *V: T*
 
+### 8.21 Report artifacts — `REQ_SDS_RPT`
+
+CR-016 cascade — MVP-v1 plumbing. Constrains the `analytics/report.py` sub-package introduced in §3.34.
+
+- **REQ_SDS_RPT_001** — `analytics/report.py` SHALL sit at L7 alongside `dashboard/`. The package SHALL import only from `models`, `backtesting.result`, `analytics`, `notifications.canonical`, `result`, plus matplotlib + stdlib. It SHALL NOT import `execution`, `safety`, `strategy_lab`, `risk`, `webui` — the report is a read-only end-of-run artefact, not a decisioning hook. Import-graph audit (TC_RPT_009) catches violations. *Derives from: REQ_F_RPT_001, REQ_SDS_ARC_001.* *V: T, I*
+- **REQ_SDS_RPT_002** — `write_report(result, *, config_hash, out_dir, seed, start_at, end_at, data_provider)` SHALL be the single public entry. The function SHALL be pure modulo the filesystem write — given identical inputs it produces byte-identical `trades.csv` + `summary.json` + `manifest.json` (REQ_NF_RPT_001). The function SHALL create intermediate directories under `out_dir` automatically + SHALL NOT overwrite an existing manifest (operators get an explicit `webui:report_dir_exists` Err if the directory is already populated; protects against accidental double-writes). *Derives from: REQ_F_RPT_001, REQ_NF_RPT_001.* *V: T*
+
+### 8.22 Operator CLI — `REQ_SDS_CLI`
+
+CR-016 cascade — operator entry point.
+
+- **REQ_SDS_CLI_001** — `trading_system/cli.py` SHALL be a thin argparse dispatcher. Each subcommand SHALL be implemented as a `(args: Namespace) -> int` callable that returns the process exit code. Subcommand handlers SHALL delegate to existing public entry points (`trading_system.main.run`, `tools.yfinance_recorder.record`, `trading_system.config.validate_all`) — they SHALL NOT inline decisioning code paths. *Derives from: REQ_O_004, REQ_SDS_ARC_001.* *V: T*
+- **REQ_SDS_CLI_002** — The `trading-bot` console script SHALL be registered via `pyproject.toml`'s `[project.scripts]`. Bad / missing subcommand SHALL print the usage banner + exit non-zero (REQ_SDS_CFG_002 fail-fast pattern). Each subcommand's flag list SHALL match the documented Quickstart guide byte-for-byte (TC_CLI_005). *Derives from: REQ_O_004.* *V: T, I*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1603,5 +1688,6 @@ renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `0575943`     | Re-approved (CR-015 cascade Phase 2 — full Phase-5 cascade: §3.29 added — Trade Rationale Audit Trail. Not a new module; cross-layer concern touching `models/rationale.py` (TradeRationale frozen dataclass), `backtesting/result.py` (new `rationales: tuple[TradeRationale, ...]` field, default empty for backwards compat; when non-empty, len(rationales)==len(trades)), `analytics/` (rationale_for(trade_id) -> Option[TradeRationale] lookup). Strategies opt in to signal text via an optional helper; the pipeline still emits a TradeRationale with an empty signal_reason until they do. Risk engine writes structured `gates: Mapping[str, str]` into `risk_approval`; tax engine writes a one-line decision string. CR-008's `TradeRationaleRepository` slot is the live-mode persistence target (in-memory v1 → SQLite live). Determinism: identical inputs ⇒ identical rationale rows; decided_at uses the deterministic backtest clock. New `REQ_SDS_RAT_001` in §8.16: rationale flows through the trade-decision pipeline — no layer owns the full row; analytics is the public read surface so consumers stay stable across persistence transitions. SRS REQs covered: REQ_F_RAT_001..005. SDS gate to SDD reopens for the rationale cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `6cd233b`     | Re-approved (CR-014 cascade Phase 2 — full Phase-5 cascade: §3.28 added — `data/fundamentals/` at L2 alongside `data/yfinance/`. Sub-components: `csv_provider` (CSVFundamentalsProvider: loads + validates + freezes a snapshot on construction; only `fundamentals()` is supported — every other MarketDataProvider method returns `Err("data:not_supported:csv_only")`; `refresh()` is the only mutation hook), `composite` (CompositeFundamentalsProvider: tries delegates in registration order, returns first Ok or LAST Err so the operator sees the most-specific reason), `config` (FundamentalsConfig frozen via `load_or_exit`; defaults when absent). Config: 13th YAML `config/fundamentals.yaml` (REQ_SDS_CFG_001 amended) — csv_path + max_age_days (default 547). Seed: `data/seed_fundamentals.csv` ships ~50 EU dividend stocks; `tools/fundamentals_csv_template.py` emits a stub. Persistence: CR-008's `FundamentalsRepository` slot is the long-term home; v1 CSV path stays canonical for replay. New `REQ_SDS_FND_001` in §8.15: L2 placement + Protocol satisfaction + no-direct-CSV-import rule + frozen deterministic-iteration mapping. SRS REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001. SDS gate to SDD reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `92f909f`     | Re-approved (CR-013 cascade Phase 2 — full Phase-5 cascade: §3.27 added — `regime/` at L3 alongside `phase_engine/` / `capital_flow/`. Sub-components: `detector` (pure function over bars + RegimeConfig; public RULE_ORDER constant for tie-break observability), `transition` (single mutable cursor; persistable via CR-008), `config` (frozen RegimeConfig with documented defaults), `bar_source` (Protocol with SyntheticEUComposite default — no extra data dep). Wiring: main loop calls detector.evaluate after market-data ingestion; sector rotator + structured-products + risk-engine regime gate consume the result; TransitionTracker.observe emits TransitionEvent into `safety.SafetyLayer.raise_trigger` with no Protocol changes. Config: 12th YAML `config/regime.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `TransitionRepository` slot reserved; migration 0002_regime.sql lands in the implementation slice. New `REQ_SDS_RGM_001..002` in §8.14: sole runtime regime source — consumers receive `MarketRegime` as input not computed (REQ_SDS_RGM_001); pure-function detector + persistable transition cursor (REQ_SDS_RGM_002). SRS REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001. SDS gate to SDD reopens for the regime cascade only. |
+| 2026-05-17 | Laurent Fazio  | wiki against <this commit> | Re-approved (CR-016 cascade Phase 2 — MVP Hardening: §3.34 added — `analytics/report.py` at L7 alongside `dashboard/`. Sub-components: `report` (the `write_report` entry), `trades_csv` (pure CSV renderer with `(at, instrument_id)` sort key), `equity_chart` (matplotlib PNG + base64-embedded HTML wrapper), `summary_json` + `manifest_json` (canonical-JSON writers via `notifications.canonical.canonical_json_line`). Import-graph: `models` / `backtesting.result` / `analytics` / `notifications.canonical` / `result` + matplotlib + stdlib only — no `execution` / `safety` / `strategy_lab` / `risk` / `webui` reach. §3.35 added — `trading_system/cli.py` at L7. Subcommands (`backtest` / `record-data` / `validate-config`) delegate to existing public entry points (`main.run` / `tools.yfinance_recorder.record` / `config.validate_all`). Plumbing only — no new decisioning code path (REQ_O_004 invariant). New `REQ_SDS_RPT_001..002` in §8.21: L7 placement + closed import-graph; pure `write_report` with byte-identical replay + protective `webui:report_dir_exists` Err. New `REQ_SDS_CLI_001..002` in §8.22: thin argparse dispatcher delegating to existing entry points; console script registered via `[project.scripts]`. SRS REQs covered: REQ_F_RPT_001..003, REQ_NF_RPT_001, REQ_O_004. SDS gate to SDD reopens for the MVP-Hardening cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-16 | Laurent Fazio  | wiki against `7b4f2d9`     | Re-approved (CR-012 cascade Phase 2 — design-only, code Phase 6: §3.33 added — `institutional/hedge_overlay/` at L4 alongside `wealth_ops/sector_rotator/` / `wealth_ops/fx_hedger/`. Sub-components: `exposure` (pure `compute_portfolio_beta`; categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs), `overlay` (pure `HedgeOverlay.size`; phase gate first; at most one OverlayProposal per call; in-band beta returns `Ok(())`), `policy` (frozen OverlayPolicy with hard ≤ 10% max_overlay_pct ceiling per REQ_F_CAP_011), `instruments` (frozen `IndexFuturePosition` + `OverlayPositionState` StrEnum + frozen `OverlayProposal`), `ledger` (append-only OPEN→CLOSED cursor + deterministic mark formula + tax accessors), `errors` (closed `OverlayError` set). v1: index futures only (linear delta); EUR-denominated overlays only (CR-011 coordination deferred); EuroSTOXX 50 benchmark; 60-day rolling beta matching REQ_F_RSK_003's correlation-guard window. Config: 17th YAML `config/hedge_overlay.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `OverlayLedgerRepository` slot via migration `0006_overlay.sql` (mirrors CR-011's `FXHedgeLedgerRepository`); `institutional.overlay_archive: memory | persistence` toggle. New `REQ_SDS_HOV_001..002` in §8.20: L4 placement + no `InstrumentClass.OVERLAY` extension + import-graph audit (REQ_SDS_HOV_001); pure `HedgeOverlay.size` with phase-gating-first + determinism (REQ_SDS_HOV_002). SRS REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001. SDS gate to SDD reopens for the hedge-overlay cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-16 | Laurent Fazio  | wiki against `2b84446`     | Re-approved (CR-007 cascade Phase 2 — design-only, code Phase 6/7: §3.32 added — `backtesting/monte_carlo/` at L5 alongside `backtesting/engine.py` / `backtesting/walk_forward.py`. Sub-components: `runner` (MonteCarloRunner; owns per-path RNG seeding via SHA-256-derived seeds; composes the existing deterministic engine — never modifies it), `generator` (MCGenerator Protocol + BlockBootstrapGenerator + GBMGenerator + RegimeStitchedGenerator closed set), `config` (frozen MCConfig with `n_paths ∈ [100, 100_000]` + RNGSeed NewType + categorised `mc:config_mismatch:<field>` validator), `result` (frozen MonteCarloResult — percentile maps with closed quintile keyset + monotonicity invariant + KS trip rate + config_hash for CR-008 join), `errors` (MonteCarloError category set). Wiring: import-graph audit forbids reaching `risk/` / `execution/` / `safety/`; only the public `Backtest` surface + CR-013 RegimeDetector + `MarketDataProvider` Protocol are dependencies. Meta-loop hook: `strategy_lab/loop_controller.py` consumes the runner as an optional post-walk-forward step rejecting candidates whose 5th-percentile drawdown exceeds the phase-floor cap (REQ_F_MCS_005 strict-improvement extension). Config: 16th YAML `config/monte_carlo.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `MonteCarloResultRepository` slot keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New `REQ_SDS_MCS_001..004` in §8.19: L5 placement + no `engine.py` modification (REQ_SDS_MCS_001); per-path RNG seeding via documented SHA-256 derivation (REQ_SDS_MCS_002); MonteCarloResult percentile maps with closed quintile keyset + monotonicity invariant (REQ_SDS_MCS_003); MCGenerator Protocol single-method surface — `generate(historical_bars, *, seed, n_steps) -> Result` (REQ_SDS_MCS_004). SRS REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001. SDS gate to SDD reopens for the Monte-Carlo cascade only — all prior groups remain at their previously-approved revisions. |

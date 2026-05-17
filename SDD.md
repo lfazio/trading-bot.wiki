@@ -3274,6 +3274,231 @@ directly.
 
 ---
 
+## 11.18 Report Artifacts + Operator CLI (`analytics/report.py`, `trading_system/cli.py`) — REQ_F_RPT_001..003, REQ_NF_RPT_001, REQ_O_004, REQ_SDS_RPT_001..002, REQ_SDS_CLI_001..002 (CR-016)
+
+CR-016 cascade Phase 3. Plumbing only — no new decisioning code
+path. The pseudo-code below pins the artefact shapes + the CLI
+dispatcher so the MVP-v1 implementation queue lands against
+settled contracts.
+
+### Layout
+
+```
+trading_system/
+├── analytics/
+│   ├── report.py            # REQ_F_RPT_001 — write_report entry
+│   ├── trades_csv.py        # REQ_F_RPT_002 — pure CSV renderer
+│   ├── equity_chart.py      # PNG + base64-embedded HTML
+│   ├── summary_json.py      # canonical-JSON dashboard payload
+│   └── manifest_json.py     # REQ_F_RPT_003 — manifest
+└── cli.py                   # REQ_O_004 — argparse dispatcher
+```
+
+### `analytics/report.py` — public surface
+
+```python
+@dataclass(frozen=True, slots=True)
+class ReportError:
+    """Categorised Err — REQ_SDD_ERR_002 family.
+
+    Closed set:
+      webui:report_dir_exists:<path>        # protective; never overwrites
+      webui:report_io:<path>:<reason>       # filesystem write failed
+      webui:report_render:<file>:<reason>   # matplotlib / CSV / JSON serialiser
+    """
+    category: str
+    detail: str
+
+
+def write_report(
+    result: BacktestResult,
+    *,
+    config_hash: str,
+    out_dir: Path,
+    seed: int,
+    start_at: datetime,
+    end_at: datetime,
+    data_provider: Literal["mock", "yfinance"],
+) -> Result[Path, ReportError]:
+    """Emit the five-file report directory at ``out_dir``.
+
+    Refuses to overwrite an existing populated directory (protective
+    against accidental double-writes). Returns ``Ok(out_dir)`` on
+    success; the caller can then print the path to the operator's
+    terminal.
+    """
+    if out_dir.exists() and any(out_dir.iterdir()):
+        return Err(ReportError(
+            f"webui:report_dir_exists:{out_dir}", ""
+        ))
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Step 1: trades.csv — REQ_F_RPT_002.
+    csv_text = render_trades_csv(result.trades)
+    _atomic_write(out_dir / "trades.csv", csv_text)
+
+    # Step 2: equity chart (PNG + HTML wrapper).
+    png_bytes = render_equity_png(result.equity_curve)
+    _atomic_write_bytes(out_dir / "equity-curve.png", png_bytes)
+    html_text = render_equity_html(png_bytes)
+    _atomic_write(out_dir / "equity-curve.html", html_text)
+
+    # Step 3: summary.json — REQ_F_RPT_001's dashboard payload.
+    summary = build_summary(result)
+    _atomic_write(out_dir / "summary.json", canonical_json_line(summary))
+
+    # Step 4: manifest.json — REQ_F_RPT_003.
+    png_sha = hashlib.sha256(png_bytes).hexdigest()
+    manifest = {
+        "config_hash": config_hash,
+        "seed": seed,
+        "start_at": start_at.isoformat(),
+        "end_at": end_at.isoformat(),
+        "data_provider": data_provider,
+        "report_schema_version": "1",
+        "png_sha256": png_sha,
+    }
+    _atomic_write(out_dir / "manifest.json", canonical_json_line(manifest))
+    return Ok(out_dir)
+```
+
+### `analytics/trades_csv.py`
+
+```python
+_HEADER = (
+    "at",
+    "instrument_id",
+    "side",
+    "quantity",
+    "price",
+    "fees",
+    "gross_pnl",
+    "net_pnl",
+    "strategy_id",
+)
+
+
+def render_trades_csv(trades: tuple[Trade, ...]) -> str:
+    """REQ_F_RPT_002 — UTF-8, comma-separated, ISO-8601 datetimes,
+    Decimal-as-TEXT, chronological-by-(at, instrument_id) sort.
+    Empty trades tuple ⇒ header-only output."""
+    rows = sorted(trades, key=lambda t: (t.at, str(t.instrument_id)))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(_HEADER)
+    for t in rows:
+        w.writerow([
+            t.at.isoformat(),
+            str(t.instrument_id),
+            t.side.value,
+            str(t.quantity),
+            str(t.price),
+            str(t.fees),
+            str(t.gross_pnl),
+            str(t.net_pnl),
+            str(t.strategy_id),
+        ])
+    return buf.getvalue()
+```
+
+### `analytics/equity_chart.py`
+
+```python
+def render_equity_png(curve: tuple[EquityPoint, ...]) -> bytes:
+    """matplotlib-driven PNG. The chart is deliberately minimal:
+    one line for the after-tax equity curve, axis labels, a
+    deterministic figure size + DPI for replay determinism."""
+    fig, ax = plt.subplots(figsize=(10, 4), dpi=100)
+    xs = [p.at for p in curve]
+    ys = [float(p.equity_after_tax.amount) for p in curve]
+    ax.plot(xs, ys, label="Equity (after tax)")
+    ax.set_xlabel("Date")
+    ax.set_ylabel(f"Equity ({curve[0].equity_after_tax.currency.value
+                            if curve else 'EUR'})")
+    ax.set_title("trading-bot — equity curve")
+    ax.legend(loc="upper left")
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def render_equity_html(png_bytes: bytes) -> str:
+    """Single-file HTML wrapper. No JS dependencies; base64-embed
+    the PNG so the file opens cleanly when copied off the host."""
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    return (
+        "<!doctype html>\n"
+        "<html><head><meta charset='utf-8'>"
+        "<title>trading-bot equity curve</title></head>"
+        "<body style='font-family:monospace'>"
+        f"<img src='data:image/png;base64,{b64}' alt='equity curve' />"
+        "</body></html>\n"
+    )
+```
+
+### `trading_system/cli.py` — argparse dispatcher
+
+```python
+def main(argv: Sequence[str] | None = None) -> int:
+    """REQ_O_004 — operator entry point.
+
+    Bad subcommand / bad args ⇒ usage banner + exit non-zero
+    (REQ_SDS_CFG_002 fail-fast).
+    """
+    parser = argparse.ArgumentParser(prog="trading-bot", ...)
+    subparsers = parser.add_subparsers(dest="cmd", required=True)
+
+    bt = subparsers.add_parser("backtest", help="Run a backtest")
+    bt.add_argument("--universe", required=True)
+    bt.add_argument("--start", required=True)
+    bt.add_argument("--end", required=True)
+    bt.add_argument("--report-dir", type=Path, default=None)
+    bt.add_argument("--with-slippage", action="store_true")
+    bt.set_defaults(func=_run_backtest)
+
+    rd = subparsers.add_parser("record-data", help="Populate yfinance cache")
+    rd.add_argument("--universe", required=True)
+    rd.add_argument("--start", required=True)
+    rd.add_argument("--end", required=True)
+    rd.add_argument("--cache-root", type=Path, default=None)
+    rd.set_defaults(func=_run_record_data)
+
+    vc = subparsers.add_parser("validate-config", help="Validate every YAML in config/")
+    vc.add_argument("--config-dir", type=Path, default=Path("config"))
+    vc.add_argument("-v", "--verbose", action="store_true")
+    vc.set_defaults(func=_run_validate_config)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+def _run_backtest(args) -> int:
+    # Delegate to trading_system.main.run. Plumbing only —
+    # NO decisioning code lives here.
+    ...
+
+def _run_record_data(args) -> int:
+    # Load the universe preset; loop tools.yfinance_recorder.record
+    # over each symbol.
+    ...
+
+def _run_validate_config(args) -> int:
+    # Delegate to trading_system.config.validate_all.
+    ...
+```
+
+### Detailed-design rules — §13.28
+
+- **REQ_SDD_RPT_001** — `write_report` SHALL refuse to overwrite an existing populated directory (returns `Err("webui:report_dir_exists:<path>")`). Empty existing directories SHALL be accepted (operators may pre-create the timestamp dir for permission reasons). Atomic writes SHALL use the `os.replace` pattern (write to a `.tmp` sibling + rename) so a partial write SHALL NOT leave a half-formed file in the report dir. *Derives from: REQ_F_RPT_001.* *V: T*
+- **REQ_SDD_RPT_002** — `render_trades_csv` row order SHALL be `sorted(trades, key=lambda t: (t.at, str(t.instrument_id)))`. The header SHALL be the closed 9-column tuple documented in §11.18. Empty trades tuple SHALL produce a header-only file (one row total). All `Decimal` fields SHALL be string-encoded via `str(value)` (no float intermediate); all datetimes SHALL be `value.isoformat()`. *Derives from: REQ_F_RPT_002, REQ_F_PER_005.* *V: T*
+- **REQ_SDD_RPT_003** — `manifest.json` SHALL carry exactly the seven keys: `config_hash`, `seed`, `start_at`, `end_at`, `data_provider`, `report_schema_version` (`"1"` in MVP-v1), `png_sha256`. The serialiser SHALL be `notifications.canonical.canonical_json_line` so two runs with identical inputs produce byte-identical manifest bytes (REQ_NF_RPT_001 / REQ_NF_NOT_002 family). *Derives from: REQ_F_RPT_003, REQ_NF_RPT_001.* *V: T*
+- **REQ_SDD_CLI_001** — `cli.py.main(argv)` SHALL be the single CLI entry. Each subcommand handler SHALL be a `(Namespace) -> int` callable returning the exit code. Handlers SHALL NOT call `sys.exit` directly — they SHALL `return` the integer so unit tests can drive the dispatcher without subprocess gymnastics. *Derives from: REQ_O_004, REQ_SDS_CLI_001.* *V: T*
+- **REQ_SDD_CLI_002** — The `trading-bot` console script SHALL be registered via `pyproject.toml`'s `[project.scripts]` table mapping to `trading_system.cli:main`. A structural test SHALL load `pyproject.toml` + assert the entry is present (TC_CLI_005). The CLI SHALL NOT import `execution.*` / `safety.*` / `risk.*` / `strategy_lab.*` — AST audit per `tests/cli/test_structural.py`. *Derives from: REQ_O_004, REQ_SDS_CLI_001..002.* *V: T, I*
+
+---
+
 ## 11.17 Hedge Overlay Manager (`institutional/hedge_overlay/`) — REQ_F_HOV_001..005, REQ_NF_HOV_001, REQ_SDS_HOV_001..002 (CR-012, design-only)
 
 CR-012 cascade Phase 3. Design-only — code lands Phase 6. The
@@ -4028,6 +4253,11 @@ Design-only. Code lands in Phase 6.
 (REQ_SDD_HOV_001..004 are defined in §11.17 alongside the
 pseudo-code; cross-referenced here for the §13 index.)
 
+### 13.28 Report artifacts + operator CLI — `REQ_SDD_RPT` + `REQ_SDD_CLI` (CR-016)
+
+(REQ_SDD_RPT_001..003 + REQ_SDD_CLI_001..002 are defined in §11.18
+alongside the pseudo-code; cross-referenced here for the §13 index.)
+
 ### 13.26 Monte Carlo simulation — `REQ_SDD_MCS` (CR-007)
 
 - **REQ_SDD_MCS_001** — `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `backtesting.result`, `regime`, `data`, and `result` only. It SHALL NOT import `risk`, `execution`, `safety`, `strategy_lab`, `portfolio_manager`, `accounts`, `notifications`, or `webui`. A structural AST audit at `tests/backtesting/monte_carlo/test_structural.py` SHALL fail if the import set grows. *Derives from: REQ_SDS_MCS_001, REQ_SDS_ARC_001.* *V: T, I*
@@ -4125,5 +4355,6 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-15 | Laurent Fazio  | wiki against `c13bfab` | Re-approved (CR-014 Phase 3 — full Phase-5 cascade: §11.12 added — `data/fundamentals/` pseudo-code: `FundamentalsConfig` (frozen, max_age_days >= 1 invariant; default 547 ≈ 18 months); `CSVFundamentalsProvider` (loads + validates + freezes snapshot at construction; `fundamentals()` only — `bars` / `latest` / `dividends` return `data:not_supported:csv_only` so mis-wired callers fail fast; `refresh()` is the only mutation hook); `CompositeFundamentalsProvider` (tries delegates in registration order; first Ok wins; if all fail, returns LAST Err so the operator sees the most-specific reason; empty composite ⇒ `data:not_supported:composite_empty`). CSV schema enforced at construction — stdlib `csv.DictReader` + header validation + `Decimal(value.strip())` for numerics + `date.fromisoformat` for as_of_date. Stale rows aggregated into one `_CsvLoadError`. Persistence joins via CR-008's `FundamentalsRepository` slot in a follow-up. New design rules in §13.22: `REQ_SDD_FND_001` (schema + Decimal boundary + abort on any bad row), `REQ_SDD_FND_002` (staleness check + aggregated error + injectable `today`), `REQ_SDD_FND_003` (composite ordering + first-Ok / last-Err + empty-composite Err category). SRS-level REQs covered: REQ_F_FND_001..005, REQ_NF_FND_001, REQ_SDS_FND_001. SDD gate to Test Plan reopens for the fundamentals cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `752f691` [chronologically follows the CR-002 Phase 3 row below — committed after `8b78c4a` / `222c83c`]     | Re-approved (CR-013 Phase 3 — full Phase-5 cascade: §11.11 added — `regime/` pseudo-code: `RegimeConfig` (frozen, ma_short < ma_long invariant, vol percentile ordering invariant), `RegimeDetector.evaluate(bars)` (pure function over bars + config; public `RULE_ORDER` constant for tie-break observability; `Err("regime:insufficient_bars:...")` on degenerate input), `TransitionTracker` (single mutable cursor `(_current, _candidate, _candidate_count)`; seeds on first observation; resets on stable matches; advances `_current` only after `confirmation_periods` consecutive same-regime observations), `BarSource` Protocol + `SyntheticEUComposite` default (derives composite from screener output — no extra data dep). Wiring: main loop calls detector then tracker after market-data ingestion; `Some(event)` → `safety.SafetyLayer.raise_trigger` with `category=STRATEGY` / `severity="DEGRADE"` / `code="regime_transition"`; the trigger's snapshot_id flows through CR-008's KillSwitchSnapshotRepository (or legacy FileSnapshotSink behind the toggle). Persistence: `TransitionRepository` slot + migration `0002_regime.sql` (transitions table with account_id + at primary key). Restart rehydration: `TransitionTracker.from_persistence(repo)` seeds `_current` from the latest persisted transition. New design rules in §13.21: `REQ_SDD_RGM_001` (public RULE_ORDER constant), `REQ_SDD_RGM_002` (insufficient-bars Err + default fall-through + determinism), `REQ_SDD_RGM_003` (TransitionTracker state machine semantics), `REQ_SDD_RGM_004` (trigger goes through SafetyLayer.raise_trigger — never set_state directly per REQ_S_KS_002), `REQ_SDD_RGM_005` (TransitionRepository persistence schema + startup rehydration). SRS-level REQs covered: REQ_F_RGM_001..006, REQ_NF_RGM_001, REQ_SDS_RGM_001..002. SDD gate to Test Plan reopens for the regime cascade only. |
 | 2026-05-15 | Laurent Fazio  | wiki against `222c83c`     | Re-approved (CR-002 Phase 3 — design-only, code Phase 6: §11.10 added — `strategy_lab/quant/` pseudo-code: `Hypothesis` frozen dataclass + `HypothesisState` StrEnum + `HypothesisResult`; `HypothesisValidator.validate(h)` with the five gates in strict order (structural → bounds → falsifiable → metric_alignment → dataset_sanity) and first-fail short-circuit; `HypothesisLibrary` over CR-008 HypothesisRepository (store rejects non-PENDING + duplicate ids; transition rejects revert-to-PENDING; reads sorted by created_at ASC); `HypothesisRunner.run` orchestrates validator → backtester → evaluator → state transition + CR-001 AnomalyAlert on rejection; `overfitting` pure functions (parameter_to_data_ratio with Decimal('Infinity') for degenerate inputs, adjusted_sharpe via Decimal.sqrt, Pearson IC across metric vector); `StrategyMetrics` extension (n_params, n_train_periods, information_coefficient); `ImprovementReport.hypothesis_ids` tuple. New design rules in §13.20: `REQ_SDD_QNT_001` (frozen dataclass + StrEnum + Decimal discipline), `REQ_SDD_QNT_002` (strict five-gate ordering + deterministic outcomes + frozen metric_vocabulary), `REQ_SDD_QNT_003` (library state machine constraints + deterministic SQL ordering), `REQ_SDD_QNT_004` (runner orchestration + offline-only + CR-001 alert wiring), `REQ_SDD_QNT_005` (overfitting helpers pure + Decimal('Infinity') degeneracy + Decimal.sqrt for adjusted Sharpe), `REQ_SDD_QNT_006` (optimizer gate ordering — existing MTO checks first, then quant gates, then adjusted Sharpe substituted into the score; REQ_F_MTO_003 weights unchanged), `REQ_SDD_QNT_007` (RegistryRepository.request_promotion rejects empty hypothesis_ids with new registry:no_hypothesis_link Err category; traceability --check warns on missing link), `REQ_SDD_QNT_008` (config/quant.yaml — 11th YAML; absent ⇒ defaults; metric_vocabulary minimum set). SRS-level REQs covered: REQ_F_QNT_001..006, REQ_NF_QNT_001..002, REQ_SDS_QNT_001..004. SDD gate to Test Plan reopens for the quant-hypothesis cascade only. |
+| 2026-05-17 | Laurent Fazio  | wiki against <this commit> | Re-approved (CR-016 Phase 3 — MVP Hardening: §11.18 added — `analytics/report.py` + `trading_system/cli.py` pseudo-code. `write_report` entry refuses to overwrite an existing populated directory (`webui:report_dir_exists:<path>` Err); writes the five-file artefact set (trades.csv + equity-curve.html + equity-curve.png + summary.json + manifest.json) under `var/reports/<utc-iso-timestamp>/`. `render_trades_csv` is pure with the documented 9-column header (`at, instrument_id, side, quantity, price, fees, gross_pnl, net_pnl, strategy_id`), `(at, instrument_id)`-sorted rows, ISO-8601 datetimes + Decimal-as-TEXT. `render_equity_png` uses matplotlib at fixed `figsize=(10, 4) dpi=100` for determinism; `render_equity_html` base64-embeds the PNG (no JS dependencies). `manifest.json` carries the closed 7-key shape (`config_hash` / `seed` / `start_at` / `end_at` / `data_provider` / `report_schema_version=\"1\"` / `png_sha256`) serialised via `notifications.canonical.canonical_json_line` for byte-identical replay. `cli.main(argv)` argparse dispatcher registers three subcommands (`backtest` / `record-data` / `validate-config`); each handler is `(Namespace) -> int` so tests drive without subprocess gymnastics; handlers SHALL NOT call `sys.exit` directly. New design rules in §13.28: `REQ_SDD_RPT_001` (overwrite protection + atomic `os.replace` pattern), `REQ_SDD_RPT_002` (CSV sort + header + Decimal-as-TEXT + empty-trades header-only), `REQ_SDD_RPT_003` (manifest 7-key shape + canonical-JSON serialiser), `REQ_SDD_CLI_001` (handler returns int, no sys.exit), `REQ_SDD_CLI_002` (`[project.scripts]` registration + AST audit forbidding execution/safety/risk/strategy_lab imports). SRS REQs covered: REQ_F_RPT_001..003, REQ_NF_RPT_001, REQ_O_004, REQ_SDS_RPT_001..002, REQ_SDS_CLI_001..002. SDD gate to Test Plan reopens for the MVP-Hardening cascade only. |
 | 2026-05-16 | Laurent Fazio  | wiki against `3e901db`     | Re-approved (CR-012 Phase 3 — design-only, code Phase 6: §11.17 added — `institutional/hedge_overlay/` pseudo-code: `OverlayPolicy` frozen dataclass with hard ≤ 10% `max_overlay_pct` ceiling (REQ_F_CAP_011) + bounded `target_beta` / `target_vol` / `beta_band` / `hedge_ratio` invariants; `OverlayPositionState` StrEnum (`OPEN | CLOSED`); `IndexFuturePosition` frozen row with OPEN-vs-CLOSED-field invariants + positive `entry_index_level`; `OverlayProposal` frozen row; pure `compute_portfolio_beta` with categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs; pure `HedgeOverlay.size` with **phase gate first** (sub-Phase-6 returns `Ok(())` before reading other inputs); `OverlayLedger` append-only with `open` / `close` / `mark` / `carry_cost` / `realized_pnl_gross` / `realized_pnl_after_tax`; deterministic mark formula `notional × (current/entry - 1)`; deterministic carry formula `notional × carry_pct × days/365`; tax accessors mirror CR-011's `_after_tax` (gain × 0.70; loss pass-through per REQ_C_TAX_001). New design rules in §13.27 (defined in §11.17): `REQ_SDD_HOV_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / `accounts` / `notifications` / `webui` / `backtesting.monte_carlo`), `REQ_SDD_HOV_002` (phase gate first; property-test phases 1..5 always Ok(()); cap-clamp byte-exact example), `REQ_SDD_HOV_003` (`compute_portfolio_beta` purity + `window >= 2` invariant + replay determinism), `REQ_SDD_HOV_004` (mark + carry formulas Decimal-exact; `_after_tax` losses pass through). SRS-level REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001, REQ_SDS_HOV_001..002. SDD gate to Test Plan reopens for the hedge-overlay cascade only. |
 | 2026-05-16 | Laurent Fazio  | wiki against `958e63c`     | Re-approved (CR-007 Phase 3 — design-only, code Phase 6/7: §11.16 added — `backtesting/monte_carlo/` pseudo-code: `MCConfig` frozen dataclass with `RNGSeed` NewType + `n_paths ∈ [100, 100_000]` invariant + `mc:config_mismatch:<field>` generator/field cross-check + `GBMParams` (sigma >= 0); `MCGenerator` Protocol single-method surface (`generate(historical_bars, *, seed, n_steps) -> Result`); closed v1 generator set — `BlockBootstrapGenerator` (i.i.d. fixed-length-block resampling), `GBMGenerator` (closed-form one-step Normal transition), `RegimeStitchedGenerator` (per-regime sub-blocks using CR-013 detector labels); `MonteCarloRunner` (per-path seeding via `seed_for_path(seed, i) = sha256(seed||i)[:8]`; composes injected `backtest_factory`; never modifies engine.py); `MonteCarloResult` frozen with closed quintile keyset `{0.05, 0.25, 0.50, 0.75, 0.95}` + monotonicity invariant — `mc:percentile_invariant:<field>:<reason>` panic on violation; categorised `MonteCarloError` set. Meta-loop hook in `strategy_lab/loop_controller.py` rejects candidates whose 5th-percentile drawdown exceeds the phase-floor cap. CR-008 archive slot `MonteCarloResultRepository` keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New design rules in §13.26: `REQ_SDD_MCS_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / etc), `REQ_SDD_MCS_002` (no `engine.py` redeclaration; backtest_factory injection + grep audit), `REQ_SDD_MCS_003` (per-path seed formula `sha256(seed||index)[:8]`; per-path `random.Random` + no other RNG source; determinism test), `REQ_SDD_MCS_004` (`mc:percentile_invariant:<field>:<reason>` panic on key-set or monotonicity violation), `REQ_SDD_MCS_005` (`MCConfig.__post_init__` closed validator set + `mc:config_mismatch:<field>` Err categories), `REQ_SDD_MCS_006` (`MonteCarloResultRepository` archive key + canonical-JSON `config_hash` matching `BacktestResultRepository` pattern). SRS-level REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004. SDD gate to Test Plan reopens for the Monte-Carlo cascade only. |

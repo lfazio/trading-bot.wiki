@@ -663,9 +663,10 @@ assert verifier.verify(household_token, account_id=HOUSEHOLD_CLAIM) is True
 The default TTL is 5 minutes. See [Operations](Operations) §6 for
 token rotation + loss-handling procedures.
 
-### 9.2 Web UI (CR-004)
+### 9.2 Web UI (CR-004 stdlib path)
 
-The Phase A web UI ships:
+The CR-004 Phase A web UI ships a stdlib HTTP server (no third-
+party deps):
 
 - A read endpoint: `GET /accounts/<aid>/live-state` (household
   auth required).
@@ -684,10 +685,136 @@ srv.start()
 
 The server runs in a background thread; `srv.port` holds the
 resolved port (use `port=0` to ask the kernel for an ephemeral
-port — convenient for tests). Phase B wires concrete read
-endpoints (financial summary, strategy registry, backtest archive,
-ImprovementReport history), the async backtest invocation queue,
-and the SPA bundle.
+port — convenient for tests). The stdlib path stays as the
+zero-dependencies fallback; operators who want a browser dashboard
+graduate to the CR-017 FastAPI surface in §9.3.
+
+### 9.3 FastAPI webapp (CR-017)
+
+The CR-017 cascade graduates the stdlib HTTP surface to FastAPI +
+uvicorn + pydantic + an HTMX-driven server-rendered dashboard. Same
+endpoints, byte-identical canonical JSON, plus an SSE live-state
+push channel, async backtest submission, and a cookie session for
+browser access.
+
+**Install** (the `[webapp]` extra is opt-in):
+
+```bash
+pip install -e ".[webapp]"
+```
+
+**Boot — local venv:**
+
+```bash
+export TRADING_BOT_OPERATOR_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')
+export TRADING_BOT_TOKEN_TTL_SECONDS=86400
+
+.venv/bin/uvicorn --factory trading_system.webapp.app:default_app \
+    --host 0.0.0.0 --port 8000
+```
+
+**Boot — container:**
+
+```bash
+docker compose up --build      # image ≈ 192 MB, non-root, HEALTHCHECK on /health
+```
+
+`compose.yaml` mounts `./config:/config:ro` and a named volume
+`trading-data:/data` for persistence + `var/reports/`. The
+container's `HEALTHCHECK` polls `/health` every 30 s.
+
+**Mint an operator token:**
+
+```bash
+# Read-only browser session.
+HOUSEHOLD_TOKEN=$(.venv/bin/python tools/issue_operator_token.py \
+    --account household --ttl 86400)
+
+# Per-account mutation-scope token.
+DEFAULT_TOKEN=$(.venv/bin/python tools/issue_operator_token.py \
+    --account default --ttl 86400)
+```
+
+The script reuses `TRADING_BOT_OPERATOR_SECRET` so issuer + server
+agree on the HMAC key. `--ttl` must match
+`TRADING_BOT_TOKEN_TTL_SECONDS` in the server's env.
+
+**Browser flow:**
+
+1. Open `http://localhost:8000/`. The unauth `GET /` returns 303 to
+   `/login`.
+2. Paste `$HOUSEHOLD_TOKEN` into the login form and submit. The
+   server verifies the token + sets `trading-session` as
+   `HttpOnly` + `SameSite=Strict` with `Max-Age` matching
+   `TRADING_BOT_TOKEN_TTL_SECONDS`.
+3. The dashboard subscribes to `/events/live-state` via SSE and
+   refreshes the live-state block on every push (the engine's
+   tick boundary; the demo reader pushes once per 5 s).
+4. The OpenAPI docs live at `/docs` (Swagger UI) + `/redoc`. The
+   raw schema is at `/openapi.json` — a snapshot is checked into
+   `tests/webapp/openapi_phase_a.expected.json` so schema drift
+   fails the test suite (per REQ_NF_LIF_002).
+
+**Async backtest submission:**
+
+```bash
+# Submit. The worker runs in a child ProcessPoolExecutor process so
+# REQ_NF_WEB_001 child-process isolation holds.
+curl -X POST http://localhost:8000/api/backtests \
+    -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{
+          "config_dir": "/config",
+          "start": "2026-01-01T00:00:00+00:00",
+          "end":   "2026-01-08T00:00:00+00:00"
+        }'
+# → 202 Accepted + {"job_id": "...", "status_url": "...", "stream_url": "..."}
+
+# Poll the status URL or subscribe to the progress SSE channel.
+curl -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
+     "http://localhost:8000/api/backtests/<job_id>"
+
+curl -N -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
+     "http://localhost:8000/events/backtests/<job_id>"
+# → event: running\n... event: completed\n...
+```
+
+**Endpoint inventory (CR-017 Phase B):**
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `GET` | `/health` | none | `{"status":"ok","as_of":"<iso>","version":"<sha>"}` |
+| `GET` | `/` | cookie | redirects to `/login` if unauth |
+| `GET` | `/login` | none | HTML form posts to `/api/session` |
+| `POST` | `/api/session` | Bearer-in-body | sets `trading-session` cookie |
+| `DELETE` | `/api/session` | none | clears cookie |
+| `GET` | `/api/accounts/{aid}/live-state` | household | canonical JSON snapshot |
+| `GET` | `/events/live-state` | household | SSE push; event id = `as_of` |
+| `POST` | `/api/registry/{sid}/promote` | per-account + `X-Operator-Token` | only mutation endpoint |
+| `POST` | `/api/backtests` | household | 202 + `job_id` |
+| `GET` | `/api/backtests` | household | list submitted jobs |
+| `GET` | `/api/backtests/{job_id}` | household | status + summary |
+| `GET` | `/events/backtests/{job_id}` | household | SSE progress |
+| `GET` | `/docs` / `/redoc` / `/openapi.json` | none | auto-generated docs |
+
+**Reproducibility (REQ_NF_FAS_002).** The Dockerfile pins
+`python:3.12-slim-bookworm@sha256:d193c6f5…` and installs from
+`requirements.lock` via `pip install --require-hashes`. Regenerate
+the lockfile after any dep change:
+
+```bash
+.venv/bin/pip-compile --generate-hashes --extra=webapp \
+    --output-file=requirements.lock pyproject.toml
+```
+
+A tampered hash in the lockfile fails the build (TC_CONT_005).
+
+**Two webapp surfaces coexist.** Operators who don't want the
+FastAPI + matplotlib + node-free SPA dependency surface keep the
+stdlib `webui/` path from §9.2; operators who want the modern
+dashboard install the `[webapp]` extra. Both emit byte-identical
+canonical JSON for the same `(account_id, as_of)` tuple
+(REQ_NF_FAS_001 + REQ_NF_WEB_002).
 
 ---
 
@@ -829,8 +956,10 @@ In the main repo:
 ```bash
 # --- Install / verify ---
 pip install -e ".[dev]"                                # editable + dev deps
-pip install -e ".[yfinance]"                            # optional: real data
-pytest -q                                               # 1609+ tests
+pip install -e ".[yfinance]"                            # optional: real data feed
+pip install -e ".[reports]"                             # CR-016: matplotlib for the CLI report
+pip install -e ".[webapp]"                              # CR-017: FastAPI + uvicorn + HTMX
+pytest -q                                               # 1850+ tests
 
 # --- Bundled demo (uses MockMarketDataProvider) ---
 python -m trading_system.main                          # all defaults
@@ -871,14 +1000,46 @@ for sym in ASML.AS BNP.PA SAN.PA; do
         --start 2023-01-01 --end 2025-12-31 --include-dividends
 done
 
-# --- Operator-token generator (interactive Python; OPERATOR_TOKEN_SECRET env var) ---
-python -c "
-from datetime import UTC, datetime
-from trading_system.accounts.token_verifier import AccountScopedTokenVerifier
-import os
-v = AccountScopedTokenVerifier(secret=os.environ['OPERATOR_TOKEN_SECRET'].encode('utf-8'))
-print(v.issue(account_id='default', now=datetime.now(UTC)))
-"
+# --- Operator-token generator (one-liner; CR-017) ---
+export TRADING_BOT_OPERATOR_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')
+.venv/bin/python tools/issue_operator_token.py --account household --ttl 86400
+.venv/bin/python tools/issue_operator_token.py --account default --ttl 86400
+
+# --- CR-016 CLI (one-shot backtest + 5-file report directory) ---
+trading-bot validate-config                              # sanity-check config/
+trading-bot backtest                                     # → var/reports/<utc>/
+trading-bot backtest --report-dir /tmp/run               # override output dir
+trading-bot backtest --with-slippage --start 2026-01-01 --end 2026-04-01
+trading-bot record-data --universe eu-dividend-starter \
+    --start 2023-01-01 --end 2025-12-31                  # populate yfinance cache
+
+# --- CR-017 webapp (FastAPI + HTMX dashboard + async backtests) ---
+export TRADING_BOT_OPERATOR_SECRET=...                   # same secret the issuer used
+export TRADING_BOT_TOKEN_TTL_SECONDS=86400               # match the issued TTL
+
+# Local venv path:
+.venv/bin/uvicorn --factory trading_system.webapp.app:default_app \
+    --host 0.0.0.0 --port 8000
+
+# Container path (preferred for ops):
+docker compose up --build                                # → http://localhost:8000
+
+# Curl the API surface:
+HOUSEHOLD_TOKEN=$(.venv/bin/python tools/issue_operator_token.py --account household)
+curl http://localhost:8000/health
+curl -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
+     http://localhost:8000/api/accounts/default/live-state
+curl -N -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
+     http://localhost:8000/events/live-state              # SSE stream
+
+# Submit an async backtest:
+curl -X POST http://localhost:8000/api/backtests \
+     -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"config_dir":"/config","start":"2026-01-01T00:00:00+00:00","end":"2026-01-08T00:00:00+00:00"}'
+
+# Regenerate the OpenAPI snapshot after a schema change:
+.venv/bin/python tools/regenerate_openapi_snapshot.py
 
 # --- Inspect persistence state (requires sqlite3 CLI — optional) ---
 sqlite3 var/state.sqlite '.tables'

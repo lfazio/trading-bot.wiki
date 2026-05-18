@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 392 / 508 (77%)
-- **Reached CODE:** 448 / 508 (88%)
+- **Reached TEST:** 393 / 508 (77%)
+- **Reached CODE:** 449 / 508 (88%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (60)
+### TP (59)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -43,7 +43,6 @@
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_005` | Kill-switch tests SHALL cover every trigger code (financial, strategy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_006` | Backtest reproducibility SHALL be asserted by running each shipped st… | SDD | · | ✓ | ✓ | · | · |
@@ -141,7 +140,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (392)
+### TEST (393)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -443,6 +442,7 @@
 | `REQ_SDD_QNT_004` | `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL: (a) validate… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_QNT_005` | `overfitting.parameter_to_data_ratio(metrics)` SHALL return `Decimal(… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_QNT_008` | `config/quant.yaml` SHALL be the 11th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_001` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` who… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_002` | The risk engine's `risk_approval` mapping SHALL use a closed gate-nam… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |

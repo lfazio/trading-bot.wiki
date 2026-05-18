@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 385 / 508 (75%)
-- **Reached CODE:** 444 / 508 (87%)
+- **Reached TEST:** 387 / 508 (76%)
+- **Reached CODE:** 445 / 508 (87%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (64)
+### TP (63)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -44,7 +44,6 @@
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
@@ -84,7 +83,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (59)
+### CODE (58)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -107,7 +106,6 @@
 | `REQ_F_TRB_002` | Turbo filter criteria | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_TRB_003` | Turbo scoring formula | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_006` | Single-day loss kill-switch threshold SHALL default to 5% of after-ta… | SDD | · | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_ALG_007` | Rapid-decline detection SHALL trip on a ≥10% drawdown over 5 trading… | SDD | · | ✓ | ✓ | ✓ | · |
@@ -148,7 +146,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (385)
+### TEST (387)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -332,6 +330,7 @@
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_PER_001` | The persistence layer SHALL preserve replay determinism: writing then… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_QNT_001` | `strategy_lab/quant/` SHALL be offline-only and SHALL match the exist… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_QNT_002` | Hypothesis-result determinism: identical `(hypothesis, dataset, seed)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -426,6 +425,7 @@
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL spawn one task per chann… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_005` | `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pu… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |

@@ -3387,6 +3387,203 @@ groups; SDS, SDD, Test Plan re-approval follow per
 
 ---
 
+## CR-018 — Replace WhatsApp with Slack as the second notification channel
+
+*Status:* **Accepted** (2026-05-18)
+*Proposed:* 2026-05-18 by Laurent Fazio
+*Accepted:* 2026-05-18 by Laurent Fazio
+*Last update:* 2026-05-18
+*Related approved REQs:* REQ_F_NOT_001..008 (CR-001 — notification
+channel Protocol + bundled adapter set), REQ_F_NOT_002 (channel
+selection + bundled `LocalLogChannel` / `EmailNotificationChannel` /
+`WhatsAppNotificationChannel`), REQ_SDD_NOT_007 (env-var credential
+discipline), REQ_NF_NOT_003 (privacy / no-credential logging).
+*Tentative amended REQ ids (pending acceptance):* the same set
+above, with the `WhatsAppNotificationChannel` reference swapped to
+`SlackNotificationChannel` throughout the SRS / SDS / SDD / Test
+Plan. No new REQ ids are introduced; the cascade is an in-place
+substitution per `REQ_NF_LIF_002`.
+
+### Motivation
+
+CR-001 (2026-05-15) chose WhatsApp Cloud API as the second bundled
+notification channel alongside email. With CR-001 Phase A landed
+(`LocalLogChannel` + the fan-out + the approval gate) and the
+Phase B follow-up still pending, the channel choice can be revised
+before any production deployment writes against the WhatsApp
+contract. Operational reality favours Slack:
+
+- **Ops teams already use Slack.** PagerDuty / Datadog / GitHub /
+  the existing on-call rotation all integrate with Slack. Routing
+  trading-bot alerts to the same workspace consolidates the
+  incident-response surface — one tool, one set of channel
+  conventions, one notification-fatigue knob.
+- **No conversation-window discipline.** WhatsApp Cloud API has a
+  24-hour "customer-initiated conversation" window after which
+  free-form sends require a pre-approved template message. That
+  discipline is a poor fit for a system that emits operator
+  alerts on its own schedule; Slack has no equivalent restriction.
+- **Cost.** WhatsApp Cloud API charges per-conversation (≈$0.005
+  per session in EU; varies). Slack incoming webhooks are free.
+  For a multi-account household running 24/7 the cost delta is
+  modest in absolute terms but the predictability favours Slack.
+- **Formatting.** Slack's Block Kit / `mrkdwn` give rich structured
+  messages — KS triggers can render as a coloured attachment with
+  the trigger code as a header, the snapshot id as a button link
+  to the audit row, fields for the recent equity / drawdown. The
+  WhatsApp Cloud API is plain text + an optional media URL.
+- **Threading.** Slack threads group related events (every
+  `AnomalyAlert` for the same `code` threads under a parent
+  message). The WhatsApp Business API has no native threading;
+  rich conversation context lives in the client's UI only.
+- **Implementation surface.** Slack incoming webhooks need ONE env
+  var (the webhook URL); WhatsApp Cloud needs three (API key,
+  phone-id, recipient list). Operator on-ramp is faster.
+
+The Protocol surface (`NotificationChannel`) is unchanged. Every
+existing CR-001 deliverable that goes through `NotificationFanOut`
++ the canonical-JSON serialiser stays bit-identical; only the
+concrete bundled adapter list flips.
+
+### Scope
+
+In-place substitution. The new `SlackNotificationChannel`:
+
+- Constructs from a single env-var name (default
+  `TRADING_BOT_SLACK_WEBHOOK_URL`) — credentials are NOT
+  hard-coded (REQ_SDD_NOT_007 invariant preserved).
+- Implements the `NotificationChannel` Protocol —
+  `deliver(payload) -> Result[None, str]` for every member of the
+  closed payload union (`KillSwitchEvent` / `TradeApprovalRequest` /
+  `ApprovalResponse` / `Summary` / `AnomalyAlert` / `Error`).
+- Serialises each payload to Slack Block Kit via `urllib.request`
+  POSTs (no `requests` / `aiohttp` dependency; stdlib only —
+  matches the `EmailNotificationChannel` pattern).
+- Maps every payload kind to a deterministic block layout (closed
+  set so the canonical-JSON byte-identical-replay invariant holds
+  for the *body*; the Slack response is operator-side and not part
+  of the determinism contract).
+- Respects rate limits (Slack's 1 RPS per-channel) via the
+  existing exponential-backoff retry in `NotificationFanOut`
+  (REQ_F_NOT_008 mirror of REQ_SDD_ERR_005).
+- Logs delivery failures as the existing `notifications:channel_failed`
+  structured-log line; the privacy invariant
+  (REQ_NF_NOT_003 — no credentials in logs) holds because the
+  webhook URL is held by reference, never substituted into log
+  fields.
+
+The approval-inbound path (operators reply to a trade-approval
+request) is **out of scope for this CR**. Slack's interactive-button
+flow needs an HTTP receiver, which intersects with CR-017's webapp
+surface. Phase 7 sub-CR threads Slack's button callbacks through
+`POST /api/notifications/slack-action` and updates the
+`MemoryResponseInbox` accordingly. For CR-018 the new channel is
+outbound-only — same scope as the original WhatsApp choice (the
+WhatsApp Cloud API also relied on an out-of-band approval inbound
+path per CR-001's open question 2).
+
+### Affected artifacts
+
+- **SRS:** REQ_F_NOT_002 text amendment — swap
+  `WhatsAppNotificationChannel (WhatsApp Cloud API)` for
+  `SlackNotificationChannel (Slack incoming webhook)`. No new
+  REQ ids; the channel-set is documented in this REQ inline so
+  the swap is a one-line edit. The CR-001 approval row stays in
+  place; a new approval row records the CR-018 substitution per
+  `REQ_NF_LIF_002`.
+- **SDS:** §3.24 (notifications) — `channels/whatsapp.py` →
+  `channels/slack.py` in the module listing. §11.8 pseudo-code
+  text retains the `EmailNotificationChannel` example unchanged;
+  the WhatsApp example is replaced with a Slack-webhook
+  walkthrough (`urllib.request.urlopen` against the configured
+  webhook URL; payload = Block Kit JSON). REQ_SDS_NOT_001..004
+  unchanged.
+- **SDD:** §11.8 pseudo-code — replace `WhatsAppNotificationChannel`
+  block with `SlackNotificationChannel`. REQ_SDD_NOT_007 text
+  amendment — drop the WhatsApp-specific `phone_id` / `recipients`
+  fields; the Slack channel takes a single env-var name.
+  REQ_SDD_NOT_001..006 + REQ_SDD_NOT_008 unchanged.
+- **Test Plan:** TC_NOT_001 + TC_NOT_010 references swap
+  WhatsApp → Slack (`SlackNotificationChannel` against a stub
+  HTTP endpoint). The Protocol-conformance contract is unchanged.
+- **Code modules:** Phase B implementation (when CR-001 Phase B
+  lands) ships `notifications/channels/slack.py` instead of
+  `notifications/channels/whatsapp.py`. `notifications/loader.py`'s
+  closed `_CHANNEL_SELECTORS` set gains `"slack"`; the previously-
+  reserved `"whatsapp"` slot is removed (it never shipped, so no
+  config-migration burden). The bundled `config/notifications.yaml`
+  sample gains a `slack` channel block; the `whatsapp` block is
+  deleted.
+
+### Sequencing
+
+CR-018 is **additive amendment** — no new code surface is
+introduced until CR-001 Phase B ships. The cascade is:
+
+1. **CR-018 acceptance** (this CR).
+2. **SRS amendment** — REQ_F_NOT_002 text + new approval row.
+3. **SDS amendment** — §3.24 module list + new approval row.
+4. **SDD amendment** — §11.8 pseudo-code + REQ_SDD_NOT_007 text +
+   new approval row.
+5. **Test Plan amendment** — TC_NOT_001 + TC_NOT_010 + new
+   approval row.
+6. **Pin-fixup commit** — resolve `<this commit>` placeholders
+   in the four approval rows to their actual SHAs.
+7. **Phase 5 implementation** — when CR-001 Phase B is taken up,
+   the bundled adapter set ships `slack` instead of `whatsapp`.
+
+No code currently references WhatsApp (only design docs), so the
+cascade is pure documentation churn until implementation.
+
+### Open questions
+
+1. **Webhook URL vs. OAuth.** Slack offers two paths:
+   - **Incoming webhooks** (one URL per channel; signed at
+     workspace creation). Simple, stable, no token refresh.
+   - **OAuth bot tokens** (per-workspace tokens that can post to
+     any channel + receive interactive-button callbacks). Needed
+     for the Phase 7 approval-inbound flow.
+   *Recommendation:* incoming webhooks for v1 (matches the
+   one-env-var simplicity); OAuth lands with the inbound-approval
+   sub-CR.
+
+2. **Per-payload Block Kit layouts.** Each payload kind gets a
+   deterministic block layout. The closed mapping:
+   - `KillSwitchEvent` → red attachment, trigger code as header,
+     severity badge, snapshot id as a `🔗 audit` link, fields
+     for `account_id` + `at` + `message`.
+   - `TradeApprovalRequest` → yellow attachment, instrument +
+     side + quantity + expected_loss as fields,
+     `rationale_digest` as the message body, `expires_at` as a
+     footer.
+   - `Summary` → green attachment, equity / drawdown / today's
+     P&L as fields, top realisations as a numbered list.
+   - `AnomalyAlert` → severity-coloured attachment, code as
+     header, message + at + account_id as fields.
+   - `Error` → grey attachment, category + detail.
+   *Recommendation:* lock the mapping in SDD §11.8 so two
+   deployments produce identical Slack messages for identical
+   payloads (parallel to REQ_NF_NOT_002's canonical-body
+   determinism).
+
+3. **Migration path for operators on the WhatsApp design.** None
+   exist — CR-001 Phase B hasn't shipped, so no production
+   deployments depend on the WhatsApp adapter. The CR is pure
+   amendment-before-implementation; no operator action needed.
+
+### Notes / discussion
+
+(2026-05-18, Laurent) Suggested replacing WhatsApp with Slack
+inline — "replace WhatsApp by Slack might be a good idea". The
+WhatsApp choice in CR-001 anticipated personal-mobile-first
+operator workflows (open question 2 of CR-001 named the
+24-hour-window discipline as a known constraint). With CR-017's
+webapp landing the operator-facing surface is now a browser
+dashboard, not a phone notification; Slack's ops-team workflow
+fits the new reality.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

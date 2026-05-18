@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 387 / 508 (76%)
-- **Reached CODE:** 445 / 508 (87%)
+- **Reached TEST:** 390 / 508 (76%)
+- **Reached CODE:** 447 / 508 (87%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (63)
+### TP (61)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -43,7 +43,6 @@
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
@@ -60,7 +59,6 @@
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | · |
@@ -83,7 +81,7 @@
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (58)
+### CODE (57)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -95,7 +93,6 @@
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_001` | Per-phase max drawdown | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_RSK_002` | Single-asset exposure cap | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -146,7 +143,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (387)
+### TEST (390)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -242,6 +239,7 @@
 | `REQ_F_NOT_004` | A trade-approval gate SHALL be interposed between the per-account `Ri… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_005` | Approval responses SHALL be signed via the same HMAC scheme used by K… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_006` | A summary publisher SHALL deliver routine digests on `daily`, `weekly… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_002` | The persistence layer SHALL expose one repository per aggregate root:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -425,6 +423,7 @@
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL spawn one task per chann… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_005` | `SummaryPublisher.render(schedule, *, now, account_id)` SHALL be a pu… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -509,6 +508,7 @@
 | `REQ_SDS_MOD_012` | The milestone controller SHALL include a fake-growth detector that re… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_015` | `dashboard/` SHALL be a read-only view over `analytics/`; it SHALL NO… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_NOT_001` | `notifications/` SHALL sit at L3 alongside `safety/`; engine modules… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_NOT_002` | The trade-approval gate SHALL run **after** the per-account `RiskEngi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_NOT_003` | Approval-response verification SHALL reuse `HmacOperatorTokenVerifier… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL invoke every configured… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_PER_001` | `persistence/` SHALL sit at L2 alongside `data/` and `execution/`; en… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

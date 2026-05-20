@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 393 / 508 (77%)
-- **Reached CODE:** 449 / 508 (88%)
+- **Reached TEST:** 403 / 508 (79%)
+- **Reached CODE:** 459 / 508 (90%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (59)
+### TP (49)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -29,9 +29,6 @@
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_WEB_009` | Backtest jobs SHALL be asynchronous: submission SHALL return immediat… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
@@ -46,19 +43,12 @@
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_005` | Kill-switch tests SHALL cover every trigger code (financial, strategy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_006` | Backtest reproducibility SHALL be asserted by running each shipped st… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB_004` | `IdempotencyStore.lookup(account_id, key)` SHALL return `Ok(prior_res… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB_005` | Async backtest submission SHALL go through `JobQueue.submit(spec)` wh… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB_006` | Every `webui/routes/*.py` file SHALL satisfy an import-graph audit: A… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB_007` | Every response dataclass under `webui/schemas.py` SHALL expose a `ren… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB_008` | `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_003` | The safety layer SHALL act as a veto over execution; every call to `B… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_ARC_004` | The runtime SHALL be a single-process event-driven loop; the same loo… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_CRS_004` | Behavioral defaults (preferring stocks, rejecting marginal trades, bl… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_006` | System integrity triggers | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_S_KS_012` | Prefer stopping incorrectly | SRS | ✓ | ✓ | ✓ | · | · |
@@ -140,7 +130,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (393)
+### TEST (403)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -308,11 +298,14 @@
 | `REQ_F_TRB_006` | Turbo candidate fields required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_002` | Read endpoints SHALL expose: (a) live state — kill-switch state, curr… | SRS | · | · | ✓ | ✓ | ✓ |
+| `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_004` | Mutation surface SHALL be limited to: (a) `POST /registry/{strategy_i… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_005` | Authentication SHALL reuse `HmacOperatorTokenVerifier` (REQ_S_KS_009)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_006` | Every mutation SHALL emit a CR-001 `AnomalyAlert` payload through `No… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_007` | The HTTP layer SHALL NEVER import `execution/` or call `BrokerAdapter… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_008` | Mutation endpoints SHALL accept an `Idempotency-Key` HTTP header (rec… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_WEB_009` | Backtest jobs SHALL be asynchronous: submission SHALL return immediat… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_WEB_010` | The persistence layer SHALL be the single system of record for every… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_ACC_001` | Single-account deployments SHALL be 100% backwards-compatible: the ex… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_AUD_001` | Snapshot on KS event | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DAT_001` | Once a `(symbol, timeframe, start, end)` tuple is cached by the histo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -470,6 +463,11 @@
 | `REQ_SDD_WEB_001` | `webui/api.py` SHALL host the HTTP server using a stdlib backend (`ws… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB_002` | `webui/auth.py.WebAuth` SHALL expose `require_account(request, accoun… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_WEB_003` | `POST /registry/{strategy_id}/promote` SHALL delegate to `RegistryRep… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_WEB_004` | `IdempotencyStore.lookup(account_id, key)` SHALL return `Ok(prior_res… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB_005` | Async backtest submission SHALL go through `JobQueue.submit(spec)` wh… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB_006` | Every `webui/routes/*.py` file SHALL satisfy an import-graph audit: A… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB_007` | Every response dataclass under `webui/schemas.py` SHALL expose a `ren… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB_008` | `config/webui.yaml` SHALL be the 10th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ACC_001` | `accounts/` SHALL sit at L7 alongside `main.py`; it SHALL compose low… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate accounts in lexicographic o… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ACC_003` | The `TaxModel` Protocol SHALL define `apply_realized(gain, position_m… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -531,6 +529,8 @@
 | `REQ_SDS_SCT_003` | Holding-period and rotation-cap state SHALL live on the rotator's fro… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_002` | Override priority | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_003` | Financial triggers | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_007` | Kill actions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |

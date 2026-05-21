@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 404 / 508 (79%)
-- **Reached CODE:** 460 / 508 (90%)
+- **Reached TEST:** 430 / 508 (84%)
+- **Reached CODE:** 485 / 508 (95%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,60 +15,35 @@
 
 ## Requirements by Status
 
-### TP (48)
+### TP (23)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_C_BHV_004` | Survival > return | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_C_BHV_005` | Forbidden behaviors | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_CAP_001` | Starting capital from config | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_007` | Phase 2 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_008` | Phase 3 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_009` | Phase 4 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CAP_010` | Phase 5 constraints | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_IMP_001` | Source-tree layout SHALL match the SDS module decomposition exactly:… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_IMP_002` | Each module SHALL declare an `__all__` listing its public surface; sy… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_IMP_003` | The dependency graph between top-level packages SHALL be acyclic; an… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_IMP_004` | Each module's package docstring SHALL list the SRS / SDS / SDD requir… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NAM_001` | Type names SHALL be `PascalCase`; function and variable names SHALL b… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_004` | Phase-engine tests SHALL include a hysteresis-flapping fixture that t… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_005` | Kill-switch tests SHALL cover every trigger code (financial, strategy… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_TST_006` | Backtest reproducibility SHALL be asserted by running each shipped st… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDS_ARC_003` | The safety layer SHALL act as a veto over execution; every call to `B… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_ARC_004` | The runtime SHALL be a single-process event-driven loop; the same loo… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_CRS_004` | Behavioral defaults (preferring stocks, rejecting marginal trades, bl… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_001` | `config/` SHALL run schema validation at startup including cross-fiel… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_MOD_007` | The turbo selector SHALL emit "no trade" when the best candidate's sc… | SDS | ✓ | ✓ | ✓ | · | · |
-| `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_S_KS_006` | System integrity triggers | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_S_KS_012` | Prefer stopping incorrectly | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_TP_COV_001` | Branch coverage SHALL meet §2.5 thresholds; CI SHALL block merges bel… | TP | · | · | ✓ | · | · |
-| `REQ_TP_COV_002` | `tools/traceability.py --check` SHALL exit 0 in CI; any drift, unknow… | TP | · | · | ✓ | · | · |
-| `REQ_TP_COV_003` | Every approved SRS / SDS / SDD requirement SHALL be referenced by at… | TP | · | · | ✓ | · | · |
-| `REQ_TP_COV_004` | Phase 6 test execution SHALL achieve `reached TEST: 100%` before any… | TP | · | · | ✓ | · | · |
-| `REQ_TP_FIX_001` | All tests SHALL use `EventClock` and seeded RNG by default; tests usi… | TP | · | · | ✓ | · | · |
 | `REQ_TP_FIX_002` | Fundamentals fixtures SHALL cover ≥ 50 EU equities spanning the secto… | TP | · | · | ✓ | · | · |
 | `REQ_TP_FIX_003` | Synthetic regime fixtures (BULL/BEAR/SIDEWAYS/HIGH_VOL) SHALL be reus… | TP | · | · | ✓ | · | · |
 | `REQ_TP_GAT_001` | `must_halt()` < 1 µs measured by `pytest-benchmark`; regression > 50%… | TP | · | · | ✓ | · | · |
 | `REQ_TP_GAT_002` | Backtest throughput ≥ 10,000 ticks/s on a single core with the mock p… | TP | · | · | ✓ | · | · |
 | `REQ_TP_GAT_003` | Reproducibility: two runs of any shipped strategy with identical (see… | TP | · | · | ✓ | · | · |
-| `REQ_TP_INT_001` | A meta-test SHALL parse this document, extract every `TC_*` and its "… | TP | · | · | ✓ | · | · |
-| `REQ_TP_INT_002` | `tools/traceability.py --report` output SHALL be archived in CI as a… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_001` | The test suite SHALL be organized in three tiers (unit, integration,… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_002` | Property-based tests (`hypothesis`) SHALL be used for: tax boundaries… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | · |
 
-### CODE (56)
+### CODE (55)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -109,7 +84,6 @@
 | `REQ_SDD_TYP_002` | Domain identifiers (`OrderId`, `TradeId`, `InstrumentId`, `StrategyId… | SDD | · | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_ARC_001` | The system SHALL be organized into eight layers (L0–L7) with strict d… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_ARC_002` | Engines (tax, risk, phase, screener, turbo, scoring, backtest) SHALL… | SDS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_SDS_ARC_005` | All randomness SHALL be seeded; the seed SHALL be part of `Config` so… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_CFG_003` | Kill-switch trigger thresholds SHALL be loaded once at startup and SH… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_CRS_002` | Every kill-switch state transition SHALL persist a snapshot artifact… | SDS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDS_FLO_001` | Every trade decision SHALL traverse the order: tax-aware gate → risk… | SDS | ✓ | ✓ | ✓ | ✓ | · |
@@ -129,12 +103,14 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (404)
+### TEST (430)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_C_BHV_002` | Avoid overtrading | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_C_BHV_003` | Auto-reject marginal trades | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_C_BHV_004` | Survival > return | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_C_BHV_005` | Forbidden behaviors | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_C_CLA_001` | Claude allowed actions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_C_TAX_001` | France CTO PFU only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_ACC_001` | The system SHALL define an `Account` aggregate that owns, for that ac… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -155,6 +131,7 @@
 | `REQ_F_BCT_008` | Walk-forward required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_009` | Phase 5+ extended walk-forward | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BRK_001` | BrokerAdapter interface | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_CAP_001` | Starting capital from config | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_CAP_002` | Phase engine selects from equity+injections | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_003` | Six phases defined | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_004` | Phase thresholds configurable | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -290,6 +267,7 @@
 | `REQ_F_TAX_001` | 30% tax on realized gains | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TAX_002` | 30% tax on dividends | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TAX_003` | Trade gate: net_profit > 5x fees after tax | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_TAX_006` | Phase 5+ tax-loss harvesting | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_001` | Turbo 3-step pipeline | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_004` | No-trade if score below threshold | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -402,6 +380,10 @@
 | `REQ_SDD_HOV_002` | `HedgeOverlay.size` SHALL check `phase < 6` **before** reading `curre… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_HOV_003` | `compute_portfolio_beta` SHALL be a pure function: no rolling-state c… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_HOV_004` | `OverlayLedger.mark` SHALL implement exactly `notional × (current_ind… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IMP_001` | Source-tree layout SHALL match the SDS module decomposition exactly:… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_IMP_002` | Each module SHALL declare an `__all__` listing its public surface; sy… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_IMP_003` | The dependency graph between top-level packages SHALL be acyclic; an… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IMP_004` | Each module's package docstring SHALL list the SRS / SDS / SDD requir… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_MCS_001` | `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `b… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_MCS_002` | `MonteCarloRunner` SHALL compose the public `Backtest` surface via an… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -409,6 +391,9 @@
 | `REQ_SDD_MCS_004` | `MonteCarloResult.__post_init__` SHALL panic with `RuntimeError("mc:p… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_MCS_005` | `MCConfig.__post_init__` SHALL enforce the closed validator set: `n_p… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_MCS_006` | `MonteCarloResultRepository` (CR-008 slot — Phase-6 follow-up) SHALL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_NAM_001` | Type names SHALL be `PascalCase`; function and variable names SHALL b… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_001` | Notification payloads SHALL be `@dataclass(frozen=True, slots=True)`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -472,6 +457,9 @@
 | `REQ_SDS_ACC_002` | `AccountRegistry.tick(now)` SHALL iterate accounts in lexicographic o… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ACC_003` | The `TaxModel` Protocol SHALL define `apply_realized(gain, position_m… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ACC_004` | `cross_account_risk.gate(proposal, registry)` SHALL run BEFORE order… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_ARC_003` | The safety layer SHALL act as a veto over execution; every call to `B… | SDS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_SDS_ARC_004` | The runtime SHALL be a single-process event-driven loop; the same loo… | SDS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_SDS_ARC_005` | All randomness SHALL be seeded; the seed SHALL be part of `Config` so… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_ARC_006` | Time SHALL be abstracted via a `Clock` interface; no module outside `… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CFG_001` | Configuration SHALL be split across eight YAML files (`system`, `phas… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CFG_002` | Schema validation SHALL run before any decisioning module initializes… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -479,6 +467,7 @@
 | `REQ_SDS_CLI_002` | The `trading-bot` console script SHALL be registered via `pyproject.t… | SDS | ✓ | · | ✓ | · | ✓ |
 | `REQ_SDS_CRS_001` | All logs SHALL be JSON-line records with categories (`trade`, `decisi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_CRS_003` | The strategy registry SHALL store, for every validated entry: code re… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_CRS_004` | Behavioral defaults (preferring stocks, rejecting marginal trades, bl… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_DAT_001` | `data/yfinance/` SHALL sit at L2 alongside `MockProvider`; runtime mo… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_DAT_002` | The local cache SHALL be the system of record for replay determinism:… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_DAT_003` | The mapper layer SHALL convert every numeric field from yfinance / pa… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -489,15 +478,16 @@
 | `REQ_SDS_FAS_004` | The `Dockerfile` SHALL be multi-stage with a `builder` stage producin… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_FLO_002` | `phase_engine` SHALL distribute `PhaseConstraints` to `risk/`, `strat… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FLO_003` | Backtests SHALL use the same trade-decision pipeline as live runs, sw… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_FLO_004` | The runtime SHALL never invoke `strategy_lab/` modules other than the… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_FND_001` | `data/fundamentals/` SHALL sit at L2 inside `data/` and SHALL satisfy… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_FXH_001` | `wealth_ops/fx_hedger/` SHALL sit at L3 inside `wealth_ops/` alongsid… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDS_FXH_002` | `compute_fx_exposure` and `FXHedger.propose_hedges` SHALL be pure fun… | SDS | ✓ | · | · | ✓ | ✓ |
+| `REQ_SDS_FXH_002` | `compute_fx_exposure` and `FXHedger.propose_hedges` SHALL be pure fun… | SDS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_SDS_HOV_001` | `institutional/hedge_overlay/` SHALL sit at L4 alongside `wealth_ops/… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_HOV_002` | `HedgeOverlay.size` SHALL be a pure function: the only mutable state… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_INT_002` | The `MarketDataProvider` interface SHALL specify `bars`, `latest`, `d… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MCS_001` | `backtesting/monte_carlo/` SHALL sit at L5 between `backtesting/engin… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MCS_002` | Per-path RNG seeding SHALL be derived as `seed_for_path(MCConfig.seed… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | · | · | ✓ |
+| `REQ_SDS_MCS_003` | `MonteCarloResult.equity_percentiles` (and the drawdown / sharpe sibl… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_MCS_004` | The `MCGenerator` Protocol surface SHALL be exactly one method: `gene… | SDS | ✓ | ✓ | · | ✓ | ✓ |
 | `REQ_SDS_MOD_005` | `capital_flow/` SHALL expose an "equity excluding injections" series… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_MOD_006` | Every concrete strategy SHALL implement a single `evaluate(state) ->… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -510,18 +500,18 @@
 | `REQ_SDS_NOT_003` | Approval-response verification SHALL reuse `HmacOperatorTokenVerifier… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_NOT_004` | `NotificationFanOut.dispatch(payload)` SHALL invoke every configured… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_PER_001` | `persistence/` SHALL sit at L2 alongside `data/` and `execution/`; en… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDS_PER_002` | Every repository SHALL expose: a constructor that takes the `Connecti… | SDS | ✓ | ✓ | · | ✓ | ✓ |
+| `REQ_SDS_PER_002` | Every repository SHALL expose: a constructor that takes the `Connecti… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PER_003` | The migration runner SHALL be invoked once at process startup, before… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PER_004` | The DB connection SHALL be opened with `journal_mode=WAL`, `synchrono… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_PMG_001` | `portfolio_manager/` SHALL sit at L4 between `strategies/` (L4 / L5)… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDS_PMG_002` | `attribution_decomposition(portfolio, *, scopes)` SHALL extend the ex… | SDS | ✓ | · | · | ✓ | ✓ |
+| `REQ_SDS_PMG_002` | `attribution_decomposition(portfolio, *, scopes)` SHALL extend the ex… | SDS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_SDS_QNT_001` | `strategy_lab/quant/` SHALL sit at L6 inside `strategy_lab/`. The run… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_QNT_002` | `HypothesisRunner.run(hypothesis, dataset, seed)` SHALL invoke the fi… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_QNT_003` | `HypothesisLibrary` SHALL be the read/write surface over CR-008's `Hy… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_QNT_004` | Overfitting gates SHALL be pure functions exposed by `overfitting.py`… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RAT_001` | The rationale SHALL flow through the trade-decision pipeline as each… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RGM_001` | `regime.RegimeDetector` SHALL be the SOLE source of `MarketRegime` co… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | · | ✓ | ✓ |
+| `REQ_SDS_RGM_002` | `RegimeDetector.evaluate(bars)` SHALL be a pure function — no portfol… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_RPT_001` | `analytics/report.py` SHALL sit at L7 alongside `dashboard/`. The pac… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_RPT_002` | `write_report(result, *, config_hash, out_dir, seed, start_at, end_at… | SDS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_SDS_SCT_001` | `wealth_ops/sector_rotator/` SHALL sit at L4 alongside `strategies/`;… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -533,10 +523,20 @@
 | `REQ_SDS_WEB_004` | Idempotency SHALL persist through CR-008. `IdempotencyStore` SHALL be… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_002` | Override priority | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_003` | Financial triggers | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_S_KS_004` | Strategy instability triggers | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_S_KS_006` | System integrity triggers | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_S_KS_007` | Kill actions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_S_KS_008` | Degraded mode behavior | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_S_KS_009` | Recovery requires manual confirmation | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_S_KS_012` | Prefer stopping incorrectly | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_TP_COV_001` | Branch coverage SHALL meet §2.5 thresholds; CI SHALL block merges bel… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_COV_002` | `tools/traceability.py --check` SHALL exit 0 in CI; any drift, unknow… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_COV_003` | Every approved SRS / SDS / SDD requirement SHALL be referenced by at… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_COV_004` | Phase 6 test execution SHALL achieve `reached TEST: 100%` before any… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_FIX_001` | All tests SHALL use `EventClock` and seeded RNG by default; tests usi… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_INT_001` | A meta-test SHALL parse this document, extract every `TC_*` and its "… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_INT_002` | `tools/traceability.py --report` output SHALL be archived in CI as a… | TP | · | · | ✓ | · | ✓ |
 
 ## Legend
 

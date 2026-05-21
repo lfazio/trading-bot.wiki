@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 403 / 508 (79%)
-- **Reached CODE:** 459 / 508 (90%)
+- **Reached TEST:** 404 / 508 (79%)
+- **Reached CODE:** 460 / 508 (90%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (49)
+### TP (48)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -29,7 +29,6 @@
 | `REQ_F_CFL_003` | Risk sizing scales with total capital | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_RSK_004` | Phase 5+ vol cap | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_CFG_005` | Default meta-loop scoring weights SHALL be `0.4 / 0.3 / 0.2 / 0.1` in… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_IMP_001` | Source-tree layout SHALL match the SDS module decomposition exactly:… | SDD | · | ✓ | ✓ | · | · |
@@ -130,7 +129,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (403)
+### TEST (404)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -311,6 +310,7 @@
 | `REQ_NF_DAT_001` | Once a `(symbol, timeframe, start, end)` tuple is cached by the histo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DET_001` | Deterministic backtest engine | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FAS_001` | Every `REQ_NF_WEB_*` invariant SHALL hold under the FastAPI surface i… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |

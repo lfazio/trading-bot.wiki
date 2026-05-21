@@ -147,6 +147,62 @@ curl -N -H "Authorization: Bearer $HOUSEHOLD_TOKEN" \
 Jobs run in a child `ProcessPoolExecutor` so a worker crash doesn't
 touch the FastAPI worker.
 
+### Step 5 — attach the dashboard to real runtime state
+
+By default the webapp boots with an *empty* `RuntimeStateBag` —
+the dashboard reports Phase 1, KS ACTIVE, zero positions, and an
+equity figure pulled from the `TRADING_BOT_STARTING_CAPITAL`
+environment variable (defaults to `0`). That's intentional: a
+fresh webapp deployment honestly shows "no trading process
+attached" instead of fabricated numbers.
+
+To wire the dashboard to a live trading process, the operator
+builds a populated bag and re-creates the app from a tiny wiring
+script:
+
+```python
+# trading_system_wiring.py — operator-supplied entry point
+from fastapi import FastAPI
+from trading_system.accounts.token_verifier import AccountScopedTokenVerifier
+from trading_system.webapp import WebappState, create_app
+from trading_system.webapp.job_queue import InProcessJobQueue
+from trading_system.webapp.state_readers import (
+    RuntimeLiveStateReader,
+    RuntimeStateBag,
+)
+
+# Construct the live trading instances (Portfolio, StateManager,
+# PhaseEngine) however your deployment does — typically a small
+# bootstrap that loads config and assembles the engine.
+from my_deployment import build_trading_runtime
+
+def app() -> FastAPI:
+    runtime = build_trading_runtime()  # returns (portfolio, safety, phase_engine, secret)
+    bag = RuntimeStateBag(
+        portfolio=runtime.portfolio,    # any object with .equity_after_tax() + .positions()
+        safety=runtime.safety,          # any object with .state: KillSwitchState
+        phase_engine=runtime.phase,     # any object with .current() -> Phase
+    )
+    return create_app(WebappState(
+        token_verifier=AccountScopedTokenVerifier(secret=runtime.secret.encode(), ttl_seconds=3600),
+        live_state_reader=RuntimeLiveStateReader(bag=bag, tick_seconds=5.0),
+        job_queue=InProcessJobQueue(workers=2),
+    ))
+```
+
+Boot with: `uvicorn --factory trading_system_wiring:app`. The
+dashboard's stat grid + SSE stream now reflect whatever the
+Portfolio / StateManager / PhaseEngine report at request time;
+the trading loop can mutate those objects in the same process
+(or across a shared SQLite database via the CR-008 repositories)
+without restarting the webapp.
+
+The bag's view fields are typed against
+``PortfolioStateView`` / ``SafetyStateView`` / ``PhaseStateView``
+Protocols — any object satisfying the method signatures works
+(no inheritance required), so production wiring stays free of
+imports on the webapp package.
+
 ### Webapp endpoint inventory
 
 | Method | Path | Auth | Notes |

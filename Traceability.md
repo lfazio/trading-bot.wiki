@@ -6,8 +6,8 @@
 
 **Total requirements:** 543
 
-- **Reached TEST:** 517 / 543 (95%)
-- **Reached CODE:** 520 / 543 (95%)
+- **Reached TEST:** 520 / 543 (95%)
+- **Reached CODE:** 521 / 543 (95%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,13 +15,12 @@
 
 ## Requirements by Status
 
-### TP (23)
+### TP (22)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_F_WEB2_001` | The webapp SHALL ship an **onboarding wizard** at first boot. The wiz… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
@@ -43,15 +42,13 @@
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
 
-### CODE (3)
+### CODE (1)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | ✓ | · |
-| `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (517)
+### TEST (520)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -167,6 +164,7 @@
 | `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_PAP_001` | The webapp SHALL expose a **paper-trading runtime mode** that wraps t… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_002` | Paper-trading mode SHALL read bars from the CR-009 yfinance adapter (… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_004` | Paper-trading sessions SHALL use a separate `account_id` namespace (C… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_005` | Only one paper-trading session per `account_id` SHALL be in the "live… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -247,6 +245,7 @@
 | `REQ_F_TRB_004` | No-trade if score below threshold | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_005` | Turbo risk = invested capital only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_006` | Turbo candidate fields required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_002` | Read endpoints SHALL expose: (a) live state — kill-switch state, curr… | SRS | · | · | ✓ | ✓ | ✓ |
@@ -282,6 +281,7 @@
 | `REQ_NF_RPT_001` | Bit-identical artefact replay: identical `(config_hash, seed, start_a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_001` | The repository SHALL deliver a runnable Python project with no pseudo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |

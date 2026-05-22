@@ -20,9 +20,9 @@ and approved before the next begins.
 | 2 | System Design Specification | [SDS](SDS) | ✅ Approved (`26ce913`) |
 | 3 | Software Design Description | [SDD](SDD) | ✅ Approved (`9ee11d5`) |
 | 4 | Test Plan | [Test-Plan](Test-Plan) | ✅ Approved (wiki `2127a35`) |
-| 5 | Implementation | (code in main repo) | 🟢 Phase 5 gate open |
-| 6 | Test Execution | (results in main repo) | ⏳ |
-| 7 | Validation & Traceability | (matrix in main repo) | ⏳ |
+| 5 | Implementation | (code in main repo) | ✅ All 508 REQs at TEST |
+| 6 | Test Execution | (results in main repo) | ✅ 2 224 tests pass; 8 drills green |
+| 7 | Validation & Traceability | [Validation](Validation) | ✅ Sign-off ready |
 
 ### Outside the lifecycle
 
@@ -56,6 +56,8 @@ and approved before the next begins.
   outputs quoted verbatim; two real bugs found + fixed during the
   pass).**
 - **[Operations](Operations)** — operator runbook for live deployment.
+- **[Validation](Validation)** — Phase-7 validation summary: traceability,
+  coverage, drill results, known limitations, pre-deployment checklist.
   Covers kill-switch state machine, trigger taxonomy (financial /
   strategy / execution / integrity / household drawdown), the
   HMAC-signed recovery procedure, manual override (DEGRADED state

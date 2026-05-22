@@ -7,7 +7,7 @@
 **Total requirements:** 543
 
 - **Reached TEST:** 522 / 543 (96%)
-- **Reached CODE:** 524 / 543 (96%)
+- **Reached CODE:** 523 / 543 (96%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,11 +15,12 @@
 
 ## Requirements by Status
 
-### TP (19)
+### TP (20)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
@@ -39,11 +40,10 @@
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
 
-### CODE (2)
+### CODE (1)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | ✓ | · |
 | `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | ✓ | · |
 
 ### TEST (522)

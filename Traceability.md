@@ -6,8 +6,8 @@
 
 **Total requirements:** 542
 
-- **Reached TEST:** 508 / 542 (93%)
-- **Reached CODE:** 508 / 542 (93%)
+- **Reached TEST:** 515 / 542 (95%)
+- **Reached CODE:** 517 / 542 (95%)
 - **Reached TP:** 542 / 542 (100%)
 - **Reached SDD:** 542 / 542 (100%)
 - **Reached SDS:** 542 / 542 (100%)
@@ -15,19 +15,13 @@
 
 ## Requirements by Status
 
-### TP (34)
+### TP (25)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_PAP_001` | The webapp SHALL expose a **paper-trading runtime mode** that wraps t… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_PAP_002` | Paper-trading mode SHALL read bars from the CR-009 yfinance adapter (… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_PAP_004` | Paper-trading sessions SHALL use a separate `account_id` namespace (C… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_F_PAP_005` | Only one paper-trading session per `account_id` SHALL be in the "live… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_001` | The webapp SHALL ship an **onboarding wizard** at first boot. The wiz… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
@@ -41,8 +35,6 @@
 | `REQ_NF_WEB2_005` | Every status badge in the dashboard (KS state, mode indicator, run st… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_002` | The onboarding wizard SHALL be a 3-step linear flow with server-rende… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB2_003` | The paper-trading runtime SHALL ship three top-level classes — `Paper… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB2_004` | yfinance fetch failure (`data:upstream_blocked` / `network:timeout`)… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_005` | `RuntimeRegistry.resume_from_persistence()` SHALL be called from `def… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_006` | A test under `tests/webapp/test_accessibility.py` SHALL compute the W… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | · | · |
@@ -52,9 +44,15 @@
 | `REQ_SDS_WEB2_001` | The CR-019 view-router expansion SHALL sit under `trading_system/weba… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
-| `REQ_SDS_WEB2_004` | The paper-trading runtime SHALL ship three top-level types under `tra… | SDS | ✓ | · | ✓ | · | · |
 
-### TEST (508)
+### CODE (2)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | ✓ | · |
+
+### TEST (515)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -168,6 +166,10 @@
 | `REQ_F_NOT_006` | A summary publisher SHALL deliver routine digests on `daily`, `weekly… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_007` | The system SHALL emit `AnomalyAlert` payloads for events short of a k… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_NOT_008` | Channel fan-out SHALL be multi-channel with per-channel retry. The re… | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_F_PAP_001` | The webapp SHALL expose a **paper-trading runtime mode** that wraps t… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_002` | Paper-trading mode SHALL read bars from the CR-009 yfinance adapter (… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_004` | Paper-trading sessions SHALL use a separate `account_id` namespace (C… | SRS | ✓ | · | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_005` | Only one paper-trading session per `account_id` SHALL be in the "live… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_002` | The persistence layer SHALL expose one repository per aggregate root:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_003` | Writes SHALL be wrapped in explicit transactions (`BEGIN ... COMMIT`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -443,6 +445,8 @@
 | `REQ_SDD_TYP_002` | Domain identifiers (`OrderId`, `TradeId`, `InstrumentId`, `StrategyId… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TYP_003` | Enumerations (`Currency`, `Side`, `OrderType`, `OrderStatus`, `Phase`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TYP_004` | `AllocationBucket` SHALL be a `StrEnum` with the five values `STOCK /… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB2_003` | The paper-trading runtime SHALL ship three top-level classes — `Paper… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB2_004` | yfinance fetch failure (`data:upstream_blocked` / `network:timeout`)… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB_001` | `webui/api.py` SHALL host the HTTP server using a stdlib backend (`ws… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB_002` | `webui/auth.py.WebAuth` SHALL expose `require_account(request, accoun… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_WEB_003` | `POST /registry/{strategy_id}/promote` SHALL delegate to `RegistryRep… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -533,6 +537,7 @@
 | `REQ_SDS_SCT_001` | `wealth_ops/sector_rotator/` SHALL sit at L4 alongside `strategies/`;… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_002` | The phase engine SHALL be the single authority that activates the rot… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_003` | Holding-period and rotation-cap state SHALL live on the rotator's fro… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDS_WEB2_004` | The paper-trading runtime SHALL ship three top-level types under `tra… | SDS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

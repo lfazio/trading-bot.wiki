@@ -3586,9 +3586,10 @@ fits the new reality.
 
 ## CR-019 — Operator-grade webapp (paper trading + backtest + future live trading)
 
-*Status:* Proposed
+*Status:* **Accepted (design cascade open 2026-05-22)**
 *Proposed:* 2026-05-22 by Laurent
-*Last update:* 2026-05-22
+*Last update:* 2026-05-22 (accepted; cascade landing in SRS §3.33,
+SDS §3.38–§3.39, SDD §11.20, Test-Plan §3.15p)
 *Related approved REQs:* REQ_F_FAS_001..007 (CR-017 FastAPI
 webapp, Done), REQ_F_WEB_001..010 (CR-004 stdlib webui, Done),
 REQ_F_BRK_001..005 (broker adapter), REQ_F_DAT_001..010 (CR-009

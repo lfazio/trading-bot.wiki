@@ -1347,6 +1347,157 @@ algorithms are deferred to the SDD.
   / lockfile / source change touched the image surface.
 - **Covers:** REQ_F_FAS_007, REQ_NF_FAS_002.
 
+### 3.38 `trading_system/webapp/` — L7 — Operator-grade webapp expansion (CR-019)
+- **Purpose:** extend the CR-017 FastAPI surface with the
+  operator-grade UX described in `REQ_F_WEB2_001..010`. The
+  goal is functional accessibility — every shipped feature
+  reachable from the browser without writing a wiring script.
+- **Placement:** existing `trading_system/webapp/` package;
+  CR-019 adds modules under `webapp/routers/views/` and a new
+  `webapp/runtimes/` sub-package for the paper-trading runtime.
+- **Sub-modules added (REQ_SDS_WEB2_001):**
+  - `webapp/routers/views/onboarding.py` — first-boot wizard
+    (REQ_F_WEB2_001). Three Jinja2 pages stitched by HTMX
+    fragments; final submit lands the operator on the
+    paper-trading panel with a populated session.
+  - `webapp/routers/views/paper_trading.py` — paper-trading
+    dashboard panel (REQ_F_WEB2_003). Subscribes to the
+    paper-trading runtime's SSE channel; emits a `mode-switch`
+    fragment so the dashboard's chrome stays consistent across
+    paper / backtest / live screens.
+  - `webapp/routers/views/backtests_workflow.py` — backtest
+    workflow expansion (REQ_F_WEB2_004). Replaces CR-017's
+    minimal submit form with inline universe + strategy + range
+    selectors sourced from the existing config + registry;
+    side-by-side compare page diffs two `BacktestResult`s.
+  - `webapp/routers/views/reports.py` — reports panel
+    (REQ_F_WEB2_005). Streams the CR-016 5-file bundle from
+    `var/reports/<utc-iso-timestamp>/` directly; PNG inlined
+    via base64; downloads served via `StaticFiles` mount.
+  - `webapp/routers/views/strategies.py` — registry panel
+    (REQ_F_WEB2_006). Reads through the
+    `strategy_lab.registry` Protocol; promote button posts to
+    the existing CR-004 promotion endpoint with the
+    operator-token cookie.
+  - `webapp/routers/views/operator.py` — kill-switch recovery
+    wizard (REQ_F_WEB2_007). Three-step Jinja2 flow:
+    state-snapshot view, conditions-checkbox form, recovery
+    submission. Refuses to enable the submit button until every
+    checkbox is checked (DOM-level + server-side double-check).
+  - `webapp/routers/views/accounts.py` — multi-account
+    switcher (REQ_F_WEB2_008). Conditionally rendered;
+    single-account deployments see a hidden div (no chrome
+    drift per REQ_NF_ACC_001).
+  - `webapp/routers/views/notifications.py` — inbox panel
+    (REQ_F_WEB2_009). Reads from a small in-memory ring buffer
+    `webapp.state.notification_inbox: deque[NotificationPayload]`
+    populated by a side-channel `InboxChannel` registered on the
+    `NotificationFanOut`.
+  - `webapp/routers/views/dashboard.py` (expanded) — the
+    expanded live-state surface (REQ_F_WEB2_010). New
+    Jinja2 partials per gauge (regime, drawdown, per-strategy
+    attribution, FX positions, SP positions, safety timeline,
+    token expiry) loaded as HTMX fragments so the chrome stays
+    light.
+- **HTMX fragment Protocol (REQ_SDS_WEB2_002):** every panel's
+  route SHALL accept a `?fragment=1` query param that returns
+  the partial without the surrounding chrome. Default
+  (`?fragment=0` or absent) returns the full page. The
+  dashboard's mode-switch + tab navigation uses `hx-get` +
+  `?fragment=1` for in-page swaps without full reloads.
+- **Configuration:** no new YAML. The CR-016 universes,
+  CR-009 yfinance bundle paths, and CR-008 persistence paths
+  are read through the existing `config/system.yaml` +
+  `config/webapp.yaml` surfaces.
+- **Boundaries:**
+  - No SPA bundle (REQ_NF_WEB2_001 / REQ_SDS_FAS_003 /
+    REQ_NF_FAS_001 — anchored by the existing structural test).
+  - No new persistence schema; reuses every CR-008 repository.
+  - No new market-data source; CR-009 yfinance is the v1
+    paper-trading feed.
+  - No live-broker reach (REQ_F_BRK_003 — deferred).
+- **Determinism:** the dashboard fragments read through the
+  existing `RuntimeStateBag` Protocol; byte-identical replay
+  on `(account_id, as_of)` tuples continues to hold per
+  REQ_NF_WEB_002 / REQ_NF_FAS_001.
+- **Accessibility surface (REQ_SDS_WEB2_003):**
+  - Color tokens in `static/app.css` SHALL be verified at
+    contrast ≥ 4.5:1 (body) or 3:1 (large + non-text) via a
+    test-suite computation against the WCAG luminance formula.
+  - Every interactive element SHALL be reachable via Tab; the
+    onboarding wizard + recovery wizard SHALL trap focus
+    inside the modal until the operator advances or cancels.
+  - `prefers-reduced-motion` media query gates the SSE auto-
+    refresh + spinner animations.
+- **Covers:** REQ_F_WEB2_001..010, REQ_NF_WEB2_001..005.
+
+### 3.39 `trading_system/webapp/runtimes/paper_trading.py` — L7 — Paper-trading runtime (CR-019)
+- **Purpose:** the runtime mode that wraps the existing
+  `LocalBrokerAdapter` (simulation surface) with the live CR-009
+  yfinance `MarketDataProvider` so the operator runs a session
+  against real market data without putting money at risk.
+- **Placement:** new `webapp/runtimes/` sub-package. The
+  package SHALL NOT introduce new `BrokerAdapter` concrete
+  classes; the paper-trading mode is a **runtime wrapper**, not
+  an adapter (preserves REQ_F_BRK_003).
+- **Top-level shape (REQ_SDS_WEB2_004):**
+  - `PaperTradingSession` — frozen dataclass: `account_id`,
+    `universe`, `strategy_id`, `started_at`, `mode_tag="paper"`.
+  - `PaperTradingRuntime` — class composing:
+    - the existing `LocalBrokerAdapter` (fills + fees + slippage),
+    - the CR-009 `YFinanceMarketDataProvider` (cached bars),
+    - the existing `Backtest` engine's tick loop, but driven by
+      polled live bars instead of a pre-recorded window,
+    - the CR-008 `PortfolioRepository` for session-persistence.
+  - `RuntimeRegistry` — keyed on `account_id`, holds one
+    live-ticking `PaperTradingRuntime` at a time per CR-006
+    discipline + REQ_F_PAP_005. Saved sessions sit in the
+    persistence repository's history.
+- **Tick stream:** the runtime polls yfinance at the configured
+  cadence (default 60 s — matches CR-009's documented
+  rate-limit discipline). Each polled bar drives the Backtest
+  engine's existing tick step; the resulting `EquityPoint` is
+  appended to the persisted equity curve + pushed through the
+  SSE channel to the dashboard.
+- **Graceful degradation (REQ_F_PAP_002):** when yfinance returns
+  `data:upstream_blocked` or `network:timeout`, the runtime
+  SHALL surface a banner on the dashboard (operator-visible) and
+  fall back to **cached-only** mode. Cached-only mode keeps the
+  session alive against the most recent bars in the CR-009 cache
+  so the operator's session doesn't silently halt.
+- **Persistence (REQ_F_PAP_003):**
+  - Each `PaperTradingSession` is persisted on creation with
+    `account_id="paper-<utc-iso-timestamp>"`.
+  - The portfolio + equity curve + audit-snapshot rows live in
+    the existing CR-008 tables with the documented `account_id`
+    column.
+  - Webapp restart: the `RuntimeRegistry` reads the most recent
+    session per `account_id` from the repository and resumes
+    the tick loop. The dashboard renders the resumed session
+    transparently — no operator action needed beyond logging
+    back in.
+- **Boundaries:**
+  - One live-ticking session per `account_id` (REQ_F_PAP_005);
+    the registry rejects concurrent ticks on the same id.
+  - No mutation of the live-trading `account_id` namespace
+    (REQ_F_PAP_004); paper ids are prefixed `paper-*` so the
+    persistence schema's `account_id` column trivially
+    partitions paper vs. (future) live data.
+- **Determinism:** paper-trading sessions are NOT byte-identical
+  across runs because the upstream yfinance bars change.
+  Replay determinism (REQ_NF_REP_001 / REQ_TP_GAT_003) is
+  preserved against the **cached bar series** — given the same
+  yfinance cache + same starting capital + same strategy + same
+  random seed for slippage, two replays produce equal equity
+  curves.
+- **Test surface:**
+  - Unit tests against a stub `MarketDataProvider` + the live
+    `LocalBrokerAdapter` (no yfinance dep at test time; the
+    bundled CR-009 fixture is the test data source).
+  - Integration drill exercising boot → 10 bars → stop → resume
+    after webapp restart.
+- **Covers:** REQ_F_PAP_001..005.
+
 ---
 
 ## 4. External Interfaces
@@ -1783,6 +1934,15 @@ CR-017 cascade. Constrains the `trading_system/webapp/` sub-package introduced i
 - **REQ_SDS_FAS_003** — The HTMX frontend SHALL be **server-rendered Jinja2 only** — no client-side JavaScript bundle beyond `htmx.min.js` shipped from `static/`. Templates SHALL be located under `trading_system/webapp/templates/`; static assets under `trading_system/webapp/static/`. No node_modules directory, no Vite / webpack / esbuild config, no `package.json` SHALL appear in the repository (audited by a structural test). The SSE channel SHALL use `text/event-stream` via `sse-starlette`; events SHALL be canonical-JSON payloads matching the equivalent REST endpoint shape. *Derives from: REQ_F_FAS_002, REQ_F_FAS_003.* *V: T, I*
 - **REQ_SDS_FAS_004** — The `Dockerfile` SHALL be multi-stage with a `builder` stage producing wheels into `/wheels` and a `runtime` stage installing exclusively from `/wheels` (`pip install --no-index /wheels/*`). The runtime base SHALL be `python:3.12-slim-bookworm` pinned by digest; ubuntu-based images SHALL NOT be used. The runtime image SHALL run as a non-root user; expose port 8000 only; include a `HEALTHCHECK` hitting `GET /health`; target ≤ 200 MB compressed. `requirements.lock` SHALL be the single source of pinned versions + SHA-256 hashes — `pip install` at build time SHALL use `--require-hashes`. *Derives from: REQ_F_FAS_007, REQ_NF_FAS_002.* *V: T, A*
 
+### 8.24 Operator-grade webapp + paper-trading runtime — `REQ_SDS_WEB2` (CR-019)
+
+CR-019 cascade. Constrains the `trading_system/webapp/` expansion introduced in §3.38 and the new `webapp/runtimes/paper_trading.py` introduced in §3.39.
+
+- **REQ_SDS_WEB2_001** — The CR-019 view-router expansion SHALL sit under `trading_system/webapp/routers/views/` alongside the CR-017 routers. New files: `onboarding.py`, `paper_trading.py`, `backtests_workflow.py`, `reports.py`, `strategies.py`, `operator.py`, `accounts.py`, `notifications.py`, plus an expanded `dashboard.py`. Each router SHALL be a thin Jinja2-template-rendering wrapper over the existing repository Protocols; no router SHALL import `execution`, `safety.state_manager` (write surface), `risk`, `strategy_lab` outside `strategy_lab.registry`. Import-graph audit (TC_WEB2_011) catches violations. *Derives from: REQ_F_WEB2_001..010, REQ_SDS_FAS_001, REQ_NF_FAS_001.* *V: T, I*
+- **REQ_SDS_WEB2_002** — Every view route SHALL accept a `fragment: bool = False` query parameter. `fragment=True` returns the partial template without the surrounding `base.html` chrome; default returns the full page. The dashboard's mode-switch + tab navigation SHALL use `hx-get` + `?fragment=1` for in-page swaps; every `<a href>` SHALL be a real navigation target so the dashboard works without HTMX (graceful degradation). *Derives from: REQ_F_WEB2_002, REQ_NF_WEB2_001, REQ_SDS_FAS_003.* *V: T*
+- **REQ_SDS_WEB2_003** — The CR-019 accessibility surface SHALL be auditable from the test suite: (a) color tokens in `static/app.css` SHALL clear WCAG 2.1 AA contrast ratios (4.5:1 body, 3:1 large + non-text + status badges) via a closed-dict luminance audit (`AUDITED_PAIRS`); (b) every interactive element SHALL be Tab-reachable; modal dialogs SHALL trap focus and release it to the trigger on close; (c) `prefers-reduced-motion` SHALL fall back to event-driven SSE updates (no spinner animations); (d) every status badge SHALL carry an `aria-label`. *Derives from: REQ_NF_WEB2_002..005.* *V: T*
+- **REQ_SDS_WEB2_004** — The paper-trading runtime SHALL ship three top-level types under `trading_system/webapp/runtimes/paper_trading.py`: `PaperTradingSession` (frozen dataclass: `account_id` / `universe` / `strategy_id` / `started_at` / `mode_tag="paper"`); `PaperTradingRuntime` (composes `LocalBrokerAdapter` + `MarketDataProvider` + `Backtest` engine + `PortfolioRepository`; surface `tick_once()` / `stop()` / `is_alive()`); `RuntimeRegistry` (keyed on `account_id`; rejects duplicate live ticks via `paper:already_live:<id>` Err per REQ_F_PAP_005; `start` / `stop` / `status` / `resume_from_persistence`). The package SHALL NOT introduce a new `BrokerAdapter` concrete class — paper mode is a runtime wrapper, preserving REQ_F_BRK_003. *Derives from: REQ_F_PAP_001, REQ_F_PAP_003, REQ_F_PAP_005, REQ_F_BRK_003.* *V: T, I*
+
 ---
 
 ## 9. SRS Coverage Summary
@@ -1846,3 +2006,4 @@ renumbered) and re-approved.
 | 2026-05-16 | Laurent Fazio  | wiki against `7b4f2d9`     | Re-approved (CR-012 cascade Phase 2 — design-only, code Phase 6: §3.33 added — `institutional/hedge_overlay/` at L4 alongside `wealth_ops/sector_rotator/` / `wealth_ops/fx_hedger/`. Sub-components: `exposure` (pure `compute_portfolio_beta`; categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs), `overlay` (pure `HedgeOverlay.size`; phase gate first; at most one OverlayProposal per call; in-band beta returns `Ok(())`), `policy` (frozen OverlayPolicy with hard ≤ 10% max_overlay_pct ceiling per REQ_F_CAP_011), `instruments` (frozen `IndexFuturePosition` + `OverlayPositionState` StrEnum + frozen `OverlayProposal`), `ledger` (append-only OPEN→CLOSED cursor + deterministic mark formula + tax accessors), `errors` (closed `OverlayError` set). v1: index futures only (linear delta); EUR-denominated overlays only (CR-011 coordination deferred); EuroSTOXX 50 benchmark; 60-day rolling beta matching REQ_F_RSK_003's correlation-guard window. Config: 17th YAML `config/hedge_overlay.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `OverlayLedgerRepository` slot via migration `0006_overlay.sql` (mirrors CR-011's `FXHedgeLedgerRepository`); `institutional.overlay_archive: memory | persistence` toggle. New `REQ_SDS_HOV_001..002` in §8.20: L4 placement + no `InstrumentClass.OVERLAY` extension + import-graph audit (REQ_SDS_HOV_001); pure `HedgeOverlay.size` with phase-gating-first + determinism (REQ_SDS_HOV_002). SRS REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001. SDS gate to SDD reopens for the hedge-overlay cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-16 | Laurent Fazio  | wiki against `2b84446`     | Re-approved (CR-007 cascade Phase 2 — design-only, code Phase 6/7: §3.32 added — `backtesting/monte_carlo/` at L5 alongside `backtesting/engine.py` / `backtesting/walk_forward.py`. Sub-components: `runner` (MonteCarloRunner; owns per-path RNG seeding via SHA-256-derived seeds; composes the existing deterministic engine — never modifies it), `generator` (MCGenerator Protocol + BlockBootstrapGenerator + GBMGenerator + RegimeStitchedGenerator closed set), `config` (frozen MCConfig with `n_paths ∈ [100, 100_000]` + RNGSeed NewType + categorised `mc:config_mismatch:<field>` validator), `result` (frozen MonteCarloResult — percentile maps with closed quintile keyset + monotonicity invariant + KS trip rate + config_hash for CR-008 join), `errors` (MonteCarloError category set). Wiring: import-graph audit forbids reaching `risk/` / `execution/` / `safety/`; only the public `Backtest` surface + CR-013 RegimeDetector + `MarketDataProvider` Protocol are dependencies. Meta-loop hook: `strategy_lab/loop_controller.py` consumes the runner as an optional post-walk-forward step rejecting candidates whose 5th-percentile drawdown exceeds the phase-floor cap (REQ_F_MCS_005 strict-improvement extension). Config: 16th YAML `config/monte_carlo.yaml` (REQ_SDS_CFG_001 amended). Persistence: CR-008 `MonteCarloResultRepository` slot keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New `REQ_SDS_MCS_001..004` in §8.19: L5 placement + no `engine.py` modification (REQ_SDS_MCS_001); per-path RNG seeding via documented SHA-256 derivation (REQ_SDS_MCS_002); MonteCarloResult percentile maps with closed quintile keyset + monotonicity invariant (REQ_SDS_MCS_003); MCGenerator Protocol single-method surface — `generate(historical_bars, *, seed, n_steps) -> Result` (REQ_SDS_MCS_004). SRS REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001. SDS gate to SDD reopens for the Monte-Carlo cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-18 | Laurent Fazio  | wiki against `b6ab608`     | Re-approved (CR-018 amendment Phase 2 — WhatsApp → Slack: §3.24 module-list swap. `channels/whatsapp.py` becomes `channels/slack.py`; the `channels/local_log.py` + `channels/email.py` companions stay. REQ_SDS_NOT_001..004 unchanged — Protocol placement at L3, evaluation-order semantics, approval-gate determinism, fan-out parallel/ordered observation all preserved. The narrowed `AlertChannel` sub-Protocol still admits any `NotificationChannel` that accepts `KillSwitchEvent`; `safety/alert_system.py` keeps consuming `NotificationFanOut` (REQ_F_NOT_003 backwards compat). Config: the 9th YAML `config/notifications.yaml` schema gains a `slack` channel block in the bundled sample; the previously-reserved `whatsapp` selector is dropped from the closed `_CHANNEL_SELECTORS` set. SDS gate to SDD reopens for the CR-018 amendment only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-22 | Laurent Fazio  | wiki against the CR-019 SRS commit | Re-approved (CR-019 cascade Phase 2 — operator-grade webapp design): §3.38 added — `trading_system/webapp/` expansion. New view-routers under `webapp/routers/views/` (onboarding.py, paper_trading.py, backtests_workflow.py, reports.py, strategies.py, operator.py, accounts.py, notifications.py + expanded dashboard.py) implement REQ_F_WEB2_001..010. Every panel SHALL expose the HTMX-fragment Protocol (REQ_SDS_WEB2_002: `?fragment=1` returns the partial without chrome; default returns the full page) so the dashboard's mode-switch + tab navigation works as in-page swaps without full reloads. No new YAML; reads through existing `config/system.yaml` + `config/webapp.yaml`. No new persistence schema; reuses CR-008 repositories. No live-broker reach. Accessibility surface (REQ_SDS_WEB2_003): WCAG 2.1 AA contrast verified via a test-suite computation against the design-system palette, keyboard-Tab reachability on every interactive control, focus-trapped modals on the onboarding + recovery wizards, `prefers-reduced-motion` gates SSE auto-refresh + spinner animations. §3.39 added — `trading_system/webapp/runtimes/paper_trading.py` at L7. New `PaperTradingSession` + `PaperTradingRuntime` + `RuntimeRegistry`. The runtime composes the existing `LocalBrokerAdapter` (fills + fees + slippage) with the CR-009 `YFinanceMarketDataProvider` and the existing `Backtest` engine's tick loop, driven by polled live bars instead of a pre-recorded window. Tick cadence default 60 s (matches CR-009's documented rate-limit discipline). Graceful degradation (REQ_F_PAP_002): yfinance `data:upstream_blocked` / `network:timeout` surfaces an operator-visible banner and falls back to cached-only mode against the most recent CR-009 cache rows. Persistence (REQ_F_PAP_003): sessions persist on creation with `account_id="paper-<utc-iso-timestamp>"`; portfolio + equity curve + audit-snapshot rows live in the existing CR-008 tables with the documented `account_id` column; webapp restart re-reads the most recent session per `account_id` and resumes transparently. Boundaries: one live-ticking session per `account_id` (REQ_F_PAP_005); paper id prefix partitions paper vs (future) live data via the persistence schema's `account_id` column (REQ_F_PAP_004); NO new `BrokerAdapter` concrete class — paper mode is a runtime wrapper, preserving the REQ_F_BRK_003 "live adapters deferred" discipline. Determinism: paper sessions are NOT byte-identical across runs (upstream yfinance bars change) but REPLAY against the cached bar series is byte-identical given the same starting capital + strategy + slippage seed (REQ_NF_REP_001 / REQ_TP_GAT_003 family). Test surface: unit tests against the bundled CR-009 fixture (no live yfinance dep at test time); integration drill exercising boot → 10 bars → stop → resume after webapp restart. SDS gate to SDD reopens for the CR-019 cascade only — all prior groups remain at their previously-approved revisions. |

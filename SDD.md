@@ -4265,6 +4265,269 @@ volumes:
 
 (See §13.29 below.)
 
+## 11.20 Operator-Grade Webapp + Paper-Trading Runtime — REQ_F_WEB2_001..010, REQ_NF_WEB2_001..005, REQ_F_PAP_001..005, REQ_SDS_WEB2_001..004 (CR-019)
+
+CR-019's load-bearing slice. Detailed design for the operator-grade webapp expansion (§3.38) + the paper-trading runtime (§3.39).
+
+### 11.20.1 HTMX-fragment Protocol (REQ_SDD_WEB2_001)
+
+Every view route SHALL accept a `fragment: bool = False` query
+parameter. When `fragment=True`, the response body is the
+partial template (no `<html>` chrome); when `fragment=False`,
+the response body is the full page rendered via `base.html`.
+
+```
+@router.get("/paper-trading", response_class=HTMLResponse)
+def paper_trading(request: Request, fragment: bool = False) -> HTMLResponse:
+    panel = templates.TemplateResponse(
+        "panels/paper_trading.html",
+        context={"request": request, ...},
+    )
+    if fragment:
+        return panel
+    return templates.TemplateResponse(
+        "pages/paper_trading_page.html",
+        context={"request": request, "panel_html": panel.body.decode("utf-8")},
+    )
+```
+
+The dashboard's mode-switch + tab nav uses `hx-get` + `?fragment=1`
++ `hx-swap="innerHTML"` so the chrome stays mounted; only the
+panel content swaps. Falls back gracefully if HTMX fails to load
+(every link is a real `<a href>` — operator can navigate without
+JS).
+
+### 11.20.2 Onboarding wizard state machine (REQ_SDD_WEB2_002)
+
+Three-step linear flow, server-rendered, no JS state machine:
+
+```
+Step 1 — capital + universe  →  POST /onboarding/step2
+Step 2 — strategy            →  POST /onboarding/step3
+Step 3 — confirm + start     →  POST /onboarding/finish
+```
+
+Each `POST` validates the partial form, persists the wizard
+state in an `httponly` `wizard-state` cookie (signed by the
+existing `AccountScopedTokenVerifier`), and HTMX-swaps the
+next step. Cancel button clears the cookie + redirects to `/`.
+
+The wizard SHALL trap keyboard focus inside the modal
+container (`role="dialog"` + `aria-modal="true"` +
+`tabindex="-1"` on the outermost element). The Cancel and
+"Back" controls SHALL be Tab-reachable.
+
+### 11.20.3 Paper-trading runtime — class layout (REQ_SDD_WEB2_003)
+
+```python
+@dataclass(slots=True)
+class PaperTradingSession:
+    account_id: AccountId       # "paper-<utc-iso-timestamp>"
+    universe: str               # CR-016 universe id
+    strategy_id: StrategyId
+    started_at: datetime
+    mode_tag: Literal["paper"] = "paper"
+
+@dataclass(slots=True)
+class PaperTradingRuntime:
+    session: PaperTradingSession
+    adapter: LocalBrokerAdapter  # the simulation surface
+    data: MarketDataProvider     # CR-009 YFinanceProvider
+    engine: Backtest             # existing Backtest engine
+    repository: PortfolioRepository  # CR-008 persistence
+    poll_interval_seconds: int = 60
+
+    def tick_once(self) -> Result[EquityPoint, str]: ...
+    def stop(self) -> None: ...
+    def is_alive(self) -> bool: ...
+
+@dataclass(slots=True)
+class RuntimeRegistry:
+    _live: dict[AccountId, PaperTradingRuntime] = field(default_factory=dict)
+
+    def start(self, session: PaperTradingSession) -> Result[None, str]:
+        if session.account_id in self._live:
+            return Err(f"paper:already_live:{session.account_id}")
+        ...
+
+    def stop(self, account_id: AccountId) -> Result[None, str]: ...
+    def status(self, account_id: AccountId) -> Option[PaperTradingRuntime]: ...
+    def resume_from_persistence(self) -> int: ...  # returns count resumed
+```
+
+`tick_once` is the unit of work: poll the next bar, drive one
+engine step, write the result to the persistence repository,
+push the snapshot through the SSE channel. The runtime is
+driven by an `asyncio` task created by `RuntimeRegistry.start`;
+the task wakes every `poll_interval_seconds`.
+
+### 11.20.4 Yfinance degradation banner (REQ_SDD_WEB2_004)
+
+When the runtime's poll returns `Err("data:upstream_blocked")`
+or `Err("network:timeout")`, the runtime SHALL:
+
+1. Read the most recent bar from the CR-009 cache.
+2. Set a `degraded_since: datetime` field on the runtime.
+3. Emit a `KillSwitchEvent` of severity `DEGRADE` through the
+   safety state manager (this is the documented anomaly path
+   from REQ_S_KS_005).
+4. Render an operator-visible banner on the dashboard:
+   "Paper-trading running in CACHED-ONLY mode — yfinance fetch
+   failed at {timestamp}. Tick stream continues against cached
+   bars."
+
+The runtime SHALL NOT silently halt. If the cache is empty
+(no historical fetch has ever succeeded), the runtime returns
+`Err("paper:no_cached_data")` from `start()` so the wizard
+can surface the failure before the operator sees a blank
+dashboard.
+
+### 11.20.5 Session resume across webapp restart (REQ_SDD_WEB2_005)
+
+On `default_app()` boot:
+
+```python
+async def lifespan(app: FastAPI):
+    registry = RuntimeRegistry()
+    n = registry.resume_from_persistence()
+    if n > 0:
+        log.info(f"paper-trading: resumed {n} session(s) from persistence")
+    app.state.runtime_registry = registry
+    yield
+    for runtime in list(registry._live.values()):
+        runtime.stop()
+```
+
+`resume_from_persistence()` reads every `account_id` matching
+the `paper-*` prefix from the CR-008 portfolio repository,
+sorts by `started_at` descending, and resumes only the
+most-recent session per account (REQ_F_PAP_005's one-
+live-ticking-session-per-account discipline).
+
+### 11.20.6 Accessibility audit — color contrast (REQ_SDD_WEB2_006)
+
+A test under `tests/webapp/test_accessibility.py` SHALL compute
+the WCAG 2.1 relative-luminance contrast ratio against every
+documented foreground/background pair in `static/app.css`:
+
+```python
+def relative_luminance(rgb: tuple[int, int, int]) -> float:
+    def channel(c):
+        c /= 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(x) for x in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+def contrast_ratio(fg: tuple, bg: tuple) -> float:
+    l1, l2 = relative_luminance(fg), relative_luminance(bg)
+    if l2 > l1:
+        l1, l2 = l2, l1
+    return (l1 + 0.05) / (l2 + 0.05)
+```
+
+The test SHALL parse `static/app.css` for the documented
+foreground/background token pairs (status badges, body text,
+muted text, button states) and assert each pair clears the
+WCAG threshold:
+
+- **4.5:1** — body text (`--text` on `--bg`, `--text` on `--surface`)
+- **3:1** — large text (≥ 18 px or ≥ 14 px bold), status
+  badges (success/warn/error/info/accent backgrounds with
+  their text), button states.
+
+The list of audited pairs SHALL be a closed dict in the test
+file; adding a new color combination to `app.css` without
+extending the audit triggers a separate AST audit's "untested
+token" failure.
+
+### 11.20.7 Keyboard navigation + focus trap (REQ_SDD_WEB2_007)
+
+Modal dialogs (onboarding wizard, recovery wizard, compare-runs
+overlay) SHALL implement focus trapping via a small inline JS
+helper (~30 LOC, no library):
+
+```javascript
+function trapFocus(modal) {
+  const focusable = modal.querySelectorAll(
+    'a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+  );
+  const first = focusable[0], last = focusable[focusable.length - 1];
+  modal.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault(); first.focus();
+    }
+  });
+  first?.focus();
+}
+```
+
+Mounted on `htmx:afterSwap` for every fragment whose root
+carries `role="dialog"`. The helper SHALL release focus back
+to the trigger element when the modal is closed (HTMX's
+`hx-on::after-request` carries the previous focus reference).
+
+### 11.20.8 prefers-reduced-motion gate (REQ_SDD_WEB2_008)
+
+`app.css` SHALL declare:
+
+```css
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Disable polling spinners; SSE remains the live channel. */
+  [data-spinner] { display: none; }
+}
+```
+
+The dashboard's polling (`hx-trigger="every 2s"`) SHALL be
+swapped for `hx-trigger="sse:live-state"` when
+`prefers-reduced-motion` is set (the SSE handler runs without
+visible animation). This is a `<meta name="hx-trigger-override">`
+read at server-side render time; the operator's preference is
+inferred from the request's `Sec-CH-Prefers-Reduced-Motion`
+client hint where available, otherwise defaults to
+non-reduced-motion (the safer default).
+
+### 11.20.9 aria-label discipline (REQ_SDD_WEB2_009)
+
+Every status badge in the dashboard chrome SHALL carry an
+`aria-label` matching its semantic content, not its glyph:
+
+```html
+<span class="badge status-kill" aria-label="Kill switch state: KILL">⛔</span>
+<span class="badge regime-bull" aria-label="Market regime: BULL">📈</span>
+```
+
+A test SHALL walk the rendered HTML for `class="badge"` and
+assert every badge has a non-empty `aria-label`. Adding a new
+badge type to the design system without an `aria-label`
+trips the audit.
+
+### 11.20.10 Notifications inbox ring buffer (REQ_SDD_WEB2_010)
+
+The webapp registers an `InboxChannel` (satisfying the CR-001
+`NotificationChannel` Protocol) on the application's
+`NotificationFanOut` at boot. The channel writes to a
+`collections.deque(maxlen=100)` on `app.state.notification_inbox`.
+The notifications-panel route reads the deque (no mutation), so
+the operator sees the last 100 events the bot emitted in the
+current process lifetime.
+
+The buffer is NOT persisted across restarts (REQ_NF_WEB2_001
+no-new-schema constraint). A Phase-2 follow-up can promote the
+buffer to a CR-008-backed repository if operators ask for
+across-restart history.
+
+### Detailed-design rules — §13.30
+
+(See §13.30 below.)
+
 ---
 
 ## 12. Logging & Audit (`analytics/`, `safety/`)
@@ -4550,6 +4813,19 @@ alongside the pseudo-code; cross-referenced here for the §13 index.)
 - **REQ_SDD_FAS_006** — The OpenAPI schema SHALL include every endpoint's request + response Pydantic model. A schema-stability test SHALL load the live schema (`app.openapi()`) and compare against a checked-in `tests/webapp/openapi.expected.json` snapshot — any drift SHALL fail the test, forcing operators through a Test-Plan re-approval row per `REQ_NF_LIF_002`. The schema snapshot SHALL be regenerated only by an explicit `python tools/regenerate_openapi_snapshot.py` invocation. *Derives from: REQ_F_FAS_004, REQ_NF_LIF_002.* *V: T*
 - **REQ_SDD_FAS_007** — The `Dockerfile` SHALL use the `ARG BASE_DIGEST` pattern + `FROM python:3.12-slim-bookworm@${BASE_DIGEST}` for both stages, ensuring the same digest pins both stages. The runtime stage SHALL `useradd --no-create-home --shell /usr/sbin/nologin --uid 10001 trading` and `USER trading` before any code execution; `EXPOSE 8000` + `HEALTHCHECK` on `/health` are mandatory. `pip install` at build time SHALL pass `--require-hashes` so a tampered `requirements.lock` fails the build. An `apt-get clean` + `rm -rf /var/lib/apt/lists/*` SHALL follow every `apt-get install` to keep the runtime layer slim. CI SHALL build the image on every push + assert the resulting digest equals the previous run's digest when neither Dockerfile / lockfile / source touched the image surface (REQ_NF_FAS_002). *Derives from: REQ_F_FAS_007, REQ_NF_FAS_002, REQ_SDS_FAS_004.* *V: T, A*
 
+### 13.30 Operator-grade webapp + paper-trading runtime — `REQ_SDD_WEB2` (CR-019)
+
+- **REQ_SDD_WEB2_001** — Every view route under `webapp/routers/views/` SHALL accept a `fragment: bool = False` query parameter; `fragment=True` returns the partial template without the surrounding chrome, `fragment=False` returns the full `base.html`-extended page. The dashboard's mode-switch + tab navigation SHALL use `hx-get` + `?fragment=1` for in-page swaps; every `<a href>` SHALL be a real navigation target so the dashboard works without HTMX (graceful degradation). *Derives from: REQ_F_WEB2_002, REQ_NF_WEB2_001.* *V: T*
+- **REQ_SDD_WEB2_002** — The onboarding wizard SHALL be a 3-step linear flow with server-rendered state persisted in an `httponly` `wizard-state` cookie signed by the existing `AccountScopedTokenVerifier`. Cancel SHALL clear the cookie + redirect to `/`. The outermost wizard container SHALL carry `role="dialog"` + `aria-modal="true"` + a focus trap (see REQ_SDD_WEB2_007). *Derives from: REQ_F_WEB2_001, REQ_NF_WEB2_003.* *V: T*
+- **REQ_SDD_WEB2_003** — The paper-trading runtime SHALL ship three top-level classes — `PaperTradingSession` (frozen dataclass with `account_id` / `universe` / `strategy_id` / `started_at` / `mode_tag="paper"`), `PaperTradingRuntime` (composes `LocalBrokerAdapter` + `YFinanceMarketDataProvider` + `Backtest` engine + CR-008 `PortfolioRepository`; `tick_once()` is the unit of work + `stop()` + `is_alive()`), `RuntimeRegistry` (keyed on `account_id`; `start` rejects duplicate live ticks via `paper:already_live:<id>` Err per REQ_F_PAP_005). *Derives from: REQ_F_PAP_001, REQ_F_PAP_003, REQ_F_PAP_005.* *V: T*
+- **REQ_SDD_WEB2_004** — yfinance fetch failure (`data:upstream_blocked` / `network:timeout`) SHALL trigger the documented graceful-degradation path: read the most-recent bar from the CR-009 cache, set `degraded_since: datetime` on the runtime, emit `KillSwitchEvent(severity="DEGRADE")` through the safety state manager, render a banner on the dashboard. The runtime SHALL NOT silently halt. If the cache is empty (no historical fetch ever succeeded), `start()` SHALL return `Err("paper:no_cached_data")`. *Derives from: REQ_F_PAP_002, REQ_S_KS_005.* *V: T*
+- **REQ_SDD_WEB2_005** — `RuntimeRegistry.resume_from_persistence()` SHALL be called from `default_app()`'s `lifespan` on every boot; it SHALL read every `account_id` matching the `paper-*` prefix from the CR-008 portfolio repository, sort by `started_at` descending, and resume only the most-recent session per account (preserves REQ_F_PAP_005's one-live-ticking-session-per-account discipline). *Derives from: REQ_F_PAP_003, REQ_F_PAP_005.* *V: T*
+- **REQ_SDD_WEB2_006** — A test under `tests/webapp/test_accessibility.py` SHALL compute the WCAG 2.1 relative-luminance contrast ratio against every documented foreground/background pair in `static/app.css`. The list of audited pairs SHALL be a closed dict in the test file (`AUDITED_PAIRS`); adding a color combination to the design system without extending the audit dict SHALL trigger a separate "untested token" failure. Body text pairs SHALL clear 4.5:1; large + non-text + status-badge pairs SHALL clear 3:1. *Derives from: REQ_NF_WEB2_002.* *V: T*
+- **REQ_SDD_WEB2_007** — Modal dialogs (onboarding wizard, recovery wizard, compare-runs overlay) SHALL implement focus trapping via a small inline JS helper (~30 LOC, no library). The helper SHALL: (a) tab forward at the last focusable element wraps to the first; (b) shift-tab at the first wraps to the last; (c) release focus to the trigger element when the modal is closed. Helper SHALL be mounted on `htmx:afterSwap` for every fragment whose root carries `role="dialog"`. *Derives from: REQ_NF_WEB2_003.* *V: T*
+- **REQ_SDD_WEB2_008** — `static/app.css` SHALL declare a `@media (prefers-reduced-motion: reduce)` block reducing animations to 0.01ms + hiding polling spinners. The dashboard's `hx-trigger="every 2s"` polling SHALL be swapped for `hx-trigger="sse:live-state"` when the operator's preference signals reduced motion (read from the `Sec-CH-Prefers-Reduced-Motion` client hint at server-side render time; defaults to non-reduced-motion when absent). *Derives from: REQ_NF_WEB2_004.* *V: T*
+- **REQ_SDD_WEB2_009** — Every status badge in the dashboard chrome SHALL carry an `aria-label` matching its semantic content, not its glyph (e.g., `<span class="badge status-kill" aria-label="Kill switch state: KILL">⛔</span>`). A test SHALL walk the rendered HTML for `class="badge"` and assert every match has a non-empty `aria-label`. *Derives from: REQ_NF_WEB2_005.* *V: T*
+- **REQ_SDD_WEB2_010** — The webapp SHALL register an `InboxChannel` (satisfying the CR-001 `NotificationChannel` Protocol) on the application's `NotificationFanOut` at boot. The channel SHALL write to a `collections.deque(maxlen=100)` on `app.state.notification_inbox`. The notifications-panel route SHALL read the deque (no mutation). The buffer is NOT persisted across restarts (preserves REQ_NF_WEB2_001 no-new-schema constraint). *Derives from: REQ_F_WEB2_009, REQ_F_NOT_007.* *V: T*
+
 ---
 
 ## 14. Coverage
@@ -4643,3 +4919,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-16 | Laurent Fazio  | wiki against `3e901db`     | Re-approved (CR-012 Phase 3 — design-only, code Phase 6: §11.17 added — `institutional/hedge_overlay/` pseudo-code: `OverlayPolicy` frozen dataclass with hard ≤ 10% `max_overlay_pct` ceiling (REQ_F_CAP_011) + bounded `target_beta` / `target_vol` / `beta_band` / `hedge_ratio` invariants; `OverlayPositionState` StrEnum (`OPEN | CLOSED`); `IndexFuturePosition` frozen row with OPEN-vs-CLOSED-field invariants + positive `entry_index_level`; `OverlayProposal` frozen row; pure `compute_portfolio_beta` with categorised `hov:insufficient_history:<observed>/<required>` / `hov:degenerate_benchmark` Errs; pure `HedgeOverlay.size` with **phase gate first** (sub-Phase-6 returns `Ok(())` before reading other inputs); `OverlayLedger` append-only with `open` / `close` / `mark` / `carry_cost` / `realized_pnl_gross` / `realized_pnl_after_tax`; deterministic mark formula `notional × (current/entry - 1)`; deterministic carry formula `notional × carry_pct × days/365`; tax accessors mirror CR-011's `_after_tax` (gain × 0.70; loss pass-through per REQ_C_TAX_001). New design rules in §13.27 (defined in §11.17): `REQ_SDD_HOV_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / `accounts` / `notifications` / `webui` / `backtesting.monte_carlo`), `REQ_SDD_HOV_002` (phase gate first; property-test phases 1..5 always Ok(()); cap-clamp byte-exact example), `REQ_SDD_HOV_003` (`compute_portfolio_beta` purity + `window >= 2` invariant + replay determinism), `REQ_SDD_HOV_004` (mark + carry formulas Decimal-exact; `_after_tax` losses pass through). SRS-level REQs covered: REQ_F_HOV_001..005, REQ_NF_HOV_001, REQ_SDS_HOV_001..002. SDD gate to Test Plan reopens for the hedge-overlay cascade only. |
 | 2026-05-16 | Laurent Fazio  | wiki against `958e63c`     | Re-approved (CR-007 Phase 3 — design-only, code Phase 6/7: §11.16 added — `backtesting/monte_carlo/` pseudo-code: `MCConfig` frozen dataclass with `RNGSeed` NewType + `n_paths ∈ [100, 100_000]` invariant + `mc:config_mismatch:<field>` generator/field cross-check + `GBMParams` (sigma >= 0); `MCGenerator` Protocol single-method surface (`generate(historical_bars, *, seed, n_steps) -> Result`); closed v1 generator set — `BlockBootstrapGenerator` (i.i.d. fixed-length-block resampling), `GBMGenerator` (closed-form one-step Normal transition), `RegimeStitchedGenerator` (per-regime sub-blocks using CR-013 detector labels); `MonteCarloRunner` (per-path seeding via `seed_for_path(seed, i) = sha256(seed||i)[:8]`; composes injected `backtest_factory`; never modifies engine.py); `MonteCarloResult` frozen with closed quintile keyset `{0.05, 0.25, 0.50, 0.75, 0.95}` + monotonicity invariant — `mc:percentile_invariant:<field>:<reason>` panic on violation; categorised `MonteCarloError` set. Meta-loop hook in `strategy_lab/loop_controller.py` rejects candidates whose 5th-percentile drawdown exceeds the phase-floor cap. CR-008 archive slot `MonteCarloResultRepository` keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New design rules in §13.26: `REQ_SDD_MCS_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / etc), `REQ_SDD_MCS_002` (no `engine.py` redeclaration; backtest_factory injection + grep audit), `REQ_SDD_MCS_003` (per-path seed formula `sha256(seed||index)[:8]`; per-path `random.Random` + no other RNG source; determinism test), `REQ_SDD_MCS_004` (`mc:percentile_invariant:<field>:<reason>` panic on key-set or monotonicity violation), `REQ_SDD_MCS_005` (`MCConfig.__post_init__` closed validator set + `mc:config_mismatch:<field>` Err categories), `REQ_SDD_MCS_006` (`MonteCarloResultRepository` archive key + canonical-JSON `config_hash` matching `BacktestResultRepository` pattern). SRS-level REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004. SDD gate to Test Plan reopens for the Monte-Carlo cascade only. |
 | 2026-05-18 | Laurent Fazio  | wiki against `32bf641`     | Re-approved (CR-018 Phase 3 — WhatsApp → Slack: §11.8 pseudo-code swap. `channels/whatsapp.py` block replaced with `channels/slack.py` — `SlackNotificationChannel(webhook_url_env)` constructor takes the env-var name for the Slack incoming-webhook URL (default `TRADING_BOT_SLACK_WEBHOOK_URL`); the URL is read lazily so it never appears in logs (REQ_NF_NOT_003 / REQ_SDD_NOT_007 invariants preserved). Per-payload Block Kit layouts will be locked in the implementation slice (CR-001 Phase B) — same determinism contract as the canonical-JSON body. REQ_SDD_NOT_007 text amendment: drops the WhatsApp-specific `phone_id` / `recipients` fields; Slack channel takes a single env-var name. REQ_SDD_NOT_001..006 + REQ_SDD_NOT_008 unchanged. SDD gate to Test Plan reopens for the CR-018 amendment only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-22 | Laurent Fazio  | wiki against the CR-019 SDS commit | Re-approved (CR-019 Phase 3 — operator-grade webapp + paper-trading runtime: §11.20 added with pseudo-code for the HTMX-fragment Protocol (REQ_SDD_WEB2_001 — every view route accepts `fragment: bool = False`), the onboarding wizard 3-step state machine with `wizard-state` signed cookie (REQ_SDD_WEB2_002), the `PaperTradingSession` + `PaperTradingRuntime` + `RuntimeRegistry` class layout composing `LocalBrokerAdapter` + `YFinanceMarketDataProvider` + `Backtest` engine + CR-008 `PortfolioRepository` (REQ_SDD_WEB2_003), the yfinance graceful-degradation path emitting `KillSwitchEvent(severity="DEGRADE")` + cached-only banner (REQ_SDD_WEB2_004), session resume on `default_app()` boot via `RuntimeRegistry.resume_from_persistence()` reading `paper-*`-prefixed account_ids (REQ_SDD_WEB2_005), the WCAG 2.1 contrast-ratio audit at `tests/webapp/test_accessibility.py` with closed `AUDITED_PAIRS` dict (REQ_SDD_WEB2_006), the 30-LOC inline JS focus-trap helper mounted on `htmx:afterSwap` for `role="dialog"` fragments (REQ_SDD_WEB2_007), the `prefers-reduced-motion` CSS block + `hx-trigger="sse:live-state"` swap from polling under the `Sec-CH-Prefers-Reduced-Motion` client hint (REQ_SDD_WEB2_008), the `aria-label`-on-every-badge audit (REQ_SDD_WEB2_009), and the `InboxChannel` ring-buffer at `app.state.notification_inbox: deque[maxlen=100]` populated through the CR-001 fanout side-channel (REQ_SDD_WEB2_010). New design rules in §13.30 — `REQ_SDD_WEB2_001..010` codify the discipline; every rule cites its SRS / SDS anchor. SRS REQs covered: REQ_F_WEB2_001..010, REQ_NF_WEB2_001..005, REQ_F_PAP_001..005, REQ_SDS_WEB2_001..004. SDD gate to Test Plan reopens for the CR-019 cascade only — all prior groups remain at their previously-approved revisions. |

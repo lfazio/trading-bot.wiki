@@ -4,16 +4,55 @@
 
 ## Coverage Summary
 
-**Total requirements:** 508
+**Total requirements:** 542
 
-- **Reached TEST:** 508 / 508 (100%)
-- **Reached CODE:** 508 / 508 (100%)
-- **Reached TP:** 508 / 508 (100%)
-- **Reached SDD:** 508 / 508 (100%)
-- **Reached SDS:** 508 / 508 (100%)
-- **Reached SRS:** 508 / 508 (100%)
+- **Reached TEST:** 508 / 542 (93%)
+- **Reached CODE:** 508 / 542 (93%)
+- **Reached TP:** 542 / 542 (100%)
+- **Reached SDD:** 542 / 542 (100%)
+- **Reached SDS:** 542 / 542 (100%)
+- **Reached SRS:** 542 / 542 (100%)
 
 ## Requirements by Status
+
+### TP (34)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_F_PAP_001` | The webapp SHALL expose a **paper-trading runtime mode** that wraps t… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_PAP_002` | Paper-trading mode SHALL read bars from the CR-009 yfinance adapter (… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_PAP_004` | Paper-trading sessions SHALL use a separate `account_id` namespace (C… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_PAP_005` | Only one paper-trading session per `account_id` SHALL be in the "live… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB2_001` | The webapp SHALL ship an **onboarding wizard** at first boot. The wiz… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_WEB2_002` | Every color combination in `static/app.css` SHALL meet WCAG 2.1 AA co… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_NF_WEB2_003` | Every interactive control SHALL be reachable via keyboard navigation;… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_NF_WEB2_004` | Polling and animation surfaces SHALL honour the `prefers-reduced-moti… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_NF_WEB2_005` | Every status badge in the dashboard (KS state, mode indicator, run st… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_002` | The onboarding wizard SHALL be a 3-step linear flow with server-rende… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_003` | The paper-trading runtime SHALL ship three top-level classes — `Paper… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_004` | yfinance fetch failure (`data:upstream_blocked` / `network:timeout`)… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_005` | `RuntimeRegistry.resume_from_persistence()` SHALL be called from `def… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_006` | A test under `tests/webapp/test_accessibility.py` SHALL compute the W… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_008` | `static/app.css` SHALL declare a `@media (prefers-reduced-motion: red… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_009` | Every status badge in the dashboard chrome SHALL carry an `aria-label… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_WEB2_010` | The webapp SHALL register an `InboxChannel` (satisfying the CR-001 `N… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDS_WEB2_001` | The CR-019 view-router expansion SHALL sit under `trading_system/weba… | SDS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
+| `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
+| `REQ_SDS_WEB2_004` | The paper-trading runtime SHALL ship three top-level types under `tra… | SDS | ✓ | · | ✓ | · | · |
 
 ### TEST (508)
 
@@ -520,7 +559,7 @@
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_GAT_001` | `must_halt()` < 1 µs measured by `pytest-benchmark`; regression > 50%… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_GAT_002` | Backtest throughput ≥ 10,000 ticks/s on a single core with the mock p… | TP | · | · | ✓ | · | ✓ |
-| `REQ_TP_GAT_003` | Reproducibility: two runs of any shipped strategy with identical (see… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_GAT_003` | Reproducibility: two runs of any shipped strategy with identical (see… | TP | ✓ | · | ✓ | · | ✓ |
 | `REQ_TP_INT_001` | A meta-test SHALL parse this document, extract every `TC_*` and its "… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_INT_002` | `tools/traceability.py --report` output SHALL be archived in CI as a… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_STR_001` | The test suite SHALL be organized in three tiers (unit, integration,… | TP | · | · | ✓ | · | ✓ |

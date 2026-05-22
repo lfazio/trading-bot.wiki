@@ -6,8 +6,8 @@
 
 **Total requirements:** 543
 
-- **Reached TEST:** 524 / 543 (96%)
-- **Reached CODE:** 525 / 543 (96%)
+- **Reached TEST:** 527 / 543 (97%)
+- **Reached CODE:** 528 / 543 (97%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,20 +15,17 @@
 
 ## Requirements by Status
 
-### TP (18)
+### TP (15)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_NF_WEB2_002` | Every color combination in `static/app.css` SHALL meet WCAG 2.1 AA co… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_WEB2_003` | Every interactive control SHALL be reachable via keyboard navigation;… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_NF_WEB2_004` | Polling and animation surfaces SHALL honour the `prefers-reduced-moti… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_NF_WEB2_005` | Every status badge in the dashboard (KS state, mode indicator, run st… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_005` | `RuntimeRegistry.resume_from_persistence()` SHALL be called from `def… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_006` | A test under `tests/webapp/test_accessibility.py` SHALL compute the W… | SDD | · | ✓ | ✓ | · | · |
@@ -44,7 +41,7 @@
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | ✓ | · |
 
-### TEST (524)
+### TEST (527)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -242,6 +239,7 @@
 | `REQ_F_TRB_005` | Turbo risk = invested capital only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_006` | Turbo candidate fields required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_001` | The webapp SHALL ship an **onboarding wizard** at first boot. The wiz… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -280,6 +278,8 @@
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_WEB2_003` | Every interactive control SHALL be reachable via keyboard navigation;… | SRS | · | ✓ | ✓ | · | ✓ |
+| `REQ_NF_WEB2_005` | Every status badge in the dashboard (KS state, mode indicator, run st… | SRS | · | ✓ | ✓ | · | ✓ |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_O_001` | The repository SHALL deliver a runnable Python project with no pseudo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |

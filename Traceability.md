@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 451 / 508 (88%)
-- **Reached CODE:** 506 / 508 (99%)
+- **Reached TEST:** 454 / 508 (89%)
+- **Reached CODE:** 508 / 508 (100%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,14 +15,7 @@
 
 ## Requirements by Status
 
-### TP (2)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_TP_FIX_002` | Fundamentals fixtures SHALL cover ≥ 50 EU equities spanning the secto… | TP | · | · | ✓ | · | · |
-
-### CODE (55)
+### CODE (54)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -30,7 +23,6 @@
 | `REQ_C_CLA_002` | Claude forbidden actions | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_ACC_004` | Each account SHALL carry its own phase, resolved from its own `equity… | SRS | · | ✓ | ✓ | ✓ | · |
 | `REQ_F_ACC_006` | A `RiskConfig` overlay SHALL be definable per account. Unset fields S… | SRS | · | ✓ | ✓ | ✓ | · |
-| `REQ_F_BRK_002` | Mock adapter end-to-end | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_003` | XTB XAPI reference adapter | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_004` | Adapter selected by config | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_BRK_005` | Non-execution modules broker-agnostic | SRS | ✓ | ✓ | ✓ | ✓ | · |
@@ -82,7 +74,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (451)
+### TEST (454)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -110,6 +102,7 @@
 | `REQ_F_BCT_008` | Walk-forward required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BCT_009` | Phase 5+ extended walk-forward | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_BRK_001` | BrokerAdapter interface | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_BRK_002` | Mock adapter end-to-end | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_001` | Starting capital from config | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_CAP_002` | Phase engine selects from equity+injections | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_CAP_003` | Six phases defined | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -381,6 +374,7 @@
 | `REQ_SDD_NAM_001` | Type names SHALL be `PascalCase`; function and variable names SHALL b… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NOT_001` | Notification payloads SHALL be `@dataclass(frozen=True, slots=True)`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_002` | `ApprovalGate.evaluate(proposal, *, account_id)` SHALL return `Ok(Non… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_003` | `ApprovalGate._verify(response, req)` SHALL call `verifier.verify(tok… | SDD | · | ✓ | ✓ | · | ✓ |
@@ -526,6 +520,7 @@
 | `REQ_TP_COV_003` | Every approved SRS / SDS / SDD requirement SHALL be referenced by at… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_COV_004` | Phase 6 test execution SHALL achieve `reached TEST: 100%` before any… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_FIX_001` | All tests SHALL use `EventClock` and seeded RNG by default; tests usi… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_FIX_002` | Fundamentals fixtures SHALL cover ≥ 50 EU equities spanning the secto… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_FIX_003` | Synthetic regime fixtures (BULL/BEAR/SIDEWAYS/HIGH_VOL) SHALL be reus… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_GAT_001` | `must_halt()` < 1 µs measured by `pytest-benchmark`; regression > 50%… | TP | · | · | ✓ | · | ✓ |

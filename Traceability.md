@@ -6,8 +6,8 @@
 
 **Total requirements:** 508
 
-- **Reached TEST:** 445 / 508 (87%)
-- **Reached CODE:** 500 / 508 (98%)
+- **Reached TEST:** 451 / 508 (88%)
+- **Reached CODE:** 506 / 508 (99%)
 - **Reached TP:** 508 / 508 (100%)
 - **Reached SDD:** 508 / 508 (100%)
 - **Reached SDS:** 508 / 508 (100%)
@@ -15,18 +15,12 @@
 
 ## Requirements by Status
 
-### TP (8)
+### TP (2)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_NAM_004` | Result-returning function names SHALL describe the outcome (`trade_pa… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_TP_FIX_002` | Fundamentals fixtures SHALL cover ≥ 50 EU equities spanning the secto… | TP | · | · | ✓ | · | · |
-| `REQ_TP_FIX_003` | Synthetic regime fixtures (BULL/BEAR/SIDEWAYS/HIGH_VOL) SHALL be reus… | TP | · | · | ✓ | · | · |
-| `REQ_TP_GAT_001` | `must_halt()` < 1 µs measured by `pytest-benchmark`; regression > 50%… | TP | · | · | ✓ | · | · |
-| `REQ_TP_GAT_002` | Backtest throughput ≥ 10,000 ticks/s on a single core with the mock p… | TP | · | · | ✓ | · | · |
-| `REQ_TP_STR_002` | Property-based tests (`hypothesis`) SHALL be used for: tax boundaries… | TP | · | · | ✓ | · | · |
-| `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | · |
 
 ### CODE (55)
 
@@ -88,7 +82,7 @@
 | `REQ_S_KS_010` | Conditions immutable at runtime | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_S_KS_011` | No trading during KILL | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (445)
+### TEST (451)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -312,6 +306,7 @@
 | `REQ_SDD_ACC_008` | `main.py` startup SHALL load `config/accounts.yaml` via `AccountsConf… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_001` | Tax computations SHALL round to 2 decimal places using ROUND_HALF_UP.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_002` | Phase-engine downgrade hysteresis SHALL default to 10% below the lowe… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_ALG_003` | Strategy stability score SHALL be a 12-month rolling Sharpe with at l… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_004` | Walk-forward windows SHALL default to (train=24m, valid=6m, oos=6m) f… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_005` | Drawdown SHALL be computed as `1 − current_equity_after_tax / peak_eq… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ALG_009` | Portfolio-level annualized volatility cap SHALL default to 12% in Pha… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -531,11 +526,16 @@
 | `REQ_TP_COV_003` | Every approved SRS / SDS / SDD requirement SHALL be referenced by at… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_COV_004` | Phase 6 test execution SHALL achieve `reached TEST: 100%` before any… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_FIX_001` | All tests SHALL use `EventClock` and seeded RNG by default; tests usi… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_FIX_003` | Synthetic regime fixtures (BULL/BEAR/SIDEWAYS/HIGH_VOL) SHALL be reus… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_FIX_004` | Capital-injection schedule fixtures SHALL include: empty, monthly DCA… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_GAT_001` | `must_halt()` < 1 µs measured by `pytest-benchmark`; regression > 50%… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_GAT_002` | Backtest throughput ≥ 10,000 ticks/s on a single core with the mock p… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_GAT_003` | Reproducibility: two runs of any shipped strategy with identical (see… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_INT_001` | A meta-test SHALL parse this document, extract every `TC_*` and its "… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_INT_002` | `tools/traceability.py --report` output SHALL be archived in CI as a… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_STR_001` | The test suite SHALL be organized in three tiers (unit, integration,… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_STR_002` | Property-based tests (`hypothesis`) SHALL be used for: tax boundaries… | TP | · | · | ✓ | · | ✓ |
+| `REQ_TP_STR_003` | Kill-switch and recovery scenarios SHALL be specified as Given/When/T… | TP | · | · | ✓ | · | ✓ |
 | `REQ_TP_STR_004` | Concrete `BrokerAdapter` implementations SHALL pass the same conforma… | TP | · | · | ✓ | · | ✓ |
 
 ## Legend

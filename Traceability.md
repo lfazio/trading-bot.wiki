@@ -6,8 +6,8 @@
 
 **Total requirements:** 543
 
-- **Reached TEST:** 522 / 543 (96%)
-- **Reached CODE:** 523 / 543 (96%)
+- **Reached TEST:** 524 / 543 (96%)
+- **Reached CODE:** 525 / 543 (96%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (20)
+### TP (18)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -24,7 +24,6 @@
 | `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_NF_WEB2_002` | Every color combination in `static/app.css` SHALL meet WCAG 2.1 AA co… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB2_003` | Every interactive control SHALL be reachable via keyboard navigation;… | SRS | · | ✓ | ✓ | · | · |
@@ -35,7 +34,6 @@
 | `REQ_SDD_WEB2_006` | A test under `tests/webapp/test_accessibility.py` SHALL compute the W… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_008` | `static/app.css` SHALL declare a `@media (prefers-reduced-motion: red… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_009` | Every status badge in the dashboard chrome SHALL carry an `aria-label… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB2_010` | The webapp SHALL register an `InboxChannel` (satisfying the CR-001 `N… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB2_001` | The CR-019 view-router expansion SHALL sit under `trading_system/weba… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
@@ -46,7 +44,7 @@
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | ✓ | · |
 
-### TEST (522)
+### TEST (524)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -246,6 +244,7 @@
 | `REQ_F_WEB2_001` | The webapp SHALL ship an **onboarding wizard** at first boot. The wiz… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | ✓ | ✓ |
+| `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_002` | Read endpoints SHALL expose: (a) live state — kill-switch state, curr… | SRS | · | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -448,6 +447,7 @@
 | `REQ_SDD_WEB2_002` | The onboarding wizard SHALL be a 3-step linear flow with server-rende… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_003` | The paper-trading runtime SHALL ship three top-level classes — `Paper… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_004` | yfinance fetch failure (`data:upstream_blocked` / `network:timeout`)… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB2_010` | The webapp SHALL register an `InboxChannel` (satisfying the CR-001 `N… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB_001` | `webui/api.py` SHALL host the HTTP server using a stdlib backend (`ws… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB_002` | `webui/auth.py.WebAuth` SHALL expose `require_account(request, accoun… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_WEB_003` | `POST /registry/{strategy_id}/promote` SHALL delegate to `RegistryRep… | SDD | · | ✓ | ✓ | · | ✓ |

@@ -3851,6 +3851,116 @@ SRS-amendment row per `REQ_NF_LIF_002`.
 
 ---
 
+## CR-020 — Plotly + Kaleido as the report-rendering stack (drop matplotlib)
+
+*Status:* **Accepted (design cascade open 2026-05-22)**
+*Proposed:* 2026-05-22 by Laurent
+*Last update:* 2026-05-22
+
+### Motivation
+
+CR-016 ships report rendering around matplotlib (static PNG +
+HTML wrapper that base64-embeds the PNG). The CR-019 expanded
+operator-grade webapp introduces a backtest-comparison panel +
+inline equity-curve render where matplotlib's static-image
+surface materially hurts UX:
+
+- No interactivity — operator can't zoom / hover / range-select.
+- The CR-019 "compare two runs" panel renders two static PNGs;
+  Plotly natively overlays + toggles legend traces.
+- matplotlib produces lab-grade charts; Plotly produces
+  operator-grade interactive charts with a built-in toolbar.
+
+The CR-016 5-file bundle shape STAYS the same — `manifest.json`
+keeps `png_sha256` for offline-review integrity, and the static
+PNG is still produced (via Plotly's Kaleido static exporter,
+the canonical headless-chromium-free option).
+
+### Scope
+
+In scope:
+
+- Rewrite `trading_system/analytics/equity_chart.py` with a
+  Plotly-based renderer: `render_equity_html` returns a
+  self-contained interactive page (`include_plotlyjs="inline"`,
+  no CDN); `render_equity_png` calls Kaleido for the static
+  export at fixed dims for replay determinism.
+- Add `render_equity_comparison_html(curves)` helper for the
+  CR-019 compare-two-runs panel — overlay traces on one figure
+  with the legend toggle.
+- Swap `[reports]` extra: `matplotlib>=3.7` → `plotly>=5.20` +
+  `kaleido>=1.0.0` (the v0.2 line was deprecated in Sept 2025 and
+  emits a noisy `DeprecationWarning` on `to_image()`; v1.0+ keeps
+  the same `Figure.to_image(format="png", width=, height=,
+  scale=)` API and now ships an in-process Chromium via the
+  `choreographer` runtime — Kaleido remains the canonical
+  headless static-export backend, just at v1.x).
+- Update `importorskip` patterns in
+  `tests/analytics/test_report.py` + `tests/test_cli.py`.
+- Regenerate `var/reports/2024-baseline/` + the manifest's
+  `png_sha256` once.
+
+Out of scope:
+
+- No new chart types in this CR (drawdown, attribution
+  multi-series). Those land with CR-019 step 1 (b) / (c).
+- No client-side JS framework swap. The no-Node invariant
+  (REQ_SDS_FAS_003 / REQ_NF_WEB2_001) is preserved by inlining
+  Plotly's JS into the HTML at render time.
+- No Plotly Dash.
+
+### Affected artifacts
+
+- **SRS** — `REQ_F_RPT_001` text amendment (HTML is now
+  interactive Plotly; PNG produced via Kaleido). No new SRS
+  REQs.
+- **SDS** — §3.34 (`analytics/report.py` module description)
+  in-place amendment: Plotly + Kaleido replace matplotlib.
+- **SDD** — §11.18 (renderer pseudo-code) in-place
+  amendment + new `REQ_SDD_RPT_004` codifying the Plotly
+  inlined-JS + Kaleido static-export pipeline.
+- **Test Plan** — TC_RPT_005 / 006 / 007 / 008 amended in
+  place (asserted HTML markers + baseline png_sha256 change).
+  No TC renumbering.
+- **Code modules:**
+  - `trading_system/analytics/equity_chart.py` (full rewrite).
+  - `pyproject.toml` `[reports]` extra (matplotlib → plotly +
+    kaleido).
+  - `tests/analytics/test_report.py` + `tests/test_cli.py`
+    (importorskip swap; asserted markers update).
+  - `var/reports/2024-baseline/manifest.json` (regenerated).
+
+### Open questions
+
+1. **Kaleido vs the future Plotly Chromium-headless backend.**
+   v1 stays on Kaleido 0.2.x (~15 MB self-contained). The
+   Plotly team is moving to a Chromium-headless backend in
+   2026 (~150 MB). Revisit if Kaleido is deprecated.
+2. **PNG dimensions.** v1 holds the current matplotlib
+   defaults (1000 × 400 px @ 100 DPI) so dashboards that
+   embed the PNG don't shift layout.
+3. **Comparison panel layout.** v1 helper supports overlay
+   (legend toggle). Subplot grid is a small follow-up.
+4. **Existing archived reports.** Pre-CR-020 directories
+   (matplotlib PNGs + static HTML) render as-is in the
+   dashboard's reports panel — both formats are static files.
+
+### Notes / discussion
+
+(2026-05-22, Laurent) Asked whether we should drop matplotlib
+for a more modern / user-friendly library. Plotly server-side
++ Kaleido static export is the cleanest match: keeps the
+no-Node invariant (REQ_SDS_FAS_003), inlines all JS so the HTML
+stays self-contained for copy-off-host review, ships a proper
+interactive chart that the CR-019 expanded reports panel
+benefits from directly, and the container weight is comparable.
+Pure JS (Chart.js / ApexCharts) would be lighter but splits
+chart rendering between server (no-op) and client (heavy JS) —
+structurally inverts CR-017's "server-rendered HTMX" choice.
+Plotly Dash is overkill.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

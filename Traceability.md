@@ -4,31 +4,29 @@
 
 ## Coverage Summary
 
-**Total requirements:** 542
+**Total requirements:** 543
 
-- **Reached TEST:** 515 / 542 (95%)
-- **Reached CODE:** 517 / 542 (95%)
-- **Reached TP:** 542 / 542 (100%)
-- **Reached SDD:** 542 / 542 (100%)
-- **Reached SDS:** 542 / 542 (100%)
-- **Reached SRS:** 542 / 542 (100%)
+- **Reached TEST:** 517 / 543 (95%)
+- **Reached CODE:** 520 / 543 (95%)
+- **Reached TP:** 543 / 543 (100%)
+- **Reached SDD:** 543 / 543 (100%)
+- **Reached SDS:** 543 / 543 (100%)
+- **Reached SRS:** 543 / 543 (100%)
 
 ## Requirements by Status
 
-### TP (25)
+### TP (23)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_F_WEB2_001` | The webapp SHALL ship an **onboarding wizard** at first boot. The wiz… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_002` | The dashboard SHALL expose a **mode switch** with three positions — `… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB2_002` | Every color combination in `static/app.css` SHALL meet WCAG 2.1 AA co… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_NF_WEB2_003` | Every interactive control SHALL be reachable via keyboard navigation;… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_NF_WEB2_004` | Polling and animation surfaces SHALL honour the `prefers-reduced-moti… | SRS | · | ✓ | ✓ | · | · |
@@ -45,14 +43,15 @@
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
 
-### CODE (2)
+### CODE (3)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
 | `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | ✓ | · |
+| `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 
-### TEST (515)
+### TEST (517)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -248,6 +247,7 @@
 | `REQ_F_TRB_004` | No-trade if score below threshold | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_005` | Turbo risk = invested capital only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_006` | Turbo candidate fields required | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_002` | Read endpoints SHALL expose: (a) live state — kill-switch state, curr… | SRS | · | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -428,6 +428,7 @@
 | `REQ_SDD_RPT_001` | `write_report` SHALL refuse to overwrite an existing populated direct… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RPT_002` | `render_trades_csv` row order SHALL be `sorted(trades, key=lambda t:… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_RPT_003` | `manifest.json` SHALL carry exactly the seven keys: `config_hash`, `s… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_RPT_004` | Equity-chart rendering SHALL go through | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_001` | `RegimeSectorBias.table` weights SHALL sum to `1.0 +/- 1e-9` per regi… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_002` | `SectorRotator.evaluate(state, phase)` SHALL short-circuit to `()` wh… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_003` | `SectorTaxonomy.validate(sector)` SHALL return `Err("data:unknown_sec… | SDD | · | ✓ | ✓ | ✓ | ✓ |

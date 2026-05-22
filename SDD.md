@@ -3412,38 +3412,95 @@ def render_trades_csv(trades: tuple[Trade, ...]) -> str:
 ### `analytics/equity_chart.py`
 
 ```python
-def render_equity_png(curve: tuple[EquityPoint, ...]) -> bytes:
-    """matplotlib-driven PNG. The chart is deliberately minimal:
-    one line for the after-tax equity curve, axis labels, a
-    deterministic figure size + DPI for replay determinism."""
-    fig, ax = plt.subplots(figsize=(10, 4), dpi=100)
-    xs = [p.at for p in curve]
-    ys = [float(p.equity_after_tax.amount) for p in curve]
-    ax.plot(xs, ys, label="Equity (after tax)")
-    ax.set_xlabel("Date")
-    ax.set_ylabel(f"Equity ({curve[0].equity_after_tax.currency.value
-                            if curve else 'EUR'})")
-    ax.set_title("trading-bot — equity curve")
-    ax.legend(loc="upper left")
-    fig.tight_layout()
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png")
-    plt.close(fig)
-    return buf.getvalue()
+# CR-020 — Plotly + Kaleido replace matplotlib. Plotly's JS bundle
+# is inlined via include_plotlyjs="inline" so the HTML opens
+# offline with no CDN reference (preserves REQ_SDS_FAS_003 /
+# REQ_NF_WEB2_001 no-Node invariant). Kaleido handles the
+# static-export PNG side at fixed 1000 × 400 px @ 100 DPI.
+
+import plotly.graph_objects as go
 
 
-def render_equity_html(png_bytes: bytes) -> str:
-    """Single-file HTML wrapper. No JS dependencies; base64-embed
-    the PNG so the file opens cleanly when copied off the host."""
-    b64 = base64.b64encode(png_bytes).decode("ascii")
-    return (
-        "<!doctype html>\n"
-        "<html><head><meta charset='utf-8'>"
-        "<title>trading-bot equity curve</title></head>"
-        "<body style='font-family:monospace'>"
-        f"<img src='data:image/png;base64,{b64}' alt='equity curve' />"
-        "</body></html>\n"
+def _build_equity_figure(curve: tuple[EquityPoint, ...]) -> go.Figure:
+    if not curve:
+        fig = go.Figure()
+        fig.add_annotation(
+            text="No equity-curve data — backtest produced zero trades",
+            xref="paper", yref="paper", x=0.5, y=0.5, showarrow=False,
+        )
+    else:
+        xs = [p.at for p in curve]
+        ys = [float(p.equity_after_tax.amount) for p in curve]
+        currency = curve[0].equity_after_tax.currency.value
+        fig = go.Figure(
+            data=[go.Scatter(
+                x=xs, y=ys, name="Equity (after tax)",
+                line=dict(color="#1f77b4"),
+            )]
+        )
+        fig.update_layout(
+            xaxis_title="Date",
+            yaxis_title=f"Equity ({currency})",
+        )
+        fig.update_xaxes(rangeslider_visible=True)  # interactive range selector
+    fig.update_layout(
+        title="trading-bot — equity curve",
+        width=1000, height=400,
+        template="plotly_white",
+        margin=dict(l=60, r=20, t=50, b=40),
     )
+    return fig
+
+
+def render_equity_png(curve: tuple[EquityPoint, ...]) -> bytes:
+    """Static PNG via Plotly's Kaleido backend (CR-020). Fixed
+    dims for replay determinism."""
+    fig = _build_equity_figure(curve)
+    # Kaleido produces deterministic bytes for a pinned Plotly +
+    # Kaleido version. The PNG sha256 is recorded in manifest.json.
+    return fig.to_image(format="png", width=1000, height=400, scale=1)
+
+
+def render_equity_html(curve: tuple[EquityPoint, ...]) -> str:
+    """Self-contained interactive Plotly chart (CR-020).
+
+    The Plotly JS bundle is inlined (include_plotlyjs="inline")
+    so the HTML opens without network access — preserves the
+    no-Node invariant (REQ_SDS_FAS_003 / REQ_NF_WEB2_001). The
+    operator gets pan / zoom / hover / range slider /
+    download-PNG / download-SVG from Plotly's default toolbar.
+
+    Note the signature change from the pre-CR-020 surface
+    (which took png_bytes and base64-embedded them). Call sites
+    in write_report() are updated accordingly.
+    """
+    fig = _build_equity_figure(curve)
+    # full_html=True wraps in <html><body>... so the file opens
+    # standalone; include_plotlyjs="inline" inlines the JS so no
+    # CDN is needed.
+    return fig.to_html(full_html=True, include_plotlyjs="inline")
+
+
+def render_equity_comparison_html(
+    curves: list[tuple[str, tuple[EquityPoint, ...]]]
+) -> str:
+    """CR-019 compare-two-runs panel — overlay two equity curves
+    on a single Plotly figure with the legend toggle. Each entry
+    in ``curves`` is ``(label, points)``."""
+    fig = go.Figure()
+    for label, curve in curves:
+        if not curve:
+            continue
+        xs = [p.at for p in curve]
+        ys = [float(p.equity_after_tax.amount) for p in curve]
+        fig.add_trace(go.Scatter(x=xs, y=ys, name=label, mode="lines"))
+    fig.update_layout(
+        title="trading-bot — backtest comparison",
+        xaxis_title="Date", yaxis_title="Equity (after tax)",
+        width=1000, height=420, template="plotly_white",
+    )
+    fig.update_xaxes(rangeslider_visible=True)
+    return fig.to_html(full_html=True, include_plotlyjs="inline")
 ```
 
 ### `trading_system/cli.py` — argparse dispatcher
@@ -4794,6 +4851,27 @@ pseudo-code; cross-referenced here for the §13 index.)
 (REQ_SDD_RPT_001..003 + REQ_SDD_CLI_001..002 are defined in §11.18
 alongside the pseudo-code; cross-referenced here for the §13 index.)
 
+- **REQ_SDD_RPT_004** — Equity-chart rendering SHALL go through
+  Plotly + Kaleido (CR-020). `render_equity_html(curve)` SHALL
+  return a self-contained interactive Plotly page built via
+  `plotly.graph_objects.Figure.to_html(full_html=True,
+  include_plotlyjs="inline")` — the Plotly JS bundle SHALL be
+  inlined; the HTML SHALL NOT reference any CDN; the file
+  SHALL open in any browser without network access (preserves
+  REQ_SDS_FAS_003 + REQ_NF_WEB2_001 no-Node invariants).
+  `render_equity_png(curve)` SHALL produce a deterministic
+  1000 × 400 px @ 100 DPI PNG via `fig.to_image(format="png",
+  width=1000, height=400, scale=1)` (Kaleido backend). A new
+  `render_equity_comparison_html(curves)` helper SHALL overlay
+  two equity curves on a single Plotly figure with the legend
+  toggle; consumed by the CR-019 backtest "compare two runs"
+  panel. `analytics/report.py`'s import set SHALL be
+  `models / backtesting.result / analytics / notifications.canonical
+  / result / plotly / kaleido / stdlib` (matplotlib removed).
+  AST-audited via the same structural test that anchors
+  `REQ_SDD_RPT_001..003`. *Derives from: REQ_F_RPT_001,
+  REQ_NF_RPT_001, REQ_SDS_FAS_003.* *V: T, I*
+
 ### 13.26 Monte Carlo simulation — `REQ_SDD_MCS` (CR-007)
 
 - **REQ_SDD_MCS_001** — `backtesting/monte_carlo/` SHALL import from `backtesting.engine`, `backtesting.result`, `regime`, `data`, and `result` only. It SHALL NOT import `risk`, `execution`, `safety`, `strategy_lab`, `portfolio_manager`, `accounts`, `notifications`, or `webui`. A structural AST audit at `tests/backtesting/monte_carlo/test_structural.py` SHALL fail if the import set grows. *Derives from: REQ_SDS_MCS_001, REQ_SDS_ARC_001.* *V: T, I*
@@ -4920,3 +4998,4 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-16 | Laurent Fazio  | wiki against `958e63c`     | Re-approved (CR-007 Phase 3 — design-only, code Phase 6/7: §11.16 added — `backtesting/monte_carlo/` pseudo-code: `MCConfig` frozen dataclass with `RNGSeed` NewType + `n_paths ∈ [100, 100_000]` invariant + `mc:config_mismatch:<field>` generator/field cross-check + `GBMParams` (sigma >= 0); `MCGenerator` Protocol single-method surface (`generate(historical_bars, *, seed, n_steps) -> Result`); closed v1 generator set — `BlockBootstrapGenerator` (i.i.d. fixed-length-block resampling), `GBMGenerator` (closed-form one-step Normal transition), `RegimeStitchedGenerator` (per-regime sub-blocks using CR-013 detector labels); `MonteCarloRunner` (per-path seeding via `seed_for_path(seed, i) = sha256(seed||i)[:8]`; composes injected `backtest_factory`; never modifies engine.py); `MonteCarloResult` frozen with closed quintile keyset `{0.05, 0.25, 0.50, 0.75, 0.95}` + monotonicity invariant — `mc:percentile_invariant:<field>:<reason>` panic on violation; categorised `MonteCarloError` set. Meta-loop hook in `strategy_lab/loop_controller.py` rejects candidates whose 5th-percentile drawdown exceeds the phase-floor cap. CR-008 archive slot `MonteCarloResultRepository` keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New design rules in §13.26: `REQ_SDD_MCS_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / etc), `REQ_SDD_MCS_002` (no `engine.py` redeclaration; backtest_factory injection + grep audit), `REQ_SDD_MCS_003` (per-path seed formula `sha256(seed||index)[:8]`; per-path `random.Random` + no other RNG source; determinism test), `REQ_SDD_MCS_004` (`mc:percentile_invariant:<field>:<reason>` panic on key-set or monotonicity violation), `REQ_SDD_MCS_005` (`MCConfig.__post_init__` closed validator set + `mc:config_mismatch:<field>` Err categories), `REQ_SDD_MCS_006` (`MonteCarloResultRepository` archive key + canonical-JSON `config_hash` matching `BacktestResultRepository` pattern). SRS-level REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004. SDD gate to Test Plan reopens for the Monte-Carlo cascade only. |
 | 2026-05-18 | Laurent Fazio  | wiki against `32bf641`     | Re-approved (CR-018 Phase 3 — WhatsApp → Slack: §11.8 pseudo-code swap. `channels/whatsapp.py` block replaced with `channels/slack.py` — `SlackNotificationChannel(webhook_url_env)` constructor takes the env-var name for the Slack incoming-webhook URL (default `TRADING_BOT_SLACK_WEBHOOK_URL`); the URL is read lazily so it never appears in logs (REQ_NF_NOT_003 / REQ_SDD_NOT_007 invariants preserved). Per-payload Block Kit layouts will be locked in the implementation slice (CR-001 Phase B) — same determinism contract as the canonical-JSON body. REQ_SDD_NOT_007 text amendment: drops the WhatsApp-specific `phone_id` / `recipients` fields; Slack channel takes a single env-var name. REQ_SDD_NOT_001..006 + REQ_SDD_NOT_008 unchanged. SDD gate to Test Plan reopens for the CR-018 amendment only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-019 SDS commit | Re-approved (CR-019 Phase 3 — operator-grade webapp + paper-trading runtime: §11.20 added with pseudo-code for the HTMX-fragment Protocol (REQ_SDD_WEB2_001 — every view route accepts `fragment: bool = False`), the onboarding wizard 3-step state machine with `wizard-state` signed cookie (REQ_SDD_WEB2_002), the `PaperTradingSession` + `PaperTradingRuntime` + `RuntimeRegistry` class layout composing `LocalBrokerAdapter` + `YFinanceMarketDataProvider` + `Backtest` engine + CR-008 `PortfolioRepository` (REQ_SDD_WEB2_003), the yfinance graceful-degradation path emitting `KillSwitchEvent(severity="DEGRADE")` + cached-only banner (REQ_SDD_WEB2_004), session resume on `default_app()` boot via `RuntimeRegistry.resume_from_persistence()` reading `paper-*`-prefixed account_ids (REQ_SDD_WEB2_005), the WCAG 2.1 contrast-ratio audit at `tests/webapp/test_accessibility.py` with closed `AUDITED_PAIRS` dict (REQ_SDD_WEB2_006), the 30-LOC inline JS focus-trap helper mounted on `htmx:afterSwap` for `role="dialog"` fragments (REQ_SDD_WEB2_007), the `prefers-reduced-motion` CSS block + `hx-trigger="sse:live-state"` swap from polling under the `Sec-CH-Prefers-Reduced-Motion` client hint (REQ_SDD_WEB2_008), the `aria-label`-on-every-badge audit (REQ_SDD_WEB2_009), and the `InboxChannel` ring-buffer at `app.state.notification_inbox: deque[maxlen=100]` populated through the CR-001 fanout side-channel (REQ_SDD_WEB2_010). New design rules in §13.30 — `REQ_SDD_WEB2_001..010` codify the discipline; every rule cites its SRS / SDS anchor. SRS REQs covered: REQ_F_WEB2_001..010, REQ_NF_WEB2_001..005, REQ_F_PAP_001..005, REQ_SDS_WEB2_001..004. SDD gate to Test Plan reopens for the CR-019 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-22 | Laurent Fazio  | wiki against the CR-020 SDS commit | Re-approved (CR-020 amendment — matplotlib → Plotly + Kaleido): §11.18 pseudo-code amended in-place (the `render_equity_png` + `render_equity_html` helpers now route through `plotly.graph_objects.Figure.to_image(format="png", ...)` for the static PNG and `Figure.to_html(full_html=True, include_plotlyjs="inline")` for the interactive HTML — no CDN reference; the no-Node invariant preserved). New `render_equity_comparison_html(curves)` helper overlays two equity curves on a single Plotly figure with a legend toggle for the CR-019 backtest "compare two runs" panel. §13.28 gains a new design rule `REQ_SDD_RPT_004` codifying the Plotly + Kaleido pipeline: deterministic 1000 × 400 PNG dims, inlined Plotly JS in the HTML, and the swapped `analytics/report.py` import set (matplotlib → plotly + kaleido). The five-file bundle shape is unchanged. SDD gate to Test Plan reopens for the CR-020 amendment only — all prior groups remain at their previously-approved revisions. |

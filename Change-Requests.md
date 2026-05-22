@@ -3584,6 +3584,272 @@ fits the new reality.
 
 ---
 
+## CR-019 — Operator-grade webapp (paper trading + backtest + future live trading)
+
+*Status:* Proposed
+*Proposed:* 2026-05-22 by Laurent
+*Last update:* 2026-05-22
+*Related approved REQs:* REQ_F_FAS_001..007 (CR-017 FastAPI
+webapp, Done), REQ_F_WEB_001..010 (CR-004 stdlib webui, Done),
+REQ_F_BRK_001..005 (broker adapter), REQ_F_DAT_001..010 (CR-009
+yfinance), REQ_O_001..004 (operator UX), REQ_F_BCT_001..009
+(backtest engine), REQ_F_TAX_001..006 (tax engine).
+*Tentative new REQ ids (pending acceptance):* `REQ_F_WEB2_001..NNN`
+(operator-grade webapp surface), `REQ_NF_WEB2_001..NNN`
+(usability + accessibility), `REQ_F_PAP_001..NNN` (paper-trading
+runtime against yfinance), `REQ_SDS_WEB2_001..NNN`,
+`REQ_SDD_WEB2_001..NNN`. Final numbering set in the SRS amendment.
+
+### Motivation
+
+CR-017 shipped a polished but minimal HTMX dashboard: a single
+account, a live-state widget, a backtest submission form, a
+job-status page. It's enough to demonstrate the architecture
+but well short of the operator's actual workflow needs.
+
+The trading-bot's lifecycle is now through Phase 7 — the engine,
+the persistence layer, the strategies, the kill switch, the tax
+math, the FX hedger, the risk-parity ensemble, the regime
+detector, and the multi-account aggregate ALL ship and pass
+their drills. None of that capability is reachable from the
+browser. An operator running the trading-bot today either has
+to write a wiring script (per the Quickstart Step 5 pattern) or
+shell into the container.
+
+CR-019 closes that gap by designing a real operator webapp that
+makes every shipped feature accessible from the browser, with
+usability and accessibility as first-class design constraints
+(not afterthoughts).
+
+The CR is staged so the operator can use the webapp WITHOUT a
+broker contract — **the first step is paper trading + backtests
+against yfinance**. Live trading is a later step gated on
+broker-adapter selection (REQ_F_BRK_003 family) + a separate
+amendment.
+
+### Scope
+
+**Step 1 (this CR's load-bearing slice) — paper trading +
+backtests + yfinance.** Everything below SHALL be reachable
+from the operator dashboard without writing a wiring script:
+
+- **Onboarding wizard.** First-boot flow: pick starting capital;
+  pick a universe (CR-016 ships two presets — `eu-dividend-starter`
+  + `cac40` subset); pick a date range; pick a strategy (`CoreStrategy`
+  vs `TacticalStrategy` vs `EnsembleStrategy`). Defaults shipped
+  end-to-end so the operator can land a paper-trading session
+  inside 60 seconds.
+- **Paper-trading mode.** A dedicated runtime mode (NOT a new
+  `BrokerAdapter`; the existing `LocalBrokerAdapter` already
+  simulates fills + fees + slippage — the paper mode wraps it
+  with the live `MarketDataProvider`). Operator picks `paper |
+  backtest | live` from a single mode-switch on the dashboard;
+  `live` stays disabled / "broker not configured" until the
+  separate live-trading CR lands. Paper mode reads bars from the
+  CR-009 yfinance adapter (cached); the operator sees the same
+  charts they'd see in live mode without putting real money at
+  risk. Persistence keeps the paper-session ledger separate
+  from any future live-session ledger via the existing
+  account_id discipline (CR-006).
+- **Live-state dashboard expansion.** Beyond the current
+  `LiveStateResponse` (KS state / phase / open positions /
+  equity), the dashboard SHALL surface: per-strategy P&L
+  attribution (`portfolio.attribution()`), the regime detector's
+  current label + last transition (REQ_F_RGM_005 family), the
+  drawdown gauge against the per-phase cap (REQ_F_CAP_011), the
+  open hedge positions from the FX ledger (CR-011), the open
+  structured-product positions, the safety-snapshot timeline
+  (last 10 audit rows), the operator-token expiration.
+- **Backtest workflow.** The current `POST /api/backtests` +
+  job-detail SSE page already exists. CR-019 extends it with:
+  inline universe + strategy selectors (no JSON pasting), a
+  "rerun with these settings" button, a "compare two runs"
+  side-by-side report view, a saved-archive list with the
+  CR-008 `BacktestResultRepository` as the source of truth.
+- **Reports surface.** The operator pulls the 5-file MVP-4 report
+  bundle (`trades.csv` + `equity-curve.html` + `equity-curve.png`
+  + `summary.json` + `manifest.json`) from any completed
+  backtest with one click; the dashboard renders the equity
+  curve inline + offers a download.
+- **Strategy registry.** Browse + filter the strategies in the
+  CR-002 hypothesis library; mark validated / promoted with the
+  operator-token gate (REQ_F_NOT_005 family); see the
+  improvement-report history per strategy.
+- **Operator controls.** A first-class kill-switch panel with
+  the documented recovery flow (Operations.md §4): see the
+  current KS state, the last trigger, the audit timeline; for
+  a KILL state, walk the operator through the recovery
+  conditions (REQ_S_KS_009) + paste the recovery token.
+- **Multi-account view (CR-006).** When `config/accounts.yaml`
+  declares ≥ 2 accounts the dashboard surfaces a per-account
+  switcher + the household drawdown indicator (CR-006 Phase B).
+- **Notifications panel.** A small inbox in the dashboard for
+  AnomalyAlert / Summary events (CR-001) so the operator
+  doesn't need Slack open to see what the bot just emitted.
+
+**Step 2 (separate amendment, not part of CR-019) — live
+trading.** Gated on broker-adapter selection (REQ_F_BRK_003).
+The webapp's `mode = live` panel currently shows "broker not
+configured"; the live-trading amendment wires a chosen broker
+through the same screens the paper-trading flow uses.
+
+**Non-goals (this CR).**
+
+- No SPA bundle; no Node toolchain (preserves REQ_SDS_FAS_003 /
+  REQ_SDD_FAS_003). HTMX + Jinja2 + the existing
+  hand-rolled `static/app.css` design system stay as the
+  rendering layer.
+- No new persistence schema (CR-008's migrations cover every
+  feature the operator surfaces); read-only views layered on
+  top of existing repositories.
+- No new market-data source; CR-009 yfinance is the v1 paper-
+  trading bar feed.
+- No live-broker adapter. That's the next amendment.
+
+### Affected artifacts
+
+- **SRS** — new functional REQs:
+  - **Web2 / operator-grade UX surface** (REQ_F_WEB2_001..):
+    onboarding wizard; mode-switch (paper / backtest / live);
+    per-strategy attribution panel; regime + drawdown gauges;
+    hedge-position panel; SP-position panel; safety-timeline
+    panel; backtest comparison view; strategy-registry browse +
+    promote; kill-switch recovery wizard; multi-account
+    switcher; notifications inbox.
+  - **Paper-trading runtime** (REQ_F_PAP_001..): mode wrapper
+    around `LocalBrokerAdapter` + live `MarketDataProvider`;
+    separate `account_id` namespace via CR-006 discipline;
+    session-resume across webapp restarts (uses CR-008's
+    portfolio repository).
+- **SDS** — module-level surface:
+  - Extended `webapp/routers/views/` with one router per panel
+    (dashboard / onboarding / backtests / reports / strategies /
+    operator / accounts / notifications).
+  - New `webapp/state/PaperTradingRuntime` (Protocol + concrete
+    impl) wrapping the existing `BrokerAdapter` + `MarketDataProvider`
+    pair into a tick-driven runtime the dashboard subscribes to.
+  - Existing CR-017 building blocks (auth, sessions, SSE, job
+    queue, RuntimeStateBag) consumed; no new auth mechanism.
+  - Operator-token-gated mutation routes mirror the existing
+    promotion-gate shape (REQ_F_WEB_004 family).
+- **SDD** — algorithm + interface specs:
+  - HTMX-fragment Protocol per panel: every view exposes
+    `?fragment=1` for in-page swapping; full page render is
+    `?fragment=0` (default).
+  - Universe + strategy + range selectors are typed `<select>`
+    drop-downs sourced from the existing config + registry
+    (CR-016 universes, CR-002 registry); no JSON pasting.
+  - Saved backtest archive uses `BacktestResultRepository`'s
+    `(config_hash, seed, start, end)` lookup tuple; the
+    side-by-side report view diffs two `BacktestResult`s.
+  - Paper-trading tick stream: SSE channel that mirrors the
+    Phase B `live-state` channel; the runtime pushes one
+    snapshot per bar.
+  - Keyboard accessibility — every interactive control SHALL
+    be reachable via Tab; modal dialogs trap focus; status
+    badges have `aria-label`s; `prefers-reduced-motion` media
+    query disables the auto-refresh polling.
+  - Color contrast — design-system palette SHALL meet WCAG AA
+    (4.5:1 on body text, 3:1 on large text + non-text status
+    badges). Audit via a small contrast-ratio test in
+    `tests/webapp/test_accessibility.py`.
+- **Test Plan** — new TC families:
+  - `TC_WEB2_*` — every new panel renders without JS errors;
+    every form submits via HTMX fragment swap; every
+    operator-token-gated mutation returns the categorised Err
+    on a bad token.
+  - `TC_PAP_*` — paper-trading session starts, ingests N bars,
+    persists the equity curve, resumes cleanly after webapp
+    restart.
+  - `TC_ACC_WEB2_*` — multi-account switcher honours the
+    REQ_F_ACC_004 per-account scoping.
+  - `TC_KS_WEB2_*` — kill-switch recovery wizard refuses to
+    submit when any RecoveryConditions box is unchecked.
+  - Accessibility audit — `aria-label` presence on every status
+    badge; contrast ratio on every color combination in
+    `static/app.css`.
+- **Code modules:**
+  - `trading_system/webapp/routers/views/` — new files per
+    panel (onboarding.py, paper_trading.py, reports.py,
+    strategies.py, operator.py, accounts.py, notifications.py;
+    expanded dashboard.py + jobs.py).
+  - `trading_system/webapp/runtimes/paper_trading.py` — the
+    runtime wrapper.
+  - `trading_system/webapp/templates/` — one Jinja2 partial per
+    panel + a refreshed `dashboard.html`.
+  - `trading_system/webapp/static/app.css` — accessibility
+    pass (contrast audit, focus rings, reduced-motion).
+
+### Open questions
+
+1. **Should the operator manage multiple paper-trading sessions
+   in parallel?** v1 says no: one paper session per account_id
+   at a time. The dashboard can switch between SAVED paper
+   sessions (each persisted under a distinct CR-008 portfolio
+   row) but only one is "live ticking" at any moment. Allowing
+   parallel paper sessions is a Phase-2 follow-up.
+2. **Backtest comparison: byte-exact diff or chart overlay?**
+   v1 ships chart overlay (two equity curves on the same PNG)
+   + a small KPI table (final equity, # trades, Sharpe, max
+   drawdown). Per-trade diff against the CR-016 `trades.csv` is
+   a Phase-2 follow-up.
+3. **Operator-token TTL strategy in the recovery wizard.**
+   Mint a short-TTL token per recovery attempt (low blast
+   radius if leaked) or reuse the dashboard's household token?
+   v1 mints a per-attempt token; the wizard's "next" button
+   triggers a fresh `tools/issue_operator_token.py --account
+   recovery --ttl 600` invocation.
+4. **Where does the universe-editor live?** v1 ships the two
+   built-in universes (REQ_F_UNI_001 family in CR-016). Custom
+   universes (operator picks instruments from a list) are a
+   Phase-2 follow-up; CR-019 SHALL NOT block on this.
+5. **Yahoo Finance terms-of-service for paper-trading.** CR-009
+   already documents the cache-as-system-of-record discipline
+   (REQ_NF_DAT_001). For paper-trading we're polling live; the
+   webapp SHALL respect Yahoo's documented rate limits + cache
+   every fetched bar. If Yahoo blocks the IP, paper mode
+   gracefully degrades to cached-only with an operator banner.
+6. **Live mode in the UI.** Currently disabled; the live-trading
+   amendment wires the broker. Should the disabled-live-mode
+   button surface "coming soon" or hide entirely? v1 shows it
+   disabled + tooltipped — the operator knows it's an
+   intentional staging.
+
+### Notes / discussion
+
+(2026-05-22, Laurent) Requested a real operator-grade webapp
+with paper trading + backtest as the first step. The
+yfinance feed is the obvious paper-trading data source given
+CR-009 is already shipped and the lifecycle for it is closed.
+The webapp staging (paper first, live later) matches the broker
+selection discipline in REQ_F_BRK_003 — the lifecycle SHALL NOT
+commit to a live broker until one is chosen + cascaded through
+its own SRS amendment.
+
+The "usability and easiness in mind" framing means the CR is
+fundamentally about REDUCING the steps between intent and
+result:
+
+- the operator SHOULD NOT need to mint a token from a CLI tool
+  in a separate terminal,
+- SHOULD NOT need to write a wiring script,
+- SHOULD NOT need to know what an `account_id` is on first use,
+- SHOULD NOT need to read the Quickstart to start a backtest.
+
+The wizard + defaults absorb all of that for the first-boot
+case; advanced operators still have the existing CLI surface
+(`trading-bot backtest ...`) and the JSON API for tooling.
+
+Once accepted, CR-019 opens a multi-cascade slice that's
+larger than any single prior CR. Suggest staging the
+implementation as: (a) onboarding + paper-trading runtime,
+(b) dashboard panels + backtest workflow, (c) strategy
+registry + operator controls + multi-account, (d) accessibility
+audit + final polish. Each (a)-(d) goes through its own
+SRS-amendment row per `REQ_NF_LIF_002`.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

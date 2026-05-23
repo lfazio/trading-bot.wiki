@@ -6,8 +6,8 @@
 
 **Total requirements:** 543
 
-- **Reached TEST:** 531 / 543 (97%)
-- **Reached CODE:** 532 / 543 (97%)
+- **Reached TEST:** 534 / 543 (98%)
+- **Reached CODE:** 534 / 543 (98%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,7 +15,7 @@
 
 ## Requirements by Status
 
-### TP (11)
+### TP (9)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -23,21 +23,13 @@
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_NF_WEB2_004` | Polling and animation surfaces SHALL honour the `prefers-reduced-moti… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_WEB2_005` | `RuntimeRegistry.resume_from_persistence()` SHALL be called from `def… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_WEB2_008` | `static/app.css` SHALL declare a `@media (prefers-reduced-motion: red… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB2_001` | The CR-019 view-router expansion SHALL sit under `trading_system/weba… | SDS | ✓ | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | · |
 
-### CODE (1)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | ✓ | · |
-
-### TEST (531)
+### TEST (534)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -277,6 +269,7 @@
 | `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB2_002` | Every color combination in `static/app.css` SHALL meet WCAG 2.1 AA co… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_NF_WEB2_003` | Every interactive control SHALL be reachable via keyboard navigation;… | SRS | · | ✓ | ✓ | · | ✓ |
+| `REQ_NF_WEB2_004` | Polling and animation surfaces SHALL honour the `prefers-reduced-moti… | SRS | · | ✓ | ✓ | · | ✓ |
 | `REQ_NF_WEB2_005` | Every status badge in the dashboard (KS state, mode indicator, run st… | SRS | · | ✓ | ✓ | · | ✓ |
 | `REQ_NF_WEB_001` | The trade-execution critical path SHALL NOT depend on `webui/`. If th… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB_002` | Read-response determinism: for fixed `(account_id, as_of)` query para… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -446,6 +439,8 @@
 | `REQ_SDD_WEB2_003` | The paper-trading runtime SHALL ship three top-level classes — `Paper… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_004` | yfinance fetch failure (`data:upstream_blocked` / `network:timeout`)… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_006` | A test under `tests/webapp/test_accessibility.py` SHALL compute the W… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_WEB2_007` | Modal dialogs (onboarding wizard, recovery wizard, compare-runs overl… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB2_008` | `static/app.css` SHALL declare a `@media (prefers-reduced-motion: red… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_WEB2_009` | Every status badge in the dashboard chrome SHALL carry an `aria-label… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_WEB2_010` | The webapp SHALL register an `InboxChannel` (satisfying the CR-001 `N… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB_001` | `webui/api.py` SHALL host the HTTP server using a stdlib backend (`ws… | SDD | · | ✓ | ✓ | ✓ | ✓ |

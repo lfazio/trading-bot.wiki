@@ -6,8 +6,8 @@
 
 **Total requirements:** 543
 
-- **Reached TEST:** 541 / 543 (99%)
-- **Reached CODE:** 541 / 543 (99%)
+- **Reached TEST:** 543 / 543 (100%)
+- **Reached CODE:** 543 / 543 (100%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,14 +15,7 @@
 
 ## Requirements by Status
 
-### TP (2)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
-
-### TEST (541)
+### TEST (543)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -432,6 +425,7 @@
 | `REQ_SDD_TYP_002` | Domain identifiers (`OrderId`, `TradeId`, `InstrumentId`, `StrategyId… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TYP_003` | Enumerations (`Currency`, `Side`, `OrderType`, `OrderStatus`, `Phase`… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TYP_004` | `AllocationBucket` SHALL be a `StrEnum` with the five values `STOCK /… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_002` | The onboarding wizard SHALL be a 3-step linear flow with server-rende… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_003` | The paper-trading runtime SHALL ship three top-level classes — `Paper… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_WEB2_004` | yfinance fetch failure (`data:upstream_blocked` / `network:timeout`)… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -532,6 +526,7 @@
 | `REQ_SDS_SCT_002` | The phase engine SHALL be the single authority that activates the rot… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_SCT_003` | Holding-period and rotation-cap state SHALL live on the rotator's fro… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB2_001` | The CR-019 view-router expansion SHALL sit under `trading_system/weba… | SDS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | ✓ |
 | `REQ_SDS_WEB2_004` | The paper-trading runtime SHALL ship three top-level types under `tra… | SDS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

@@ -6,8 +6,8 @@
 
 **Total requirements:** 543
 
-- **Reached TEST:** 539 / 543 (99%)
-- **Reached CODE:** 539 / 543 (99%)
+- **Reached TEST:** 540 / 543 (99%)
+- **Reached CODE:** 540 / 543 (99%)
 - **Reached TP:** 543 / 543 (100%)
 - **Reached SDD:** 543 / 543 (100%)
 - **Reached SDS:** 543 / 543 (100%)
@@ -15,16 +15,15 @@
 
 ## Requirements by Status
 
-### TP (4)
+### TP (3)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | · | · |
 | `REQ_SDD_WEB2_001` | Every view route under `webapp/routers/views/` SHALL accept a `fragme… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | · | · |
 
-### TEST (539)
+### TEST (540)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -226,6 +225,7 @@
 | `REQ_F_WEB2_003` | A dedicated **paper-trading panel** SHALL surface the live equity cur… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_004` | The **backtest workflow panel** SHALL provide inline universe + strat… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_005` | The **reports panel** SHALL pull the CR-016 MVP-4 5-file bundle (`tra… | SRS | ✓ | · | ✓ | ✓ | ✓ |
+| `REQ_F_WEB2_006` | The **strategy registry panel** SHALL browse the CR-002 hypothesis li… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | ✓ |

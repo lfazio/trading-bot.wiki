@@ -221,7 +221,7 @@
 | `REQ_F_WEB2_007` | The **kill-switch recovery wizard** SHALL walk the operator through t… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_008` | When `config/accounts.yaml` declares ≥ 2 accounts the dashboard SHALL… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB2_009` | A **notifications inbox** SHALL surface `AnomalyAlert` and `Summary`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | · | ✓ |
+| `REQ_F_WEB2_010` | The **expanded live-state dashboard** SHALL surface, in addition to t… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_001` | The system SHALL expose a `webui/` HTTP API serving JSON over HTTPS.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_002` | Read endpoints SHALL expose: (a) live state — kill-switch state, curr… | SRS | · | · | ✓ | ✓ | ✓ |
 | `REQ_F_WEB_003` | A backtest-invocation endpoint SHALL enqueue an offline backtest run… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |

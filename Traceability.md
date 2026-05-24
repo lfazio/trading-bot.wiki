@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 543
+**Total requirements:** 547
 
-- **Reached TEST:** 543 / 543 (100%)
-- **Reached CODE:** 543 / 543 (100%)
-- **Reached TP:** 543 / 543 (100%)
-- **Reached SDD:** 543 / 543 (100%)
-- **Reached SDS:** 543 / 543 (100%)
-- **Reached SRS:** 543 / 543 (100%)
+- **Reached TEST:** 547 / 547 (100%)
+- **Reached CODE:** 547 / 547 (100%)
+- **Reached TP:** 547 / 547 (100%)
+- **Reached SDD:** 547 / 547 (100%)
+- **Reached SDS:** 547 / 547 (100%)
+- **Reached SRS:** 547 / 547 (100%)
 
 ## Requirements by Status
 
-### TEST (543)
+### TEST (547)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -134,6 +134,7 @@
 | `REQ_F_PAP_003` | Paper-trading sessions SHALL persist their equity curve + open positi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_004` | Paper-trading sessions SHALL use a separate `account_id` namespace (C… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_005` | Only one paper-trading session per `account_id` SHALL be in the "live… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_010` | **CR-022 (2026-05-23).** After the backfill queue drains, the paper-t… | SRS | · | ✓ | ✓ | · | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_002` | The persistence layer SHALL expose one repository per aggregate root:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_003` | Writes SHALL be wrapped in explicit transactions (`BEGIN ... COMMIT`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -235,6 +236,7 @@
 | `REQ_NF_ACC_001` | Single-account deployments SHALL be 100% backwards-compatible: the ex… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_AUD_001` | Snapshot on KS event | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_DAT_001` | Once a `(symbol, timeframe, start, end)` tuple is cached by the histo… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_DAT_004` | **CR-021 (2026-05-23).** The bars returned by `REQ_SDD_DAT_014`'s env… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_NF_DET_001` | Deterministic backtest engine | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FAS_001` | Every `REQ_NF_WEB_*` invariant SHALL hold under the FastAPI surface i… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FAS_002` | The CR-017 container image SHALL be **reproducible**: same `Dockerfil… | SRS | ✓ | ✓ | ✓ | · | ✓ |
@@ -325,6 +327,8 @@
 | `REQ_SDD_DAT_011` | `data/yfinance/symbols.yahoo_symbol_for(instr)` SHALL map an `Instrum… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_DAT_012` | Adapter error categories SHALL be the closed set `{data:cache_miss_of… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_DAT_013` | `YFinanceMarketDataProvider.latest(instr)` SHALL NOT open a network c… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_DAT_014` | **CR-021 (2026-05-23).** `YFinanceCache.get_bars(key)` SHALL perform… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_DAT_015` | **CR-022 (2026-05-23).** `YFinanceMarketDataProvider.fetch_live_bars(… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_ERR_001` | Validation failures at type construction SHALL raise `ValueError`; al… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_002` | `BrokerAdapter` and `MarketDataProvider` errors SHALL be mapped to `R… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_003` | Any internal inconsistency in `risk/` (e.g., contradictory verdicts o… | SDD | · | ✓ | ✓ | ✓ | ✓ |

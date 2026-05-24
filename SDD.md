@@ -314,8 +314,28 @@ class CacheKey:                                    # REQ_SDD_DAT_010
 
 class YFinanceCache:                               # REQ_SDS_DAT_002
     """Filesystem-backed JSON Lines store. v1 backend; CR-008
-    (persistence) migrates to SQLite when In-Progress."""
-    def get_bars(self, key: CacheKey) -> Option[list[Bar]]: ...
+    (persistence) migrates to SQLite when In-Progress.
+
+    CR-021 (2026-05-23): get_bars is two-pass.
+    REQ_SDD_DAT_014 / REQ_NF_DAT_004 — exact-key first, then
+    envelope scan; sliced read SHALL be byte-equal to an exact-key
+    recorder run."""
+    def get_bars(self, key: CacheKey) -> Option[list[Bar]]:
+        # 1) Exact-key fast path.
+        if path_for(key).exists():
+            return Some(read_bars(path_for(key)))
+        # 2) Envelope scan — REQ_SDD_DAT_014.
+        candidates = []
+        for path in symbol_tf_dir(key).glob("*_bars.jsonl"):
+            window = parse_filename_window(path.name)
+            if window and window[0] <= key.start and window[1] >= key.end:
+                candidates.append((window[1] - window[0], path))
+        candidates.sort(reverse=True)         # widest envelope wins
+        for _, path in candidates:
+            bars = read_bars(path)
+            return Some([b for b in bars if key.start <= b.at <= key.end])
+        return Nothing()
+
     def put_bars(self, key: CacheKey, bars: list[Bar]) -> Result[None, str]: ...
     def get_dividends(self, symbol: str, year: int) -> Option[list[Dividend]]: ...
     def put_dividends(self, symbol: str, year: int,
@@ -406,6 +426,27 @@ class YFinanceMarketDataProvider:
     def fundamentals(self, instr) -> Result[Fundamentals, str]:
         # REQ_F_DAT_010 — fundamentals NOT sourced from yfinance.
         return Err("data:not_supported:fundamentals_via_yfinance")
+
+    def fetch_live_bars(self, instr, tf, start, end) -> Result[list[Bar], str]:
+        # CR-022 / REQ_SDD_DAT_015 — paper-trading live-poll path.
+        # Bypasses the CR-021 envelope cache; calls the network on
+        # allow_network=True. Falls back to the envelope cache on
+        # network failure or allow_network=False so the paper
+        # runtime's REQ_F_PAP_002 degradation path keeps working.
+        symbol = yahoo_symbol_for(instr)
+        key = CacheKey(symbol, tf.value, start, end)
+        if not self.allow_network:
+            match self.cache.get_bars(key):
+                case Some(bars): return Ok(bars)
+                case Nothing():  return Err(f"data:cache_miss_offline:{symbol}")
+        net = _download_bars(instr, tf, start, end, key, symbol)
+        if isinstance(net, Ok):
+            self._latest_cache.pop(symbol, None)
+            return net
+        # Network failed; serve from cache when possible.
+        match self.cache.get_bars(key):
+            case Some(bars) if bars: return Ok(bars)
+            case _:                  return net
 ```
 
 Error categories (`REQ_SDD_DAT_012`):
@@ -4725,6 +4766,9 @@ specified, and the test plan SHALL verify each.
 - **REQ_SDD_DAT_011** — `data/yfinance/symbols.yahoo_symbol_for(instr)` SHALL map an `Instrument` to its Yahoo suffix using its `exchange` field; coverage SHALL include at minimum AS / PA / DE / L (Euronext, Deutsche Börse, LSE) and bare symbols for US listings; an unknown exchange SHALL return `Err("data:unknown_exchange:<exchange>")` from any caller, never silently substitute. *Derives from: REQ_F_DAT_002.* *V: T*
 - **REQ_SDD_DAT_012** — Adapter error categories SHALL be the closed set `{data:cache_miss_offline, data:not_found, data:rate_limited, data:network, data:cache_corrupt, data:unknown_exchange, data:not_supported}` — each prefixed with `data:`; transient categories (`data:rate_limited`, `data:network`) SHALL be retried with exponential backoff up to 3 attempts inside the network-call boundary, mirroring `REQ_SDD_ERR_005`. *Derives from: REQ_F_DAT_001, REQ_SDD_ERR_002, REQ_SDD_ERR_005.* *V: T*
 - **REQ_SDD_DAT_013** — `YFinanceMarketDataProvider.latest(instr)` SHALL NOT open a network connection regardless of `allow_network`; it SHALL return the most recent bar already in the cache for the instrument's most-recent cached range, or `Err("data:not_found:...")` if none exists. Callers driving backtests SHOULD prefer `bars(...)` over `latest(...)`. *Derives from: REQ_F_DAT_005, REQ_F_DAT_006, REQ_NF_DAT_001.* *V: T*
+- **REQ_SDD_DAT_014** — **CR-021 (2026-05-23).** `YFinanceCache.get_bars(key)` SHALL perform a two-pass lookup: (1) the exact-key path returns the file at `<root>/<symbol>/<timeframe>/<CacheKey.filename()>` when it exists; (2) on miss it SHALL scan `<root>/<symbol>/<timeframe>/*_bars.jsonl`, parse each filename's `(file_start, file_end)`, and serve the request from any cached file whose stored window envelopes `[key.start, key.end]` after slicing to `key.start <= bar.at <= key.end`. The widest enveloping file SHALL win when several candidates match. Corrupted files SHALL be skipped silently and the next candidate tried. *Derives from: REQ_F_DAT_005, REQ_SDD_DAT_010.* *V: T*
+- **REQ_NF_DAT_004** — **CR-021 (2026-05-23).** The bars returned by `REQ_SDD_DAT_014`'s envelope path SHALL be bit-identical (same Bar values, same order) to what an exact-key recorder run for `[key.start, key.end]` would have produced. The slice predicate SHALL be inclusive on both endpoints. *Derives from: REQ_NF_DAT_001, REQ_SDD_DAT_014.* *V: T*
+- **REQ_SDD_DAT_015** — **CR-022 (2026-05-23).** `YFinanceMarketDataProvider.fetch_live_bars(instr, tf, start, end)` SHALL bypass the cache lookup and call the network when `allow_network=True`, persisting the downloaded bars to the cache before returning. On network failure (`data:network:*` / `data:rate_limited:*`) it SHALL fall back to `YFinanceCache.get_bars(key)` (which includes the `REQ_SDD_DAT_014` envelope search) so the paper runtime's `REQ_F_PAP_002` graceful-degradation path keeps working. When `allow_network=False` it SHALL skip the network attempt entirely and serve from cache or return `data:cache_miss_offline:<symbol>`. The backtest path SHALL continue to call `bars(...)` (cache-first) so `REQ_NF_DAT_001` replay determinism is unaffected. *Derives from: REQ_F_PAP_002, REQ_F_PAP_010, REQ_F_DAT_005, REQ_F_DAT_006.* *V: T*
 
 ### 13.14 Additional API contracts — `REQ_SDD_API` (continued)
 
@@ -4998,4 +5042,5 @@ requirements are appended (never renumbered) and re-approved.
 | 2026-05-16 | Laurent Fazio  | wiki against `958e63c`     | Re-approved (CR-007 Phase 3 — design-only, code Phase 6/7: §11.16 added — `backtesting/monte_carlo/` pseudo-code: `MCConfig` frozen dataclass with `RNGSeed` NewType + `n_paths ∈ [100, 100_000]` invariant + `mc:config_mismatch:<field>` generator/field cross-check + `GBMParams` (sigma >= 0); `MCGenerator` Protocol single-method surface (`generate(historical_bars, *, seed, n_steps) -> Result`); closed v1 generator set — `BlockBootstrapGenerator` (i.i.d. fixed-length-block resampling), `GBMGenerator` (closed-form one-step Normal transition), `RegimeStitchedGenerator` (per-regime sub-blocks using CR-013 detector labels); `MonteCarloRunner` (per-path seeding via `seed_for_path(seed, i) = sha256(seed||i)[:8]`; composes injected `backtest_factory`; never modifies engine.py); `MonteCarloResult` frozen with closed quintile keyset `{0.05, 0.25, 0.50, 0.75, 0.95}` + monotonicity invariant — `mc:percentile_invariant:<field>:<reason>` panic on violation; categorised `MonteCarloError` set. Meta-loop hook in `strategy_lab/loop_controller.py` rejects candidates whose 5th-percentile drawdown exceeds the phase-floor cap. CR-008 archive slot `MonteCarloResultRepository` keyed on `(strategy_sha, config_hash, seed, n_paths)`; `backtesting.mc_archive: memory | persistence` toggle. New design rules in §13.26: `REQ_SDD_MCS_001` (import-graph audit — no `risk` / `execution` / `safety` / `strategy_lab` / etc), `REQ_SDD_MCS_002` (no `engine.py` redeclaration; backtest_factory injection + grep audit), `REQ_SDD_MCS_003` (per-path seed formula `sha256(seed||index)[:8]`; per-path `random.Random` + no other RNG source; determinism test), `REQ_SDD_MCS_004` (`mc:percentile_invariant:<field>:<reason>` panic on key-set or monotonicity violation), `REQ_SDD_MCS_005` (`MCConfig.__post_init__` closed validator set + `mc:config_mismatch:<field>` Err categories), `REQ_SDD_MCS_006` (`MonteCarloResultRepository` archive key + canonical-JSON `config_hash` matching `BacktestResultRepository` pattern). SRS-level REQs covered: REQ_F_MCS_001..006, REQ_NF_MCS_001, REQ_SDS_MCS_001..004. SDD gate to Test Plan reopens for the Monte-Carlo cascade only. |
 | 2026-05-18 | Laurent Fazio  | wiki against `32bf641`     | Re-approved (CR-018 Phase 3 — WhatsApp → Slack: §11.8 pseudo-code swap. `channels/whatsapp.py` block replaced with `channels/slack.py` — `SlackNotificationChannel(webhook_url_env)` constructor takes the env-var name for the Slack incoming-webhook URL (default `TRADING_BOT_SLACK_WEBHOOK_URL`); the URL is read lazily so it never appears in logs (REQ_NF_NOT_003 / REQ_SDD_NOT_007 invariants preserved). Per-payload Block Kit layouts will be locked in the implementation slice (CR-001 Phase B) — same determinism contract as the canonical-JSON body. REQ_SDD_NOT_007 text amendment: drops the WhatsApp-specific `phone_id` / `recipients` fields; Slack channel takes a single env-var name. REQ_SDD_NOT_001..006 + REQ_SDD_NOT_008 unchanged. SDD gate to Test Plan reopens for the CR-018 amendment only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-019 SDS commit | Re-approved (CR-019 Phase 3 — operator-grade webapp + paper-trading runtime: §11.20 added with pseudo-code for the HTMX-fragment Protocol (REQ_SDD_WEB2_001 — every view route accepts `fragment: bool = False`), the onboarding wizard 3-step state machine with `wizard-state` signed cookie (REQ_SDD_WEB2_002), the `PaperTradingSession` + `PaperTradingRuntime` + `RuntimeRegistry` class layout composing `LocalBrokerAdapter` + `YFinanceMarketDataProvider` + `Backtest` engine + CR-008 `PortfolioRepository` (REQ_SDD_WEB2_003), the yfinance graceful-degradation path emitting `KillSwitchEvent(severity="DEGRADE")` + cached-only banner (REQ_SDD_WEB2_004), session resume on `default_app()` boot via `RuntimeRegistry.resume_from_persistence()` reading `paper-*`-prefixed account_ids (REQ_SDD_WEB2_005), the WCAG 2.1 contrast-ratio audit at `tests/webapp/test_accessibility.py` with closed `AUDITED_PAIRS` dict (REQ_SDD_WEB2_006), the 30-LOC inline JS focus-trap helper mounted on `htmx:afterSwap` for `role="dialog"` fragments (REQ_SDD_WEB2_007), the `prefers-reduced-motion` CSS block + `hx-trigger="sse:live-state"` swap from polling under the `Sec-CH-Prefers-Reduced-Motion` client hint (REQ_SDD_WEB2_008), the `aria-label`-on-every-badge audit (REQ_SDD_WEB2_009), and the `InboxChannel` ring-buffer at `app.state.notification_inbox: deque[maxlen=100]` populated through the CR-001 fanout side-channel (REQ_SDD_WEB2_010). New design rules in §13.30 — `REQ_SDD_WEB2_001..010` codify the discipline; every rule cites its SRS / SDS anchor. SRS REQs covered: REQ_F_WEB2_001..010, REQ_NF_WEB2_001..005, REQ_F_PAP_001..005, REQ_SDS_WEB2_001..004. SDD gate to Test Plan reopens for the CR-019 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-23 | Laurent Fazio  | wiki against the CR-021/CR-022 SDS commit | Re-approved (CR-021 + CR-022 Phase 3): §3.5 pseudo-code amended in-place. `YFinanceCache.get_bars` now documents the two-pass lookup (exact-key fast path; envelope-scan fallback parsing each filename via the `parse_filename_window` helper; widest envelope wins; corrupted files skipped). `YFinanceMarketDataProvider` documents the new `fetch_live_bars(...)` method — bypass-cache fetch consumed by the paper-trading bar source; falls back to the CR-021 envelope cache on network failure or `allow_network=False`. New design rules in §13.13: `REQ_SDD_DAT_014` (two-pass lookup semantics), `REQ_NF_DAT_004` (sliced read byte-equal to an exact-key recorder run), `REQ_SDD_DAT_015` (`fetch_live_bars` bypass + graceful-degradation contract). SRS REQs covered: REQ_F_DAT_005 (CR-021 amendment), REQ_F_PAP_010 (CR-022). SDD gate to Test Plan reopens for the CR-021/CR-022 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-020 SDS commit | Re-approved (CR-020 amendment — matplotlib → Plotly + Kaleido): §11.18 pseudo-code amended in-place (the `render_equity_png` + `render_equity_html` helpers now route through `plotly.graph_objects.Figure.to_image(format="png", ...)` for the static PNG and `Figure.to_html(full_html=True, include_plotlyjs="inline")` for the interactive HTML — no CDN reference; the no-Node invariant preserved). New `render_equity_comparison_html(curves)` helper overlays two equity curves on a single Plotly figure with a legend toggle for the CR-019 backtest "compare two runs" panel. §13.28 gains a new design rule `REQ_SDD_RPT_004` codifying the Plotly + Kaleido pipeline: deterministic 1000 × 400 PNG dims, inlined Plotly JS in the HTML, and the swapped `analytics/report.py` import set (matplotlib → plotly + kaleido). The five-file bundle shape is unchanged. SDD gate to Test Plan reopens for the CR-020 amendment only — all prior groups remain at their previously-approved revisions. |

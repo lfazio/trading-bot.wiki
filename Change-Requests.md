@@ -3961,6 +3961,198 @@ Plotly Dash is overkill.
 
 ---
 
+## CR-021 — Range-aware YFinanceCache lookup
+
+*Status:* Accepted (SRS + SDS + SDD + Test Plan re-approved 2026-05-23; implementation landed; tests green)
+*Proposed:* 2026-05-23 by Laurent
+*Last update:* 2026-05-23
+*Related approved REQs:* REQ_F_DAT_004, REQ_F_DAT_005, REQ_NF_DAT_001,
+REQ_SDD_DAT_010
+*New REQ ids (accepted 2026-05-23):* REQ_SDD_DAT_014 (range-aware
+lookup), REQ_NF_DAT_004 (sliced reads byte-equal exact reads on overlap)
+
+### Motivation
+
+`YFinanceCache.get_bars` keys on the exact `(symbol, timeframe, start,
+end)` tuple. The recorder writes one file per recorder run (e.g.
+`AC.PA/1d/2025-01-01T...__2026-05-23T..._bars.jsonl`); any backtest
+whose window doesn't match the file's `(start, end)` byte-for-byte
+misses the cache. With `allow_network=False` the miss propagates as
+`data:cache_miss_offline:<symbol>`, the fundamentals composite falls
+through to the CSV delegate (no bars), and the operator sees
+`market_replay:fetch_failed:<symbol>:data:not_supported:csv_only`.
+
+This is the entire point of having a disk cache — to back replay
+across arbitrary windows. The exact-key constraint silently kills
+that property and means every operator backtest needs a matching
+recorder run.
+
+### Scope
+
+In scope:
+
+- Extend `YFinanceCache.get_bars(key)` with a second lookup pass:
+  on exact-key miss, scan
+  `<root>/<symbol>/<timeframe>/*_bars.jsonl`, parse each
+  filename's `(file_start, file_end)` window, and return the
+  bars from any file whose window envelopes the requested
+  `[start, end]`, sliced to `start <= bar.at <= end`. First
+  match (widest envelope) wins.
+- A range-aware hit SHALL produce a list bit-identical to what
+  an exact-key recorder run for `[start, end]` would have
+  written.
+- Filename parsing isolated to a small helper so the format
+  stays a single source of truth with `CacheKey.filename()`.
+- Tests covering: exact-key hit (unchanged), range-aware hit
+  (sliced from envelope), range-aware miss (no enveloping file),
+  multiple candidate files (sorted lookup is deterministic).
+
+Out of scope:
+
+- No SQLite migration here — CR-008 will replace the
+  filesystem store wholesale; the range-aware semantics defined
+  here transfer 1:1 to the SQLite query.
+- No write-side normalisation — the recorder still writes
+  one-file-per-run. Compaction is a follow-up.
+- No partial-coverage merging (gluing two adjacent files
+  together). v1 requires a single file to envelope the request.
+
+### Affected artifacts
+
+- **SRS** — `REQ_F_DAT_005` text amendment (cache hit reads
+  pure-disk include sliced reads from a covering file).
+- **SDS** — §3.6 (`data/yfinance/cache.py` description) amend
+  the lookup pseudo-code to two passes.
+- **SDD** — new `REQ_SDD_DAT_014` formalising the range-aware
+  lookup; `REQ_NF_DAT_004` formalising the slice-equals-exact
+  invariant.
+- **Test Plan** — new TC_DAT_C1_001..004 covering the four
+  cases above. No renumbering.
+- **Code modules:**
+  - `trading_system/data/yfinance/cache.py` (lookup extension).
+  - `tests/data/yfinance/test_cache.py` (new tests).
+
+### Open questions
+
+1. **Mixed naive/aware datetimes across older recorder runs.**
+   The cache mapper now normalises every `Bar.at` to UTC on
+   read (hotfix landed 2026-05-23), so the slice predicate
+   compares UTC-aware values uniformly. No further work needed.
+2. **Envelope tiebreaker.** v1 picks the widest covering
+   envelope (largest `file_end - file_start`). The CR-008
+   SQLite migration imposes an indexed query that returns the
+   same shape.
+
+### Notes / discussion
+
+(2026-05-23, Laurent) Reported `market_replay:fetch_failed:
+AC.PA:data:not_supported:csv_only` when running the webapp
+backtest against the populated cac40 cache. Root cause: the
+jobs form prefills `2024-01-02..2024-12-31` (matching the
+bundled fixtures), but the operator's recorded cache covers
+`2025-01-01..2026-05-23`. A range-aware lookup makes the
+cache useful across windows; the form prefill change is a
+separate quick fix that lives outside this CR.
+
+---
+
+## CR-022 — Live-bypass fetch for paper-trading polls
+
+*Status:* Accepted (SRS + SDS + SDD + Test Plan re-approved 2026-05-23; implementation landed; tests green)
+*Proposed:* 2026-05-23 by Laurent
+*Last update:* 2026-05-23
+*Related approved REQs:* REQ_F_PAP_002, REQ_F_DAT_005, REQ_F_DAT_006,
+REQ_SDD_DAT_013
+*New REQ ids (accepted 2026-05-23):* REQ_SDD_DAT_015 (live-bypass
+fetch), REQ_F_PAP_010 (paper bar source polls network, falls back to cache)
+
+### Motivation
+
+CR-021 made `YFinanceCache.get_bars` range-aware. That fixed the
+backtest path, but had an unintended side-effect on paper trading:
+the bar source's post-backfill poll calls
+`provider.bars(start=now-N, end=now)`; the range-aware cache now
+hits on every poll (the operator's recorded envelope covers the
+window), so `latest.at` never advances past `self._last_emitted_at`
+and the panel sits frozen reporting "no new data" indefinitely.
+
+Reported by Laurent (2026-05-23): "paper trading just uses the
+cache, no live data feed".
+
+The fix decouples the two poll modes:
+- **Replay determinism** (backtest, walk-forward) still wants
+  `bars()` returning cached bars verbatim (REQ_NF_DAT_001).
+- **Live polling** (paper) wants the network refreshed on each
+  call so the disk cache + the in-memory series both advance.
+
+### Scope
+
+In scope:
+
+- Add `YFinanceMarketDataProvider.fetch_live_bars(instrument,
+  timeframe, start, end)` that bypasses the cache lookup, calls
+  the network when `allow_network=True`, persists the result, and
+  falls back to the CR-021 range-aware cache only when the network
+  is unavailable or the fetch fails (REQ_F_PAP_002 graceful
+  degradation).
+- Add `force_network: bool = True` to `YFinanceBarSource`. The
+  post-backfill poll prefers `fetch_live_bars` when the wrapped
+  provider exposes it (duck-typed `getattr`); falls back to the
+  existing `bars()` path otherwise so test fakes + non-yfinance
+  adapters work unchanged.
+- Tests: live-bypass returns fresh bars on network success;
+  falls back to cache on `data:network:*` Err; obeys
+  `allow_network=False` (cache only).
+
+Out of scope:
+
+- No change to backtest semantics. `Backtest.run()` keeps using
+  `provider.bars()` so REQ_NF_DAT_001 replay determinism stays
+  bit-identical. CR-022 only touches the paper-trading path.
+- No SQLite migration follow-up (CR-008 deferred).
+- No change to dividend polling. Dividends remain on the cache-
+  first path (they rarely change inside a session).
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_PAP_010` (live bar source SHALL force-
+  refresh the network per poll, falling back to cache on
+  unavailability).
+- **SDS** — §3.6 (yfinance provider) + §3.27 (paper runtime)
+  in-place amendment.
+- **SDD** — new `REQ_SDD_DAT_015` formalising the live-bypass
+  contract; cross-ref from `REQ_SDD_PAP_004`.
+- **Test Plan** — new TC_DAT_C2_001..003 (live hit, fall back to
+  cache, offline mode); TC_PAP_C2_004 (bar source picks up new
+  bars after backfill drains).
+- **Code modules:**
+  - `trading_system/data/yfinance/provider.py` (`fetch_live_bars`).
+  - `trading_system/webapp/runtimes/yfinance_bar_source.py`
+    (`force_network` knob + poll routing).
+  - `tests/data/yfinance/test_provider.py` + `tests/webapp/
+    test_yfinance_bar_source.py` (extended).
+
+### Open questions
+
+1. **Per-poll cadence.** v1 fires `fetch_live_bars` on every
+   bar-source poll (the tick driver runs at 2s cadence). For
+   daily bars that's wasteful — one poll per hour during market
+   hours is enough. CR follow-up: add a per-timeframe poll-rate
+   cap.
+2. **Provider Protocol vs duck typing.** The bar source uses
+   `getattr(provider, "fetch_live_bars", None)` to stay compatible
+   with test fakes. A formal Protocol extension is the next step
+   if more callers want the live-bypass path.
+
+### Notes / discussion
+
+(2026-05-23, Laurent) The CR-021 envelope cache was supposed to
+unblock backtests on the operator's recorded corpus, not freeze
+the paper panel. CR-022 keeps both invariants: backtest replay
+stays exact-key deterministic; paper polling sees fresh data.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

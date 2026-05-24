@@ -4153,6 +4153,119 @@ stays exact-key deterministic; paper polling sees fresh data.
 
 ---
 
+## CR-023 — Overlap-tolerant cache fallback in `fetch_live_bars`
+
+*Status:* Proposed
+*Proposed:* 2026-05-23 by Laurent
+*Last update:* 2026-05-23
+*Related approved REQs:* REQ_F_PAP_002 (graceful degradation),
+REQ_SDD_DAT_014 (envelope lookup), REQ_SDD_DAT_015 (live-bypass
+fetch)
+*Tentative new REQ ids (pending acceptance):* REQ_SDD_DAT_016
+(overlap-tolerant cache fallback for live-poll degradation)
+
+### Motivation
+
+CR-022 wires `fetch_live_bars` to bypass the cache on the live-poll
+path and fall back to `cache.get_bars(key)` on network failure. In
+unit tests the fallback works because tests prime the cache with
+bars whose window exactly matches the query. In real-world usage
+the operator's recorded cache has `file_end = midnight on the
+recording date`, while the paper bar source queries
+`[now - bar_window_days, now()]` where `now()` is past midnight on
+that same date. The CR-021 envelope predicate requires
+`file_end >= key.end`, so the strict envelope check misses, the
+fallback returns `Nothing`, and `fetch_live_bars` surfaces
+`data:upstream_blocked` instead of serving the slightly-stale
+cached prefix.
+
+The dashboard's degraded banner kicks in correctly, but no data
+flows — defeating the spirit of REQ_F_PAP_002 ("the runtime SHALL
+gracefully degrade to cached-only with an operator-visible
+banner; SHALL NOT silently halt"). When the network is offline
+and the cache holds bars covering most of the requested window
+(everything except the last few hours), the bar source SHOULD
+surface those bars and the banner SHOULD say "cached through
+<file_end>" instead of "upstream blocked, no data".
+
+Reported during CR-022 end-to-end validation (2026-05-23): forcing
+the bar_downloader to raise `TransientDownloadError` against a
+populated cache returned `Err("data:upstream_blocked")` instead of
+the cached bars.
+
+### Scope
+
+In scope:
+
+- Add `YFinanceCache.get_bars_overlap(key)` (or extend `get_bars`
+  with a second-pass overlap mode the caller opts into) that
+  matches any cached file whose `[file_start, file_end]`
+  *intersects* `[key.start, key.end]` (not strictly envelopes),
+  returns the bars sliced to the intersection. Used only by the
+  CR-022 fallback path; the backtest replay contract
+  (REQ_NF_DAT_001) keeps using strict envelope.
+- Make `fetch_live_bars` call the overlap-tolerant path on
+  network failure. On success it surfaces the cached prefix so
+  the bar source's `latest.at` advances through the cached
+  bars and the operator sees the dashboard chart populated
+  (banner: "cached through <file_end>; awaiting reconnection").
+- Tests: prime a cache with bars covering Jan 1..Jan 10, query
+  for Jan 5..Jan 12 with a failing network, assert the bar source
+  emits Jan 5..Jan 10 (the intersection) + a degradation banner;
+  primary path (network healthy) unchanged.
+
+Out of scope:
+
+- No change to backtest replay determinism. `Backtest.run()`
+  calls `bars()` which keeps using the strict envelope
+  (REQ_SDD_DAT_014) — overlap-tolerance is fallback-only.
+- No multi-file stitching (if a query straddles two cached
+  files, return whichever intersects more). v1 picks the first
+  intersecting file (lexicographically sorted); operators with
+  a fragmented cache run the recorder.
+- No write-side normalisation (recorder still writes one-file-
+  per-run).
+
+### Affected artifacts
+
+- **SRS** — REQ_F_PAP_002 text amendment to clarify "cached-only
+  with banner" includes the prefix case where `file_end < now()`.
+- **SDS** — §3.6 yfinance description amendment (overlap fallback
+  added as a documented second-pass).
+- **SDD** — new `REQ_SDD_DAT_016` formalising the overlap
+  semantics + the fallback-only constraint; cross-ref
+  REQ_SDD_DAT_014 + REQ_SDD_DAT_015.
+- **Test Plan** — new TC_DAT_C3_001..003 (intersection serve;
+  no-intersection still returns the network Err; backtest
+  `bars()` unchanged on the same window).
+- **Code modules:**
+  - `trading_system/data/yfinance/cache.py` (`get_bars_overlap`
+    helper).
+  - `trading_system/data/yfinance/provider.py` (`fetch_live_bars`
+    fallback wired through the overlap path).
+  - `tests/data/yfinance/test_cache.py` +
+    `tests/data/yfinance/test_provider.py` (new tests).
+
+### Open questions
+
+1. **Banner copy.** "Cached through 2026-05-23T00:00:00Z;
+   awaiting reconnection" or similar. Lives in the paper-state
+   reader, not the data layer.
+2. **Prefix length.** When the cached intersection has fewer
+   bars than the bar source's `bar_window_days`, the bar source's
+   "next_bar advances by 1" guarantee still holds (it consumes
+   the queue in order). No special-casing needed.
+
+### Notes / discussion
+
+(2026-05-23, Laurent) Surfaced during CR-022 validation. CR-023
+extends the degradation contract from "envelope match or
+upstream_blocked" to "any cache overlap or upstream_blocked";
+the operator sees the cached prefix rendered with a clear
+"awaiting reconnection" banner instead of an empty dashboard.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

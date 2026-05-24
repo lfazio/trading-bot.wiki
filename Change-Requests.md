@@ -4266,6 +4266,175 @@ the operator sees the cached prefix rendered with a clear
 
 ---
 
+## CR-024 — Operator-token rotation + lifecycle
+
+*Status:* Proposed
+*Proposed:* 2026-05-23 by Laurent
+*Last update:* 2026-05-23
+*Related approved REQs:* REQ_S_KS_009 (operator-signed recovery),
+REQ_F_ACC_010 + REQ_SDD_ACC_007 (account-id claim), REQ_F_PER_006
+(operator-token-authenticated registry promotion), REQ_NF_LOG_001
+(audit log)
+*Tentative new REQ ids (pending acceptance):* REQ_F_TOK_001..005
+(token-id field, revocation list, multi-secret roll, expiry
+warnings, issuance CLI), REQ_NF_TOK_001 (audit + replay
+determinism on the lifecycle events)
+
+### Motivation
+
+The v1 `AccountScopedTokenVerifier` surface ships HMAC-SHA256
+tokens with `(iso_timestamp, account_id, signature)` shape +
+TTL-based expiry (default 300 s). For an operator-grade
+deployment this leaves three gaps:
+
+1. **No revocation.** A leaked or accidentally-shared token is
+   valid until its TTL elapses — typically 5 minutes, which is
+   long enough for a follow-on attack. Operators need a way to
+   mark a specific token as compromised so the verifier rejects
+   it immediately.
+2. **No multi-secret roll.** Secret rotation requires a process
+   restart (documented in Operations.md §6.3 today). Every
+   in-flight token issued against the previous secret breaks
+   instantly — the operator has to coordinate token re-issuance
+   across every tooling path before flipping the secret. Standard
+   industry practice is a grace window where two secrets are
+   accepted (verify against current OR previous; issue with
+   current only).
+3. **No expiry warning.** A token within 30 s of its TTL is
+   essentially expired by the time the operator reads "rejected:
+   token expired" and re-issues. Proactive "your token expires
+   in 30 s; here's a fresh one" notifications fix the foot-gun.
+4. **No audit log.** `issue` / `verify` / `revoke` events
+   currently land in the structured logger at INFO (via
+   structured_log if the call site bothers to emit one). The CR
+   formalises the contract: every lifecycle event emits a
+   `LogCategory.SECURITY` JSON line with `account_id`, `jti`,
+   and outcome.
+5. **No CLI.** Operators issue tokens via inline Python today
+   (Operations.md §6.2). A `trading-bot issue-token` console
+   subcommand makes the path discoverable.
+
+### Scope
+
+In scope:
+
+- Add a `jti` (JSON-Web-Token-style id) field to the token
+  payload: `<iso_timestamp>:<account_id>:<jti>:<signature>`.
+  `jti = uuid4().hex` at issue time. The signature covers all
+  three preceding fields.
+- Add `TokenRevocationList` — an in-memory + CR-008-persisted
+  set of revoked `jti` values keyed on `(account_id, jti)`. The
+  verifier rejects a token whose `jti` is in the list, before
+  TTL is checked. v1 stores revocations in a new
+  `operator_token_revocations` table (migration `0007_token_
+  revocations.sql`); the verifier loads the list once at
+  startup + re-loads on each persistence write event.
+- Extend `AccountScopedTokenVerifier` with `previous_secret:
+  bytes | None = None`. `verify(...)` SHALL accept tokens
+  signed by either `secret` or `previous_secret` (when set).
+  `issue(...)` SHALL only ever sign with `secret`. A separate
+  `rotate_secret(new_secret)` method moves `secret` →
+  `previous_secret` + installs `new_secret` so the operator can
+  flip atomically. The grace window is operator-policy (default
+  documented as 24h in Operations.md §6.3).
+- Add `seconds_until_expiry(token)` returning `Option[int]` so
+  the webapp's dashboard can render a warning banner when <
+  `warn_below_seconds` (default 60 s).
+- Add structured-log entries for `issue` / `verify_ok` /
+  `verify_failed` / `revoke` / `rotate_secret` events under
+  `LogCategory.SECURITY` (a new category — extend the
+  `LogCategory` StrEnum).
+- Add `trading-bot issue-token --account-id <id> [--ttl <s>]
+  [--secret-env <var>]` CLI subcommand delegating to
+  `AccountScopedTokenVerifier.issue` + emitting the new token
+  to stdout. Stays in `trading_system/cli.py` so the audit
+  log + the existing plumbing are reused.
+- Tests across all five contracts: revocation rejects an
+  otherwise-valid token; multi-secret accepts both during the
+  grace window; rotate_secret atomically moves the pair;
+  expiry-warning math is correct including edge cases (token
+  within warn window, token already expired); audit-log
+  entries land with the right category + payload; CLI emits a
+  byte-identical token on identical inputs (deterministic +
+  audit-trail-friendly).
+
+Out of scope:
+
+- No move to JWT proper (would require a JWS library; the v1
+  homegrown HMAC is fine and avoids the dependency).
+- No automatic rotation. Operator-driven only (config-flag-
+  enabled auto-rotate is a follow-up).
+- No certificate-based auth. HMAC is sufficient for the
+  household-tier deployments this is built for.
+
+### Affected artifacts
+
+- **SRS** — new `REQ_F_TOK_001..005` in §4 (Safety Requirements
+  — kill-switch family already cites the verifier) covering
+  the five contract additions; `REQ_NF_TOK_001` pinning audit
+  +	replay determinism.
+- **SDS** — §3.18 (`accounts/token_verifier` description)
+  amendment documenting the multi-secret + revocation surface;
+  §3.22 (persistence) gains the `operator_token_revocations`
+  table.
+- **SDD** — §11.7 pseudo-code amendment for
+  `AccountScopedTokenVerifier`; new design rules
+  `REQ_SDD_TOK_001..005` covering jti format, revocation
+  precedence (revocation check before TTL check), multi-secret
+  evaluation order (current first, previous second), audit-log
+  schema, CLI plumbing-only invariant.
+- **Test Plan** — new `TC_TOK_001..010` covering each
+  contract; `TC_OPS_001` for the CLI subcommand smoke.
+- **Code modules:**
+  - `trading_system/accounts/token_verifier.py` (jti,
+    multi-secret, revocation, expiry warning).
+  - `trading_system/accounts/token_revocation_list.py` (new).
+  - `trading_system/persistence/repositories/token_
+    revocations.py` (new repository).
+  - `trading_system/persistence/migrations/0007_token_
+    revocations.sql` (new migration; CR-021/CR-022's WAL
+    drill catches forward-only invariant breaches).
+  - `trading_system/observability/logger.py` —
+    `LogCategory.SECURITY` enum addition.
+  - `trading_system/cli.py` — `issue-token` subcommand.
+  - `Documentations/Operations.md` §6 — re-write the rotation
+    procedure to use `rotate_secret` instead of "restart the
+    process". §14 (structured logging) gains the SECURITY
+    category in the env-var table.
+
+### Open questions
+
+1. **Multi-secret grace window default.** 24h is the proposed
+   default; 7 days is operator-friendlier but extends the
+   compromised-secret blast radius. Operators set
+   `OPERATOR_TOKEN_PREVIOUS_SECRET_EXPIRES_AT` env var to bind
+   the grace window per deployment.
+2. **Revocation propagation across processes.** v1 is a
+   single-process webapp (REQ_NF_WEB_001 child-process
+   isolation); the revocation list is process-local +
+   re-loaded on every persistence write. Multi-process
+   deployments need a notify channel (CR follow-up).
+3. **CLI auth.** `trading-bot issue-token` reads the secret
+   from `OPERATOR_TOKEN_SECRET` env var. Operators with a
+   secret-manager-backed deployment override via `--secret-env`.
+   The CLI SHALL NOT read raw secrets from argv (visible in
+   `ps`) — already the contract for every other secret in the
+   project.
+4. **Audit-log volume.** Every verify call emits a log line.
+   At default 2 s tick cadence + per-tick verify, that's ~43k
+   lines/day. Acceptable; operators with stricter retention
+   tighten via `TRADING_BOT_LOG_LEVEL=WARNING` (verify_ok
+   becomes DEBUG; verify_failed stays at WARNING).
+
+### Notes / discussion
+
+(2026-05-23, Laurent) Phase-8 operator-hardening sprint C4 —
+the last large gap before C1 coverage cleanup. Sequenced after
+C2 (structured logging) because the audit-log entries depend on
+the JSON-line schema + correlation id middleware shipped there.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

@@ -1,9 +1,11 @@
 # Operator Runbook
 
-**Status:** Draft (v0.1, 2026-05-17) — written alongside CR-001 +
-CR-004 Phase A. Finalised after Phase B wires safety/alert_system.py
-through `NotificationFanOut`, the webui ships its full route
-catalogue, and CR-006 runtime wiring lands.
+**Status:** v1.0 (2026-05-23) — Phase-8 hardening sprint
+finalisation. CR-001 / CR-004 / CR-006 / CR-008 / CR-009 / CR-017 /
+CR-018 / CR-019 step 1 (a + b) / CR-020 / CR-021 / CR-022 are all
+landed; this revision captures the operator-facing surface as
+shipped. Future amendments follow the standard CR cascade — never
+edit this file in place during an incident.
 
 This is the operator-facing recovery + override reference for the
 trading-bot. Read this **before** going live; consult the relevant
@@ -12,8 +14,11 @@ section during an incident.
 REQ refs: `REQ_S_KS_001..012` (kill switch), `REQ_NF_AUD_001` (state
 snapshots on every KS event), `REQ_S_KS_009` (manual recovery with
 operator token), `REQ_F_ACC_009` (household drawdown trigger),
-`REQ_F_PER_006` (HMAC-gated registry promotion), `REQ_NF_LIF_002`
-(this file is a Phase-7 deliverable per CLAUDE.md).
+`REQ_F_PER_006` (HMAC-gated registry promotion), `REQ_NF_LOG_001` +
+`REQ_SDS_CRS_001` (structured logging with correlation ids),
+`REQ_F_PAP_002` + `REQ_F_PAP_010` (paper-trading graceful degradation
++ live-bypass poll), `REQ_NF_LIF_002` (this file is a Phase-7
+deliverable per CLAUDE.md).
 
 ---
 
@@ -31,6 +36,8 @@ operator token), `REQ_F_ACC_009` (household drawdown trigger),
 | Need to restore from a snapshot | [§9 Snapshot recovery](#9-snapshot-recovery) |
 | Broker rejection rate spiked | [§10 Common issues](#10-common-issues) |
 | Emergency: kill everything NOW | [§11 Emergency stop](#11-emergency-stop) |
+| Tail structured logs / correlate a request | [§14 Structured logging](#14-structured-logging--correlation-ids) |
+| Paper-trading session is stuck / degraded | [§15 Paper-trading lifecycle](#15-paper-trading-lifecycle) |
 
 ---
 
@@ -387,6 +394,15 @@ window for unauthorised activity.
 CR-006 introduces per-account state; recovery semantics depend on
 which account(s) tripped.
 
+> **Regression guardrails:** the 3-account household drill at
+> `tests/integration/test_multi_account_drill.py` (Phase-8 C8)
+> exercises every contract this section relies on — registry
+> ordering, household equity aggregation, cross-account
+> concentration gate (REQ_F_ACC_008), household drawdown trigger
+> (REQ_F_ACC_009) with DEGRADE / KILL pre-emption. If any of
+> these procedures stop working after a code change, that drill
+> fails first.
+
 ### 7.1 Identify the affected account(s)
 
 ```sql
@@ -437,6 +453,13 @@ The system uses SQLite with WAL mode (REQ_F_PER_001 / REQ_SDD_PER_001).
 SQLite's WAL is robust to process crashes; this section covers the
 rare cases where the database file is missing, corrupt, or
 out-of-sync with a backup.
+
+> **Regression guardrails:** the migration drill at
+> `tests/persistence/test_migration_drill.py` (Phase-8 C5)
+> exercises the full bundled pipeline + WAL recovery from a
+> simulated crash + cross-restart durability + SHA-locked
+> migration audit + the forward-only invariant. If a schema-
+> change PR breaks any of those, that drill fails first.
 
 ### 8.1 Detecting corruption
 
@@ -566,21 +589,45 @@ rate spikes.
 ### 10.2 Feed lag
 
 **Symptom:** `integrity:data_provider_outage` triggers; quotes are
-stale.
+stale; the paper-trading dashboard shows the "cached only" banner
+(REQ_F_PAP_002).
 
 **Procedure:**
-1. Verify the upstream feed (`yfinance` cache, broker quotes).
-2. Check the cache freshness:
+1. Verify the upstream feed (Yahoo Finance via `yfinance`, broker
+   quotes). The webapp's `/health` endpoint and structured logs
+   (§14) will show `data:upstream_blocked` events when the network
+   path fails.
+2. Check the cache freshness — the recorder writes to
+   `var/yfinance-cache/` by default (the `cache_root` setting in
+   `config/system.yaml`):
    ```bash
-   ls -la var/cache/yfinance/
+   ls var/yfinance-cache/ | head
+   ls var/yfinance-cache/AC.PA/1d/ 2>/dev/null | tail -3
    ```
-3. If the cache is stale and the network is the bottleneck, run
-   the recorder to refresh:
+3. If the cache is stale, run the multi-symbol recorder against
+   the relevant universe:
    ```bash
-   python tools/yfinance_recorder.py --symbols ASML.AS BNP.PA
+   python tools/yfinance_recorder_universe.py \
+       --universe cac40 \
+       --start 2025-01-01 \
+       --end "$(date -u +%Y-%m-%d)" \
+       --sleep-seconds 2.0 \
+       --retry-on-rate-limit 3
    ```
-4. If quote freshness is acceptable but the trigger fired falsely,
-   investigate the `MockMarketDataProvider` configuration.
+   Yahoo rate-limits aggressive scrapers; the `--sleep-seconds` +
+   `--retry-on-rate-limit` flags shipped with CR-021 keep the
+   recorder polite. For ad-hoc single-symbol pulls use
+   `python tools/yfinance_recorder.py --symbol ASML.AS ...`.
+4. CR-021 made the disk-cache lookup envelope-aware: a backtest
+   against any window inside the recorded range hits the cache
+   without re-recording. CR-022 keeps the paper-trading bar source
+   force-refreshing the network per poll, falling back to the
+   envelope cache on failure — so when the network outage clears,
+   fresh ticks resume on the next driver tick (default 2s).
+5. If quote freshness is acceptable but the trigger fired falsely,
+   investigate the `MockMarketDataProvider` configuration in
+   `config/system.yaml` (`data.provider: mock` flips the entire
+   pipeline back to the synthetic stream).
 
 ### 10.3 Phase flux
 
@@ -617,23 +664,25 @@ within minutes, then recovers, etc.
 ### 10.5 Notification fan-out failures
 
 **Symptom:** the LocalLogChannel writes successfully but operators
-don't see WhatsApp / email alerts.
+don't see Slack / email alerts.
 
 **Procedure (Phase A — LocalLogChannel only):**
 - The LocalLogChannel is the conformance baseline (REQ_F_NOT_002);
   every deployment has it. Phase A doesn't ship the email /
-  WhatsApp adapters.
+  Slack adapters.
 - For Phase A, "fan-out failure" reduces to "the LocalLogChannel's
   file path is unwritable". Check disk space + permissions on
   `var/logs/notifications.jsonl`.
 
-**Procedure (Phase B — once email + WhatsApp adapters ship):**
+**Procedure (Phase B — once email + Slack adapters ship):**
 - The fan-out retries each channel up to 3 times with exponential
   backoff (REQ_SDD_ERR_005); permanent failures log as
   `notification:permanently_failed` but the trading critical path
   is unaffected (REQ_NF_NOT_001).
-- Check the channel-specific config (SMTP credentials, WhatsApp
-  Cloud API key) in env vars; rotate if leaked.
+- Check the channel-specific config (SMTP credentials for email,
+  `TRADING_BOT_SLACK_WEBHOOK_URL` for Slack — CR-018) in env vars;
+  rotate if leaked. The Slack webhook is a single URL per channel;
+  treat it as a secret.
 
 ---
 
@@ -688,18 +737,184 @@ After every KS event, complete the following:
 
 - `Documentations/SRS.md` — kill switch requirements
   (`REQ_S_KS_001..012`), tax / risk constraints, audit invariants.
-- `Documentations/SDS.md` §3.13 — `safety/` module decomposition.
-- `Documentations/SDD.md` §11 — safety pseudo-code; §12 — log schema.
-- `Documentations/Test-Plan.md` §3.9 — `TC_SAF_*` test cases.
+- `Documentations/SDS.md` §3.13 — `safety/` module decomposition;
+  §3.3 — `data/yfinance/` cache lookup + live-bypass fetch
+  (CR-021 / CR-022).
+- `Documentations/SDD.md` §11 — safety pseudo-code; §12 — log
+  schema; §3.5 — yfinance provider + range-aware cache + live
+  bypass.
+- `Documentations/Test-Plan.md` §3.9 — `TC_SAF_*`; §3.15.1 +
+  §3.15.2 — `TC_DAT_C1_*` + `TC_DAT_C2_*` (CR-021 / CR-022 drills).
 - `Documentations/Change-Requests.md` — CR-006 (multi-account),
-  CR-008 (persistence), CR-001 (notifications), CR-004 (web UI).
+  CR-008 (persistence), CR-001 (notifications — Slack adapter per
+  CR-018), CR-004 (stdlib webui), CR-017 (FastAPI webapp),
+  CR-019 (operator-grade webapp), CR-020 (Plotly + Kaleido
+  charts), CR-021 (envelope cache), CR-022 (live-bypass paper
+  poll).
+- `tests/persistence/test_migration_drill.py` — C5 hardening
+  drill exercising WAL recovery + SHA-locked migrations end-to-
+  end (Phase-8 hardening sprint).
+- `tests/integration/test_multi_account_drill.py` — C8 hardening
+  drill exercising the 3-account household stack
+  (cross-account concentration gate + household drawdown
+  trigger) end-to-end.
+- `tests/webapp/test_correlation_middleware.py` — C2 hardening
+  drill validating the per-request X-Request-ID round-trip +
+  `LogContext` binding inside handlers.
 
 ---
 
-**Maintenance:** this runbook lands in v0.1 alongside CR-001 +
-CR-004 Phase A. It SHALL be re-reviewed after each Phase B slice
-ships (concrete email/whatsapp adapters; webui mutation routes;
-safety-layer ⇒ fan-out bridge; persistence audit-row schema).
+## 14. Structured logging + correlation IDs
+
+Phase-8 hardening C2 (REQ_NF_LOG_001 / REQ_SDS_CRS_001). Every
+webapp request carries a correlation id that downstream
+`structured_log(...)` calls pick up automatically. The format is
+one JSON object per line on stderr (or whichever stream
+`configure_logging` was given):
+
+```json
+{"ts":"2026-05-23T12:34:56.789012+00:00","level":"INFO",
+ "category":"webapp","corr_id":"a3b1...","account_id":"alpha",
+ "module":"trading_system.webapp.routers.api.live_state",
+ "message":"live-state-read","payload":{"as_of":"..."}}
+```
+
+### 14.1 Env vars
+
+| Variable | Default | Effect |
+|---|---|---|
+| `TRADING_BOT_LOG_LEVEL` | `INFO` | Standard logging level. |
+| `TRADING_BOT_LOG_HUMAN` | unset (JSON) | Set to `1` to flip the formatter to the human-readable form for local tailing. Production deployments leave it unset so Docker / journalctl can ingest the JSON-line stream directly. |
+
+### 14.2 Correlation id on inbound requests
+
+The middleware reads `X-Request-ID` from the incoming HTTP request;
+if absent, it generates a fresh `uuid4().hex`. The id is **echoed
+back** on the response under the same header so the operator can
+cross-reference the log line they care about with the client-side
+request id.
+
+```bash
+# Issue a probe with a known id; tail the logs in another window:
+curl -s -H "X-Request-ID: trace-2026-05-23-debug-001" \
+     -H "Authorization: Bearer $TOKEN" \
+     http://localhost:8000/api/accounts/alpha/live-state | jq .
+
+# In the logs (JSON line):
+docker compose logs webapp 2>&1 | \
+  jq 'select(.corr_id=="trace-2026-05-23-debug-001")'
+```
+
+### 14.3 Account_id binding inside handlers
+
+The middleware extracts `account_id` from the URL path
+(`/api/accounts/<aid>/...` and `/paper-sessions/<aid>/...`) and
+binds it on the `LogContext`. Handlers that emit `structured_log`
+get `account_id` in the JSON envelope for free — no thread-local
+plumbing.
+
+### 14.4 Triage workflow
+
+When an operator reports "the dashboard is degraded for `alpha`",
+the fastest triage is:
+
+```bash
+docker compose logs --since 30m webapp 2>&1 | \
+  jq 'select(.account_id=="alpha") | {ts, category, message, corr_id, payload}'
+```
+
+The corr_id then links the dashboard's request to the exact tick
+that surfaced the degradation — useful when the bar source is
+falling back to cache (§15).
+
+---
+
+## 15. Paper-trading lifecycle
+
+CR-019 step 1 ships the operator-grade webapp with a paper-trading
+runtime. CR-022 keeps the bar source polling the upstream after the
+backfill drains. This section covers the lifecycle for an
+operator.
+
+### 15.1 Starting a paper session
+
+```bash
+docker compose up -d webapp
+open http://localhost:8000/        # browser dashboard
+```
+
+Onboarding wizard at `/onboarding` walks three steps: starting
+capital → universe (`cac40` / `eu-dividend-starter`) → strategy
+(`CoreStrategy` / `TacticalStrategy`). On finish the webapp creates
+a fresh `paper-<utc-iso-timestamp>` account_id, registers a
+`PaperTradingRuntime` with the shared `app.state.runtime_registry`,
+and 303-redirects to `/?account_id=…` so the dashboard panel picks
+it up.
+
+The tick driver (default 2s cadence) starts on the first request
+and runs for the webapp's lifetime.
+
+### 15.2 What you see in the panel
+
+- **Backfill phase** (~30s for cac40 default): the bar source
+  primes its queue from the CR-021 envelope cache + the network;
+  the equity curve fills in.
+- **Live phase**: each driver tick calls
+  `YFinanceMarketDataProvider.fetch_live_bars(...)` (CR-022 live
+  bypass) so fresh bars surface as Yahoo publishes them.
+- **Degraded banner**: the dashboard shows "cached only" when the
+  network fails (REQ_F_PAP_002 graceful degradation). CR-022's
+  fallback serves bars from the envelope cache; the banner clears
+  on the next successful poll.
+
+### 15.3 Stopping a session
+
+`POST /paper-sessions/<account_id>/stop` (also reachable from a
+button in the panel) flips the runtime's tick loop off + the
+session's `is_alive=false`. The persisted equity points + open
+positions remain in the DB for cross-restart resume.
+
+### 15.4 Resume after restart
+
+`RuntimeRegistry.resume_from_persistence(repo)` runs on startup,
+discovers every `paper-*` account_id with persisted equity points,
+and returns them as resumable session ids. v1 is **discovery only**
+— the operator picks a session from the recovery wizard (`/operator/
+recovery`) and re-supplies the missing inputs (universe / strategy
+/ instrument). Session metadata is not yet persisted; that work
+ships in a Phase-8 follow-up CR.
+
+### 15.5 Common paper-trading issues
+
+| Symptom | Likely cause | Action |
+|---|---|---|
+| Panel shows "no session" right after onboarding | Wizard cookie was cleared / TTL elapsed | Visit `/?account_id=<id-from-url>` directly |
+| `is_alive=true` but no ticks land | Yahoo blocked the IP | Tail §14 logs for `data:upstream_blocked`; wait for cooldown |
+| Banner says "cached only" indefinitely | Network outage longer than the recorded envelope | Re-run the recorder (§10.2) to extend the cache window |
+| Multiple sessions running unexpectedly | An earlier stop didn't clear the cookie | `POST /paper-sessions/<id>/stop`; clear cookies; re-onboard |
+
+### 15.6 Hard reset (when in doubt)
+
+```bash
+docker compose down webapp
+rm -rf var/state.sqlite var/state.sqlite-wal var/state.sqlite-shm
+docker compose up -d webapp
+```
+
+This wipes every paper session + restarts from a clean DB.
+**Do not run this against a household with live-trading sessions
+once those land** — the same DB will host both.
+
+---
+
+**Maintenance:** this runbook is at v1.0 (2026-05-23) following the
+Phase-8 operator hardening sprint. The runbook captures the
+operator-facing surface as shipped: CR-001 / CR-004 / CR-006 /
+CR-008 / CR-009 / CR-017 / CR-018 / CR-019 (step 1 a + b) / CR-020 /
+CR-021 / CR-022. Future amendments follow the standard CR cascade
+— never edit this file in place during an incident; file a CR
+against the affected behaviour.
+
 The wiki page is the source of truth; the operator runbook PDF
 (if produced for an air-gapped deployment) SHALL match this page
 at the `Documentations/` submodule pointer recorded in the main

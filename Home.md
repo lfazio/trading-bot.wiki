@@ -20,8 +20,8 @@ and approved before the next begins.
 | 2 | System Design Specification | [SDS](SDS) | ✅ Approved (`26ce913`) |
 | 3 | Software Design Description | [SDD](SDD) | ✅ Approved (`9ee11d5`) |
 | 4 | Test Plan | [Test-Plan](Test-Plan) | ✅ Approved (wiki `2127a35`) |
-| 5 | Implementation | (code in main repo) | ✅ All 508 REQs at TEST |
-| 6 | Test Execution | (results in main repo) | ✅ 2 224 tests pass; 8 drills green |
+| 5 | Implementation | (code in main repo) | ✅ All 547 REQs at TEST |
+| 6 | Test Execution | (results in main repo) | ✅ 2 684 tests pass; Phase-8 hardening sprint complete |
 | 7 | Validation & Traceability | [Validation](Validation) | ✅ Sign-off ready |
 
 ### Outside the lifecycle
@@ -55,7 +55,7 @@ and approved before the next begins.
   **v0.2 (verified pass — every command run against a real venv;
   outputs quoted verbatim; two real bugs found + fixed during the
   pass).**
-- **[Operations](Operations)** — operator runbook for live deployment.
+- **[Operations](Operations)** — operator runbook for live deployment (**v1.0, 2026-05-23**). 15 sections covering kill-switch state machine, trigger taxonomy, recovery procedure, manual override, operator-token management, multi-account recovery, persistence recovery, snapshot recovery, common issues, emergency stop, post-incident checklist, structured logging + correlation IDs (§14), and paper-trading lifecycle (§15). Phase-8 hardening sprint finalised the runbook from v0.1 draft.
 - **[Validation](Validation)** — Phase-7 validation summary: traceability,
   coverage, drill results, known limitations, pre-deployment checklist.
   Covers kill-switch state machine, trigger taxonomy (financial /
@@ -85,6 +85,15 @@ and approved before the next begins.
   the Phase-6 critical path (CR-001 / CR-002 / CR-004 implementation
   + CR-006 runtime wiring + operator runbook) and surfaces two new
   sub-CR candidates (MC → overlay sizing; per-account overlay).
+- **[Feature-Gap-Analysis-2026-05-22](Feature-Gap-Analysis-2026-05-22)** —
+  CR-019 step 1 (b) completion audit. 543/543 REQs at TEST; the
+  operator-grade webapp slice landed; CR-020 (Plotly + Kaleido)
+  amendment shipped. Pivot point for Phase-8 operator hardening.
+- **[Feature-Gap-Analysis-2026-05-23](Feature-Gap-Analysis-2026-05-23)** —
+  Phase-8 operator hardening sprint board. 14 open hardening items
+  in Part C; three forward paths (production hardening / operator
+  experience / CR-019 step 2 design). The sprint chose Part C, of
+  which 6 items shipped this session (see the Phase-8 table above).
 
 ### Change-request status
 
@@ -111,8 +120,31 @@ to its section.
 | [CR-016](Change-Requests#cr-016--mvp-hardening-operator-usable-v1) | MVP Hardening — operator-usable v1 | ✅ Done (2026-05-17) | All 14 RPT/CLI REQs at TEST; 6-item MVP-v1 critical path complete (MVP-1 fixtures @ `23a1660`, MVP-2+3 config + universes @ `c5fe390`, MVP-4 report artefacts + MVP-5 CLI @ `73bd0cb`, MVP-6 Quickstart + baseline report). 1685 tests pass. |
 | [CR-017](Change-Requests#cr-017--fastapi-webapp-backend--frontend--dockerfile-post-mvp-6) | FastAPI webapp + container deployment | ✅ Done (2026-05-17) | **All 20 CR-017 REQs at TEST after Phase B.** Phase A shipped the FastAPI skeleton + Bearer auth + HTMX dashboard polling + multi-stage Dockerfile (191.7 MB compressed). Phase B added: SSE live-state push at `/events/live-state` via sse-starlette (REQ_F_FAS_003); async JobQueue with ProcessPoolExecutor — `POST /api/backtests` returns 202+job_id, child-process isolation per REQ_NF_WEB_001 (REQ_F_FAS_006 + REQ_SDD_FAS_005); container reproducibility — base image digest-pinned at sha256:d193c6f5… + `requirements.lock` with `pip install --require-hashes` (REQ_NF_FAS_002); cookie sessions — `POST /api/session` sets `HttpOnly` + `SameSite=Strict` cookie, browser path graceful (GET / → 303 → /login). Operator entry: `tools/issue_operator_token.py` mints HMAC tokens; `/login` form pastes them into a cookie. 1851 tests pass. |
 | [CR-018](Change-Requests#cr-018--replace-whatsapp-with-slack-as-the-second-notification-channel) | WhatsApp → Slack amendment (CR-001) | 🟡 Accepted (cascade done 2026-05-18) | In-place amendment of CR-001's REQ_F_NOT_002 + REQ_SDD_NOT_007 + TC_NOT_001 + TC_NOT_010. The bundled second-channel adapter changes from `WhatsAppNotificationChannel` to `SlackNotificationChannel`. No new REQ ids; no code change yet (CR-001 Phase B still pending; the swap lands with that implementation slice). Cascade: SRS @ `9001b89`, SDS @ `b6ab608`, SDD @ `32bf641`, TP @ `3d9e2eb`. |
+| [CR-019](Change-Requests#cr-019--operator-grade-webapp-paper-trading--backtest--future-live-trading) | Operator-grade webapp (paper trading + backtest workflow) | ✅ Done (step 1, 2026-05-23) | All 34 new REQs at TEST. Step 1 (operator-grade UX + paper-trading runtime) shipped end-to-end across thirteen slices: onboarding wizard + paper panel + dashboard panels + backtest workflow + reports panel + strategy registry + recovery wizard + multi-account switcher + accessibility audits + fragment query-param pattern. Step 2 (live trading) is a separate amendment gated on REQ_F_BRK_003. |
+| [CR-020](Change-Requests#cr-020--plotly--kaleido-as-the-report-rendering-stack-drop-matplotlib) | Plotly + Kaleido replace matplotlib | ✅ Done (2026-05-22) | In-place amendment of REQ_F_RPT_001 + REQ_NF_RPT_001 + new REQ_SDD_RPT_004. `equity-curve.html` is now self-contained interactive Plotly with the JS bundle INLINED (no CDN; preserves the no-Node invariant); PNG via Kaleido. New `render_equity_comparison_html` helper consumed by CR-019's compare-two-runs panel. |
+| [CR-021](Change-Requests#cr-021--range-aware-yfinancecache-lookup) | Range-aware YFinanceCache lookup | ✅ Done (2026-05-23) | REQ_F_DAT_005 amended in-place + new REQ_SDD_DAT_014 + REQ_NF_DAT_004. Cache hit is now satisfied by either exact-key match OR envelope match (sliced read SHALL be byte-equal to an exact-key recorder run). Backtest perf side-effect: `_scan_latest_cached_bar` now picks the newest-end file by filename metadata instead of full-corpus scanning → 20× speedup on the CAC 40 / 17-month default run (~15 s vs 300 s timeout). |
+| [CR-022](Change-Requests#cr-022--live-bypass-fetch-for-paper-trading-polls) | Live-bypass fetch for paper-trading polls | ✅ Done (2026-05-23) | New REQ_F_PAP_010 + REQ_SDD_DAT_015. After backfill drains, the paper-trading bar source SHALL force-refresh upstream per poll (bypassing the CR-021 envelope cache); falls back to cache on network failure or `allow_network=False` per REQ_F_PAP_002. Backtest engine keeps using cache-first `bars()` so REQ_NF_DAT_001 replay determinism is untouched. |
+| [CR-023](Change-Requests#cr-023--overlap-tolerant-cache-fallback-in-fetch_live_bars) | Overlap-tolerant cache fallback in `fetch_live_bars` | ⚪ Proposed (2026-05-23) | Surfaced during CR-022 validation. When the network fails AND the cache's `file_end` is older than the requested `now()`, the strict envelope check misses → `data:upstream_blocked` instead of a graceful degrade. Proposes a `get_bars_overlap` helper for the fallback-only path so cached prefixes still flow. |
+| [CR-024](Change-Requests#cr-024--operator-token-rotation--lifecycle) | Operator-token rotation + lifecycle | ⚪ Proposed (2026-05-23) | Phase-8 hardening sprint C4. Adds five gaps to the current `AccountScopedTokenVerifier`: token revocation list (`jti` field + persisted denylist); multi-secret rolling rotation (`previous_secret` accepted during grace window); `seconds_until_expiry` accessor for the dashboard banner; structured-log audit (`LogCategory.SECURITY`); `trading-bot issue-token` CLI subcommand. |
 
 Legend: ⚪ Proposed · 🟡 Accepted (design-only, code Phase 6) · 🟢 Accepted (full cascade, code Phase 5) · 🔵 In-Progress · ✅ Done · 🔴 Rejected / Deferred.
+
+### Phase-8 — Operator Hardening Sprint (2026-05-23 → 2026-05-25)
+
+Post-Phase-7 hardening sprint targeting operator-grade production
+readiness. Tracked separately in
+`Documentations/Feature-Gap-Analysis-2026-05-23.md` Part C.
+
+| Item | Status |
+|---|---|
+| C2 — Structured logging + correlation IDs (`X-Request-ID` middleware; JSON-line schema; account_id binding) | ✅ Done |
+| C5 — Persistence migration drill (WAL recovery from simulated crash; SHA-locked migration audit; forward-only invariant) | ✅ Done |
+| C6 — Operations.md v1.0 finalisation (added §14 structured logging + §15 paper-trading lifecycle; cascade-aware refresh of every section) | ✅ Done |
+| C7 — Docker container hardening static portion (`STOPSIGNAL SIGTERM`; `init: true`; read-only root fs + tmpfs; `cap_drop: [ALL]`; `no-new-privileges`; `mem_limit` + `pids_limit`; secret-handling audit) | ✅ Done |
+| C8 — Multi-account drill (3-account household integration test for cross-account concentration gate + household drawdown trigger) | ✅ Done |
+| C1 — Coverage cleanup (4 strikes; 10 financial-logic files lifted from below-90% to ≥96–100%; 125 new tests) | ✅ Done |
+| C4 — Operator-token rotation + lifecycle | ⏳ Filed as CR-024 (Proposed; awaiting cascade) |
+| C7 — Docker container hardening dynamic portion (CVE scan via trivy/grype + container runtime smoke) | ⏳ Needs Docker daemon in CI |
 
 ## Traceability
 

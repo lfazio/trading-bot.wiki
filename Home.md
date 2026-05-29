@@ -125,26 +125,50 @@ to its section.
 | [CR-021](Change-Requests#cr-021--range-aware-yfinancecache-lookup) | Range-aware YFinanceCache lookup | ✅ Done (2026-05-23) | REQ_F_DAT_005 amended in-place + new REQ_SDD_DAT_014 + REQ_NF_DAT_004. Cache hit is now satisfied by either exact-key match OR envelope match (sliced read SHALL be byte-equal to an exact-key recorder run). Backtest perf side-effect: `_scan_latest_cached_bar` now picks the newest-end file by filename metadata instead of full-corpus scanning → 20× speedup on the CAC 40 / 17-month default run (~15 s vs 300 s timeout). |
 | [CR-022](Change-Requests#cr-022--live-bypass-fetch-for-paper-trading-polls) | Live-bypass fetch for paper-trading polls | ✅ Done (2026-05-23) | New REQ_F_PAP_010 + REQ_SDD_DAT_015. After backfill drains, the paper-trading bar source SHALL force-refresh upstream per poll (bypassing the CR-021 envelope cache); falls back to cache on network failure or `allow_network=False` per REQ_F_PAP_002. Backtest engine keeps using cache-first `bars()` so REQ_NF_DAT_001 replay determinism is untouched. |
 | [CR-023](Change-Requests#cr-023--overlap-tolerant-cache-fallback-in-fetch_live_bars) | Overlap-tolerant cache fallback in `fetch_live_bars` | ⚪ Proposed (2026-05-23) | Surfaced during CR-022 validation. When the network fails AND the cache's `file_end` is older than the requested `now()`, the strict envelope check misses → `data:upstream_blocked` instead of a graceful degrade. Proposes a `get_bars_overlap` helper for the fallback-only path so cached prefixes still flow. |
-| [CR-024](Change-Requests#cr-024--operator-token-rotation--lifecycle) | Operator-token rotation + lifecycle | ⚪ Proposed (2026-05-23) | Phase-8 hardening sprint C4. Adds five gaps to the current `AccountScopedTokenVerifier`: token revocation list (`jti` field + persisted denylist); multi-secret rolling rotation (`previous_secret` accepted during grace window); `seconds_until_expiry` accessor for the dashboard banner; structured-log audit (`LogCategory.SECURITY`); `trading-bot issue-token` CLI subcommand. |
+| [CR-024](Change-Requests#cr-024--operator-token-rotation--lifecycle) | Operator-token rotation + lifecycle | ✅ Done (2026-05-26) | All 11 REQs at TEST. Full cascade landed: SRS / SDS / SDD / TP stamped 2026-05-26 + implementation. Four-segment token format (`<iso>:<aid>:<jti>:<sig>`) with legacy three-segment back-compat; `OperatorTokenRevocationRepository` + migration `0007_token_revocations.sql`; `previous_secret` slot + `rotate_secret()` atomic flip (in-process rotation, no restart); `seconds_until_expiry` for dashboard banner; `LogCategory.SECURITY` audit; `trading-bot issue-token` CLI. Operations.md §6 rewritten. |
 
 Legend: ⚪ Proposed · 🟡 Accepted (design-only, code Phase 6) · 🟢 Accepted (full cascade, code Phase 5) · 🔵 In-Progress · ✅ Done · 🔴 Rejected / Deferred.
 
-### Phase-8 — Operator Hardening Sprint (2026-05-23 → 2026-05-25)
+### Phase-8 — Operator Hardening Sprint (2026-05-23 → 2026-05-26) ✅ Closed
 
-Post-Phase-7 hardening sprint targeting operator-grade production
-readiness. Tracked separately in
+Post-Phase-7 hardening sprint. Tracked separately in
 `Documentations/Feature-Gap-Analysis-2026-05-23.md` Part C.
+**All concrete items closed; one item (CVE scan) opt-in pending a
+scanner provisioning step.**
 
 | Item | Status |
 |---|---|
+| C1 — Coverage cleanup (4 strikes; 15 financial-logic files lifted from below-90% to ≥96–100%; 165 new tests) | ✅ Done |
 | C2 — Structured logging + correlation IDs (`X-Request-ID` middleware; JSON-line schema; account_id binding) | ✅ Done |
+| C4 — Operator-token rotation + lifecycle ([CR-024](Change-Requests#cr-024--operator-token-rotation--lifecycle); 11 REQs at TEST; 42 new tests) | ✅ Done |
 | C5 — Persistence migration drill (WAL recovery from simulated crash; SHA-locked migration audit; forward-only invariant) | ✅ Done |
-| C6 — Operations.md v1.0 finalisation (added §14 structured logging + §15 paper-trading lifecycle; cascade-aware refresh of every section) | ✅ Done |
-| C7 — Docker container hardening static portion (`STOPSIGNAL SIGTERM`; `init: true`; read-only root fs + tmpfs; `cap_drop: [ALL]`; `no-new-privileges`; `mem_limit` + `pids_limit`; secret-handling audit) | ✅ Done |
+| C6 — Operations.md v1.0 finalisation + §6 CR-024 rewrite + §14 structured logging + §15 paper-trading lifecycle | ✅ Done |
+| C7 — Docker container hardening (static + dynamic; 10 runtime-smoke tests against the live image; 1 CVE-scan scaffold) | ✅ Done (scanner opt-in) |
 | C8 — Multi-account drill (3-account household integration test for cross-account concentration gate + household drawdown trigger) | ✅ Done |
-| C1 — Coverage cleanup (4 strikes; 10 financial-logic files lifted from below-90% to ≥96–100%; 125 new tests) | ✅ Done |
-| C4 — Operator-token rotation + lifecycle | ⏳ Filed as CR-024 (Proposed; awaiting cascade) |
-| C7 — Docker container hardening dynamic portion (CVE scan via trivy/grype + container runtime smoke) | ⏳ Needs Docker daemon in CI |
+
+### Toward the full webapp — open work
+
+The operator-grade webapp (CR-019 step 1) is feature-complete.
+Reaching the **full webapp version** (operator can run live
+trading + every feature has a clean operator workflow) requires
+the open CRs + a small set of follow-up implementation slices.
+Tracked in `TASKS.md` under "Roadmap to full webapp version".
+
+| Slice | Status | Track |
+|---|---|---|
+| **CR-019 step 2 — Live trading mode** | Gated on REQ_F_BRK_003 broker-adapter selection | Largest single chunk; full SRS / SDS / SDD / TP cascade + concrete broker adapter + live-runtime composition layer + dashboard live-mode toggle from "disabled with tooltip" → enabled |
+| **CR-001 Phase B — Notification adapters (Slack + email)** | 🟡 Accepted; design complete; code Phase 6 | Concrete `SlackNotificationChannel` + `EmailNotificationChannel` + `notifications/loader.py` selector + `config/notifications.yaml` sample; ApprovalGate wired into RiskEngine.pre_trade between per-account + cross-account gates already landed in Phase A |
+| **CR-002 Phase B — Operator-facing hypothesis surface** | 🟡 Accepted; library + repo landed; code Phase 6 | Webapp panel to browse VALIDATED hypotheses, file new ones, view `ImprovementReport.hypothesis_ids` per shipped strategy; CR-008 `HypothesisRepository` already wired |
+| **CR-004 Phase B — Remaining stdlib webui routes** | 🟡 Accepted; Phase A done | Concrete summary / registry-list / backtests-archive / improvement-reports-history endpoints (the FastAPI surface in CR-017 covers most of these; the stdlib fallback still has placeholders) |
+| **CR-023 — Overlap-tolerant cache fallback** | ⚪ Proposed (2026-05-23) | `get_bars_overlap` for fallback-only path so cached prefixes flow when network fails AND `file_end < now()`. Small slice; ~half a session |
+| **Paper-trading session metadata persistence** | Open (CR-019 follow-up) | `RuntimeRegistry.resume_from_persistence` is discovery-only today — operator picks a session from the recovery wizard + re-supplies inputs. Full resume needs (universe / strategy_id / instrument) persisted alongside `paper-*` equity rows |
+| **Webapp rotate-secret endpoint** | Open (CR-024 follow-up) | The verifier's `rotate_secret()` is in-process; the long-term plan is `POST /api/operator/rotate-secret` gated on a household-claim token so operators rotate without touching the deployment supervisor |
+| **Multi-process revocation propagation** | Open (CR-024 follow-up) | v1 revocation cache is process-local + re-loaded on every persistence write. Multi-process deployments need an SSE / database-notify channel; not blocking single-container deployments |
+| **Webapp CVE scanner provisioning in CI** | Open | Tests are written + opt-in; CI environment needs `trivy` or `grype` installed |
+| **Phase-5+ multi-year mock-data drill** | Open (`Validation.md` §5 known limitation) | Backtest replay across the full 7-year regime-crossing window; bundled fixture is one year |
+| **Multi-account live-runtime drill** | Open (`Validation.md` §5 known limitation) | Phase-8 C8 covers the gate semantics; the runtime fan-out under a 3-account live tick is still desk-pinned |
+| **Hard-floor MC gate per phase / regime** | Open (`Validation.md` §5 known limitation) | Single global drawdown floor today; per-phase / per-regime tuning is a future CR |
+| **CR-003 — News-feed secondary signal** | 🔴 Deferred (2026-05-16) | Re-triage after the live-trading slice lands; orthogonal to portfolio mechanics |
 
 ## Traceability
 

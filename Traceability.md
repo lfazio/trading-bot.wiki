@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 547
+**Total requirements:** 558
 
-- **Reached TEST:** 547 / 547 (100%)
-- **Reached CODE:** 547 / 547 (100%)
-- **Reached TP:** 547 / 547 (100%)
-- **Reached SDD:** 547 / 547 (100%)
-- **Reached SDS:** 547 / 547 (100%)
-- **Reached SRS:** 547 / 547 (100%)
+- **Reached TEST:** 558 / 558 (100%)
+- **Reached CODE:** 558 / 558 (100%)
+- **Reached TP:** 558 / 558 (100%)
+- **Reached SDD:** 558 / 558 (100%)
+- **Reached SDS:** 558 / 558 (100%)
+- **Reached SRS:** 558 / 558 (100%)
 
 ## Requirements by Status
 
-### TEST (547)
+### TEST (558)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -207,6 +207,11 @@
 | `REQ_F_TAX_004` | Optimize after-tax never gross | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TAX_005` | Backtests apply taxes | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_TAX_006` | Phase 5+ tax-loss harvesting | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_TOK_001` | Every operator token SHALL carry a unique | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_TOK_002` | The system SHALL ship a `TokenRevocationList` | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_TOK_003` | `AccountScopedTokenVerifier` SHALL accept a | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_TOK_004` | The verifier SHALL expose a | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_TOK_005` | The system SHALL ship a `trading-bot | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_001` | Turbo 3-step pipeline | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_002` | Turbo filter criteria | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_TRB_003` | Turbo scoring formula | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -257,6 +262,7 @@
 | `REQ_NF_RGM_001` | Replay determinism: for identical bar history + identical `RegimeConf… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_RPT_001` | Bit-identical artefact replay: identical `(config_hash, seed, start_a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_TOK_001` | Every operator-token lifecycle event | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB2_002` | Every color combination in `static/app.css` SHALL meet WCAG 2.1 AA co… | SRS | ✓ | ✓ | ✓ | · | ✓ |
@@ -419,6 +425,11 @@
 | `REQ_SDD_SCT_005` | `HoldingState` SHALL be the single mutable cursor for the rotator; re… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_006` | A regime episode SHALL be the half-open interval `[entered_at, regime… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_007` | `min_holding_days` SHALL be enforced on every sector flagged for exit… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_TOK_001` | Token format SHALL be the four-segment string `<iso_timestamp>:<accou… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_TOK_002` | `TokenRevocationList.is_revoked(account_id, jti) -> bool` SHALL be O(… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_TOK_003` | Multi-secret evaluation order — `verify(...)` SHALL first attempt sig… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_TOK_004` | `seconds_until_expiry(token) -> Option[int]` SHALL parse the token's… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_TOK_005` | `trading-bot issue-token` SHALL be a `trading_system/cli.py` subcomma… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_TST_001` | A shared `BrokerAdapter` conformance test suite (`tests/adapters/conf… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TST_002` | `MockMarketDataProvider` SHALL produce identical bar series for ident… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TST_003` | Tax-engine tests SHALL include boundary cases: zero gain, exact gate… | SDD | · | ✓ | ✓ | · | ✓ |

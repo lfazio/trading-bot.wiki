@@ -334,20 +334,46 @@ different scopes**:
 
 ### 6.1 Token format
 
+CR-024 four-segment format (newly issued tokens):
+
 ```
-<iso_timestamp>:<account_id>:<hex_hmac_sha256>
+<iso_timestamp>:<account_id>:<jti>:<hex_hmac_sha256>
 ```
 
-Where `account_id` is either a concrete `AccountId` (e.g.,
-`"alpha"`) or the literal sentinel `"household"`
-(`HOUSEHOLD_CLAIM`) for cross-account reads / household-wide
-recovery. The `<iso_timestamp>` SHALL include the timezone
-(typically UTC).
+- `iso_timestamp` — ISO-8601 with timezone (typically UTC).
+- `account_id` — concrete `AccountId` (e.g., `"alpha"`) or the
+  literal sentinel `"household"` (`HOUSEHOLD_CLAIM`) for
+  cross-account reads / household-wide recovery.
+- `jti` — 32-char `uuid4().hex` token id. Used to revoke
+  individual tokens via the `TokenRevocationList` (see §6.4).
+- `hex_hmac_sha256` — HMAC over
+  `<iso_timestamp>:<account_id>:<jti>` so altering any of the
+  three signed fields invalidates the token.
 
-The HMAC is computed over `<iso_timestamp>:<account_id>` so altering
-either field invalidates the token.
+Legacy three-segment tokens (no `jti`) issued by the pre-CR-024
+verifier continue to verify and are still recognised by every
+endpoint; they cannot be revoked individually, so the operator's
+lever for a leaked legacy token is secret rotation (§6.3).
 
 ### 6.2 Generating a token
+
+The fastest path is the operator CLI subcommand:
+
+```bash
+export TRADING_BOT_OPERATOR_SECRET=<hex>
+trading-bot issue-token --account-id default --ttl 86400
+# → token on stdout (one line)
+trading-bot issue-token --account-id household --ttl 86400
+```
+
+The CLI reads the secret from the env var named by
+`--secret-env` (default `TRADING_BOT_OPERATOR_SECRET`). **Raw
+secrets SHALL NEVER appear in argv** — `--secret <hex>` is not
+a valid flag (REQ_F_TOK_005 / REQ_SDD_TOK_005). The subcommand
+also emits a structured-log entry under `category="security"`
+recording the issuance event.
+
+Programmatic alternative (for tests + tooling):
 
 ```python
 from datetime import UTC, datetime
@@ -356,7 +382,7 @@ from trading_system.accounts.token_verifier import (
     HOUSEHOLD_CLAIM,
 )
 
-secret = os.environ["OPERATOR_TOKEN_SECRET"].encode("utf-8")
+secret = os.environ["TRADING_BOT_OPERATOR_SECRET"].encode("utf-8")
 verifier = AccountScopedTokenVerifier(secret=secret, ttl_seconds=300)
 
 # Per-account:
@@ -370,17 +396,80 @@ household_token = verifier.issue(
 
 ### 6.3 Secret rotation
 
-The operator-token secret SHOULD rotate every 90 days. To rotate:
+CR-024 (2026-05-26) replaces the legacy "restart to rotate"
+procedure with an in-process rolling rotation. The operator-token
+secret SHOULD rotate every 90 days; the rotation no longer
+invalidates every in-flight token instantly.
+
+In-process rotation (REQ_F_TOK_003 / REQ_SDD_TOK_003):
+
+```python
+new_secret = os.environ["TRADING_BOT_OPERATOR_SECRET_NEW"].encode("utf-8")
+verifier.rotate_secret(new_secret)
+```
+
+After `rotate_secret(B)`:
+- Tokens signed by the old secret `A` continue to verify (slot
+  is now `previous_secret`).
+- `issue(...)` SHALL only sign with the new secret `B`.
+- The webapp's structured logs (§14) carry a SECURITY entry
+  recording the rotation event.
+
+A second `rotate_secret(C)` discards `A`; any token still in
+the wild signed by `A` is then invalid. The grace window is
+operator policy — typically 24h on a low-churn deployment, up
+to 7d if the operator manages a large fleet of tokens.
+
+**Rotating without process restart** (operator workflow):
 
 1. Generate a new secret (e.g., `python -c "import secrets;
    print(secrets.token_urlsafe(64))"`).
-2. Update `OPERATOR_TOKEN_SECRET` in the deployment's environment.
-3. **Restart the trading process** — the secret is loaded once at
-   startup; runtime updates are not supported (REQ_SDS_INT_004).
-4. Re-issue any active long-running tokens (typically zero — TTL is
-   5 minutes).
+2. Update the deployment's secret store + push it to a
+   second env var name (e.g.
+   `TRADING_BOT_OPERATOR_SECRET_NEW`).
+3. Call `verifier.rotate_secret(...)` via an operator tool / a
+   restart-grade endpoint (the v1 surface is in-process; the
+   long-term plan is a `POST /api/operator/rotate-secret`
+   route gated on a household-claim token).
+4. Verify any active issuance flows still produce tokens that
+   verify under the new secret.
+5. After the operator-chosen grace window, call
+   `rotate_secret(new_secret)` a second time with the SAME
+   value — the previous_secret slot SHALL clear, invalidating
+   any stragglers.
 
-### 6.4 Token loss
+### 6.4 Token revocation (CR-024)
+
+A leaked token (e.g., committed to a misconfigured git repo,
+shared in a screenshot, captured in a transient log) SHALL be
+revoked immediately via the `TokenRevocationList` — the
+`OperatorTokenRevocationRepository` records the
+`(account_id, jti)` pair in `operator_token_revocations` and
+the verifier rejects the token on the next `verify(...)` call
+(REQ_F_TOK_002 / REQ_SDD_TOK_002).
+
+```python
+from trading_system.persistence.repositories.token_revocations import (
+    OperatorTokenRevocationRepository,
+)
+
+repo = OperatorTokenRevocationRepository(conn=conn)
+repo.revoke(
+    account_id=AccountId("alpha"),
+    jti="<32-char uuid4 hex from the token>",
+    reason="leaked-2026-05-26",
+)
+```
+
+After the revoke call the next `verify(...)` SHALL surface
+`Err("registry:token_revoked")` (categorised; in the closed
+error set). Re-revoking the same `(account_id, jti)` is
+idempotent.
+
+**Legacy tokens (no `jti`) are unrevocable** — the only lever is
+secret rotation (§6.3).
+
+### 6.5 Token loss
 
 If the secret leaks, rotate immediately (§6.3). All in-flight
 tokens become invalid. Audit the `kill_switch_snapshots` and

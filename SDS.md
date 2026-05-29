@@ -1570,6 +1570,181 @@ algorithms are deferred to the SDD.
     after webapp restart.
 - **Covers:** REQ_F_PAP_001..005.
 
+### 3.40 `trading_system/webapp/runtimes/live_trading.py` — L7 — Live-trading runtime (CR-019 step 2)
+- **Purpose:** the runtime composition layer for live trading.
+  Mirrors §3.39's `paper_trading.py` but the broker is the
+  operator-configured concrete `BrokerAdapter` implementation
+  (REQ_F_BRK_003), not `LocalBrokerAdapter`. The concrete adapter
+  is loaded via the existing `config.broker.adapter` factory
+  selector (REQ_F_BRK_004); the runtime SHALL NOT branch on
+  adapter identity (REQ_F_LIV_001).
+- **Placement:** new file under `webapp/runtimes/`. The
+  structural audit's existing carve-out for `webapp/runtimes/`
+  (REQ_SDD_FAS_001 amendment from CR-019 step 1) covers this
+  module — it MAY reach `execution.*` / `backtesting.*` /
+  `data.*` / `portfolio.*` / `tax.*` / `strategies.*`; the
+  router + view layers remain tight.
+- **Top-level shape (REQ_SDS_WEB2_005, new):**
+  - `LiveTradingSession` — frozen dataclass: `account_id`,
+    `universe`, `strategy_id`, `started_at`, `mode_tag="live"`,
+    `broker_selector` (the `config.broker.adapter` value at
+    construction; pinned so a config rewrite mid-session doesn't
+    silently swap brokers).
+  - `LiveTradingRuntime` — class composing:
+    - the operator-configured concrete `BrokerAdapter`,
+    - the operator-configured `MarketDataProvider` (live OR the
+      operator-named recorder feed),
+    - the existing per-account decisioning pipeline (screener
+      → strategy → risk → execution),
+    - the CR-008 `BacktestResultRepository`-shaped audit slot
+      (NEW migration `0008_live_orders.sql` adds the
+      `live_orders` table; see §3.22 amendment below).
+  - `RuntimeRegistry` (existing) — extended with a `live-*`
+    prefix partition (REQ_F_LIV_004). `live_account_ids()`
+    returns only `live-*` ids; `paper_account_ids()` returns
+    only `paper-*` ids. Paper + live sessions can coexist for
+    the same `AccountId` (REQ_F_PAP_004 / REQ_F_LIV_004
+    discipline) — they are distinct sessions in the registry.
+- **Order persistence (REQ_F_LIV_007):** every order SHALL be
+  persisted to the new `live_orders` table BEFORE
+  `BrokerAdapter.submit` is called. The pre-submit row carries
+  `(account_id, order_id, broker_selector, submitted_order,
+  submitted_at, corr_id, status="pending")`. The post-submit
+  update sets `status="submitted"` + `broker_order_id` on
+  success or `status="rejected"` + `rejection_reason` on Err.
+  A process crash between the pre-submit row and the broker
+  call leaves the row in `status="pending"` — operators
+  reconcile via the dashboard's "pending orders" panel.
+- **Per-account kill switch (REQ_F_LIV_006):** the runtime
+  SHALL consult the existing `SafetyLayer.must_halt(account_id)`
+  surface before every order submission. The per-account KS is
+  the same `safety/state_manager.py` aggregate as for paper
+  trading; the discriminator is the `account_id` prefix
+  (`live-*`). Drawdown calculation uses the account's
+  per-phase floor (REQ_F_CAP_011).
+- **Audit-trail replay determinism (REQ_NF_LIV_001):** the
+  persisted order rows SHALL be byte-identical across two runs
+  against the same `(adapter mock returning a fixed sequence of
+  responses, market-data fixture, operator inputs, clock)`
+  tuple. Network-jitter against a real broker is, by nature,
+  non-deterministic and is OUT OF SCOPE for this invariant —
+  the conformance test uses a mock adapter that returns fixed
+  responses.
+- **Boundaries:**
+  - One live-ticking session per `(account_id)` (REQ_F_PAP_005
+    extended to live; the registry partitions by id prefix).
+  - The runtime SHALL NOT issue orders when the per-account KS
+    is DEGRADED or KILL.
+  - The runtime SHALL NOT issue orders when the operator
+    pre-flight (REQ_F_LIV_005) reported a failure within the
+    last 30 seconds (the `var/live-preflight.json` artefact
+    carries a timestamp; the runtime checks freshness).
+- **Test surface:**
+  - Unit tests against `LocalBrokerAdapter` as the adapter
+    stand-in (every test passes against the broker conformance
+    suite, so a mock that satisfies it is the right test
+    double).
+  - Integration drill exercising boot → 10 ticks → submit →
+    persistence audit row + post-submit update.
+  - `TC_LIV_REPLAY` audit-trail determinism (REQ_NF_LIV_001).
+- **Covers:** REQ_F_LIV_001, REQ_F_LIV_004, REQ_F_LIV_006,
+  REQ_F_LIV_007, REQ_NF_LIV_001.
+
+### 3.41 `trading_system/cli.py` — Operator pre-flight subcommand (CR-019 step 2)
+- **Purpose:** the `trading-bot live-preflight` subcommand that
+  verifies every precondition listed in REQ_F_LIV_005 before
+  the operator flips the dashboard's mode switch to `live`.
+- **Surface:** `trading-bot live-preflight [--config-dir <path>]
+  [--out <path>]`. Default `--out` is `var/live-preflight.json`.
+- **Gates run in this order** (short-circuit on the first
+  failure; every gate's outcome is logged):
+  1. Broker adapter selector is a concrete live adapter (NOT
+     `local`).
+  2. Broker adapter authenticates + reaches `account_state()`
+     successfully (`Ok`).
+  3. Operator-token secret + revocation list are provisioned
+     (`TRADING_BOT_OPERATOR_SECRET` set + `0007_token_revocations.sql`
+     applied).
+  4. Kill-switch state is `ACTIVE` (no in-flight DEGRADE /
+     KILL).
+  5. Persistence WAL integrity check passes (`PRAGMA
+     integrity_check` = `ok`).
+  6. Configured `MarketDataProvider.latest()` returns `Ok` for
+     every instrument in the active universe.
+- **Output JSON shape** (the dashboard reads this artefact to
+  decide whether the `live` chip is enabled per REQ_F_LIV_002):
+  ```json
+  {
+    "checked_at": "<iso-8601 UTC>",
+    "outcome": "ok" | "failed",
+    "gates": [
+      {"name": "broker_selector", "outcome": "ok", "message": "..."},
+      {"name": "broker_authenticate", "outcome": "failed", "message": "..."},
+      ...
+    ]
+  }
+  ```
+- **Audit:** every gate emits a structured-log entry under
+  `category="system"` carrying the gate name + outcome. The
+  CLI does NOT log secret material.
+- **Covers:** REQ_F_LIV_002, REQ_F_LIV_005.
+
+### 3.42 Webapp routes for live-mode operator actions (CR-019 step 2)
+- **Purpose:** the FastAPI surface for the four authorised
+  live-mode operator actions enumerated in REQ_F_LIV_008.
+- **Routes (all per-account-token gated; household claim
+  REJECTED):**
+  - `POST /api/accounts/{account_id}/live-mode/enable` — flip
+    the dashboard's `live` chip on for the targeted account.
+    Re-runs the pre-flight (`REQ_F_LIV_005`) inline; rejects
+    with `403 + live:preflight_failed:<gate>` on any gate fail.
+  - `POST /api/accounts/{account_id}/live-mode/disable` — flip
+    the chip off; existing in-flight live session SHALL be
+    stopped gracefully (pending orders cancelled via the
+    `BrokerAdapter.cancel(order_id)` Protocol method).
+  - `POST /api/accounts/{account_id}/emergency-stop` — KILL
+    the per-account kill switch (REQ_F_LIV_003 / REQ_F_LIV_006).
+  - `POST /api/accounts/{account_id}/broker-reconnect` —
+    re-attempt the broker authentication flow when a
+    `broker:not_authenticated` error has tripped the KS
+    (REQ_F_LIV_006 case b).
+- **Every authorised action SHALL emit a `LogCategory.SECURITY`
+  audit entry** (REQ_F_LIV_008) with `event`, `account_id`,
+  `outcome`, and `token_hash` (NEVER the raw token).
+- **Covers:** REQ_F_LIV_002, REQ_F_LIV_003, REQ_F_LIV_008.
+
+### 3.22 amendment — `persistence/migrations/0008_live_orders.sql` (CR-019 step 2)
+The CR-008 persistence layer (§3.22) gains a new migration
+`0008_live_orders.sql` adding the `live_orders` table that
+REQ_F_LIV_007 backs. Schema:
+
+```sql
+CREATE TABLE live_orders (
+    account_id          TEXT NOT NULL DEFAULT 'default',
+    order_id            TEXT NOT NULL,
+    broker_selector     TEXT NOT NULL,
+    broker_order_id     TEXT,                 -- NULL until adapter returns
+    submitted_at        TEXT NOT NULL,
+    submitted_order_json TEXT NOT NULL,        -- canonical-JSON snapshot
+    corr_id             TEXT NOT NULL,
+    status              TEXT NOT NULL,         -- 'pending'/'submitted'/'rejected'
+    rejection_reason    TEXT,
+    PRIMARY KEY (account_id, order_id)
+);
+
+CREATE INDEX idx_live_orders_submitted_at
+    ON live_orders (submitted_at);
+```
+
+New `LiveOrderRepository` (CR-008 follow-up under
+`persistence/repositories/`) provides `record_submit_intent`
+(pre-submit insert), `record_submitted` (post-submit
+broker_order_id update), `record_rejected` (post-submit
+rejection update), and `list_pending` (operator-visible
+reconciliation surface for crash-recovery).
+
+**Covers:** REQ_F_LIV_007.
+
 ---
 
 ## 4. External Interfaces
@@ -2082,3 +2257,4 @@ renumbered) and re-approved.
 | 2026-05-23 | Laurent Fazio  | wiki against the CR-021/CR-022 SDS commit | Re-approved (CR-021 + CR-022 cascade Phase 2): §3.3 (`data/yfinance/` description) amended in-place. `cache.YFinanceCache` documents the CR-021 two-pass lookup (exact-key first; envelope scan on miss with sliced read byte-identical to an exact-key recorder run; widest envelope wins; corrupted files skipped). `YFinanceMarketDataProvider` documents the CR-022 `fetch_live_bars(...)` surface — bypass-cache fetch consumed by the paper-trading bar source's post-backfill poll path; falls back to the CR-021 envelope cache on network failure or `allow_network=False` so the REQ_F_PAP_002 graceful-degradation contract holds. No new sub-component, no new YAML, no persistence-schema change. The backtest path keeps using `bars(...)` (cache-first) so REQ_NF_DAT_001 replay determinism is unaffected. SDS gate to SDD reopens for the CR-021/CR-022 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-020 SRS commit | Re-approved (CR-020 amendment — matplotlib → Plotly + Kaleido): §3.34 (`analytics/report.py` description) amended in-place. The `equity_chart.py` sub-component now ships a Plotly + Kaleido renderer instead of matplotlib. `render_equity_html(curve)` returns a self-contained interactive Plotly page with the Plotly JS bundle INLINED via `include_plotlyjs="inline"` (no CDN reference; preserves REQ_SDS_FAS_003 / REQ_NF_WEB2_001 no-Node invariant; opens in any browser without network access). The interactive surface includes zoom, hover tooltips, range slider, download-PNG/SVG from Plotly's default toolbar — meaningful UX uplift over the static base64-PNG image. `render_equity_png(curve)` uses Kaleido's static-export backend (~15 MB self-contained binary; canonical headless-chromium-free option) at the same documented 1000 × 400 px @ 100 DPI dims so dashboards embedding the PNG don't shift layout. New `render_equity_comparison_html(curves)` helper overlays two equity curves on a single Plotly figure with the legend toggle — consumed by the CR-019 backtest "compare two runs" panel. Boundaries amended: `analytics/report.py` now imports from `models / backtesting.result / analytics / notifications.canonical / result / plotly / kaleido / stdlib` (was matplotlib pre-CR-020). Determinism clarified: PNG pixel determinism is now Plotly + Kaleido version-deterministic (was matplotlib version-deterministic); HTML inlined Plotly JS is bundled with a pinned version stamp, so the HTML content-hash is NOT pinned (only the rendered figure-JSON is canonicalised — the surrounding HTML chrome's version stamp shifts with each Plotly upgrade). The 5-file bundle shape stays unchanged. SDS gate to SDD reopens for the CR-020 amendment only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-26 | Laurent Fazio  | wiki against the CR-024 SDS commit | Re-approved (CR-024 Phase 2 — operator-token rotation + lifecycle): §3.23 `accounts/` expansion. New sub-components documented under "Operator-token lifecycle (CR-024 amendment)" — `token_revocation_list.py` (in-memory denylist over the new `OperatorTokenRevocationRepository`; O(1) lookup; precedes TTL check inside `verify()`); the four-segment token format `<iso_timestamp>:<account_id>:<jti>:<hex_signature>` (legacy three-segment tokens continue to verify, grandfathered); `previous_secret` slot + `rotate_secret(new_secret)` atomic flip; `seconds_until_expiry` accessor + dashboard banner; new migration `0007_token_revocations.sql` + `OperatorTokenRevocationRepository`; structured-audit lifecycle entries under `LogCategory.SECURITY`; operator CLI `trading-bot issue-token`. SRS REQs covered: REQ_F_TOK_001..005 + REQ_NF_TOK_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-024 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-26 | Laurent Fazio  | wiki against the CR-019 step 2 SDS commit | Re-approved (CR-019 step 2 Phase 2 — broker-agnostic live-trading SDS). §3.40 added — `trading_system/webapp/runtimes/live_trading.py` at L7 mirroring §3.39's paper_trading.py but the broker is the operator-configured concrete BrokerAdapter; LiveTradingSession (frozen dataclass with `broker_selector` pinned at construction) + LiveTradingRuntime (composes BrokerAdapter + MarketDataProvider + decisioning pipeline + new LiveOrderRepository); RuntimeRegistry partitions by `live-*` vs `paper-*` prefix; order persistence pre-submit (status="pending") then post-submit update (REQ_F_LIV_007 crash-recovery); per-account KS consultation; audit-trail replay determinism (REQ_NF_LIV_001). §3.41 added — `trading-bot live-preflight` CLI subcommand with six gates run in order + JSON artefact under `var/live-preflight.json` (REQ_F_LIV_002 / REQ_F_LIV_005). §3.42 added — four FastAPI live-mode routes: enable/disable/emergency-stop/broker-reconnect, every action emits LogCategory.SECURITY audit (REQ_F_LIV_008). §3.22 amendment — new migration `0008_live_orders.sql` + new LiveOrderRepository providing record_submit_intent / record_submitted / record_rejected / list_pending. SRS REQs covered: REQ_F_LIV_001..008, REQ_NF_LIV_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-019 step 2 broker-agnostic cascade only — all prior groups remain at their previously-approved revisions. |

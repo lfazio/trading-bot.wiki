@@ -4268,17 +4268,19 @@ the operator sees the cached prefix rendered with a clear
 
 ## CR-024 — Operator-token rotation + lifecycle
 
-*Status:* Proposed
+*Status:* Accepted (SRS + SDS + SDD + Test Plan re-approved 2026-05-26; implementation in progress)
 *Proposed:* 2026-05-23 by Laurent
-*Last update:* 2026-05-23
+*Last update:* 2026-05-26
 *Related approved REQs:* REQ_S_KS_009 (operator-signed recovery),
 REQ_F_ACC_010 + REQ_SDD_ACC_007 (account-id claim), REQ_F_PER_006
 (operator-token-authenticated registry promotion), REQ_NF_LOG_001
 (audit log)
-*Tentative new REQ ids (pending acceptance):* REQ_F_TOK_001..005
+*New REQ ids (accepted 2026-05-26):* REQ_F_TOK_001..005
 (token-id field, revocation list, multi-secret roll, expiry
 warnings, issuance CLI), REQ_NF_TOK_001 (audit + replay
-determinism on the lifecycle events)
+determinism on the lifecycle events), REQ_SDD_TOK_001..005
+(token format, revocation precedence, multi-secret order,
+expiry accessor, CLI invariants)
 
 ### Motivation
 

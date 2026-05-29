@@ -244,9 +244,70 @@ This group derives from CR-006 (Accepted 2026-05-14, design-only — code deferr
 - **REQ_F_ACC_010** — Operator tokens (REQ_S_KS_009 / REQ_F_PER_006) SHALL scope per account for write actions (KS recovery, registry promotion, capital injection). The presented token SHALL carry the target `account_id`; the verifier SHALL reject a token whose `account_id` does not match the targeted account. Read actions (dashboard, household reports) SHALL be authorised at the household level. *V: T*
 - **REQ_NF_ACC_001** — Single-account deployments SHALL be 100% backwards-compatible: the existing `system.yaml`, `phases.yaml`, and `risk.yaml` files SHALL keep working without edit, the existing CLI invocation SHALL keep working, and the dashboard SHALL render the same single-account view it does today. The persistence layer's `account_id` columns (REQ_F_PER_009) SHALL hold the sentinel `"default"` for every row created by a legacy single-account deployment. *V: T, D*
 
----
+#### Operator-token lifecycle — `REQ_F_TOK_001..005`, `REQ_NF_TOK_001` (CR-024)
 
-### 3.19 Remote Notification Channels — `REQ_F_NOT`
+This group derives from **CR-024 (Accepted 2026-05-26)**. The
+`AccountScopedTokenVerifier` introduced in `REQ_F_ACC_010` ships
+with HMAC-SHA256 tokens + a TTL but five gaps appear in operator-
+grade deployments: no revocation (a leaked token is valid until
+TTL elapses), no multi-secret rolling rotation (changing the
+secret invalidates every in-flight token), no expiry warning, no
+structured audit log of issue/verify/revoke events, and no
+operator CLI for token issuance.
+
+- **REQ_F_TOK_001** — Every operator token SHALL carry a unique
+  `jti` (token id, a `uuid4().hex` string) in its signed payload.
+  The token format SHALL be `<iso_timestamp>:<account_id>:<jti>:<hex_signature>`
+  where the signature covers all three preceding fields. Tokens
+  in the legacy three-segment format `<iso_timestamp>:<account_id>:<hex_signature>`
+  SHALL continue to verify (no `jti` ⇒ no revocation possible)
+  so existing in-flight tokens survive the rollout. *V: T*
+- **REQ_F_TOK_002** — The system SHALL ship a `TokenRevocationList`
+  persisted via a new `OperatorTokenRevocationRepository` (CR-008
+  schema slot, migration `0007_token_revocations.sql`) keyed on
+  `(account_id, jti)`. The verifier SHALL reject a token whose
+  `jti` is on the list, before any TTL check; revocation SHALL
+  take effect within one verifier instance reload + SHALL persist
+  across process restarts. Tokens lacking a `jti` (legacy format)
+  SHALL be unrevocable — the operator's lever in that case is
+  secret rotation (REQ_F_TOK_003). *V: T*
+- **REQ_F_TOK_003** — `AccountScopedTokenVerifier` SHALL accept a
+  `previous_secret: bytes | None = None` constructor field. When
+  set, `verify(...)` SHALL accept tokens signed by either `secret`
+  or `previous_secret` during a grace window; `issue(...)` SHALL
+  only ever sign with `secret`. A `rotate_secret(new_secret)`
+  method SHALL move the current `secret` into `previous_secret`
+  + install `new_secret` atomically. The grace window is
+  operator-policy (default behaviour: previous_secret remains
+  valid until a follow-up `rotate_secret` clears it). *V: T*
+- **REQ_F_TOK_004** — The verifier SHALL expose a
+  `seconds_until_expiry(token) -> Option[int]` accessor returning
+  the remaining lifetime in seconds for a verified token, or
+  `Nothing()` for an expired / invalid token. Read endpoints +
+  the dashboard SHALL surface a warning banner when the value
+  drops below a configurable `warn_below_seconds` threshold
+  (default 60 s). *V: T*
+- **REQ_F_TOK_005** — The system SHALL ship a `trading-bot
+  issue-token --account-id <id> [--ttl <s>]` CLI subcommand that
+  delegates to `AccountScopedTokenVerifier.issue` + emits the
+  generated token to stdout. The CLI SHALL read the operator
+  secret from an environment variable (default
+  `TRADING_BOT_OPERATOR_SECRET`); raw secrets SHALL NEVER be
+  read from argv (visible in `ps`). *V: T*
+- **REQ_NF_TOK_001** — Every operator-token lifecycle event
+  (`issue` / `verify_ok` / `verify_failed` / `revoke` /
+  `rotate_secret`) SHALL emit a structured-log entry via the
+  Phase-8 C2 `structured_log` helper under a new
+  `LogCategory.SECURITY` category, carrying `account_id`,
+  `jti` (when present), and a categorised outcome. The audit
+  log SHALL NOT include the raw secret nor the raw token —
+  only the `jti` (which is a public identifier by design) and a
+  hash of the token body (`token_hash = sha256(token)`) for
+  cross-reference with persisted audit rows. Replay determinism:
+  the audit entries SHALL be byte-identical across two runs with
+  the same `(secret, clock, inputs)` tuple (the new `corr_id`
+  injected by the C2 middleware is the only varying field; tests
+  assert the lifecycle fields). *V: T*
 
 This group derives from CR-001 (Accepted 2026-05-14, design-only — code deferred to Phase 6). The existing `AlertChannel` Protocol (REQ_SDS_INT_003) is scoped to kill-switch state transitions; the amendment generalises it into a multi-payload `NotificationChannel` and adds an operator-in-the-loop trade-approval gate, scheduled digests, and anomaly alerts short of a KS trip. The trade-approval flow inherits CR-006's per-account operator-token surface (REQ_F_ACC_010) and CR-008's persistence-backed audit trail (REQ_F_PER_006-style HMAC verification reused for approval signatures).
 
@@ -560,3 +621,4 @@ renumbered) and re-approved.
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-019 acceptance commit | Re-approved (CR-019 cascade — operator-grade webapp design: §3.33 added covering 20 new REQs across three families. `REQ_F_WEB2_001..010` introduce the operator-grade UX surface: onboarding wizard (REQ_F_WEB2_001 — first-boot flow collecting starting capital / universe / range / strategy with end-to-end defaults so a paper-trading session lands inside 60 seconds); three-position mode switch (REQ_F_WEB2_002 — `paper` / `backtest` / `live` with `live` disabled-with-tooltip until the live-trading amendment); paper-trading panel with live equity curve + open positions + recent decisions + stop control (REQ_F_WEB2_003); backtest workflow panel with inline selectors + rerun + side-by-side compare + saved-archive list sourced from `BacktestResultRepository` (REQ_F_WEB2_004); reports panel pulling the CR-016 5-file bundle inline (REQ_F_WEB2_005); strategy registry panel with browse + improvement-report history + operator-token-gated promote (REQ_F_WEB2_006); kill-switch recovery wizard walking `RecoveryConditions` checks (REQ_F_WEB2_007); multi-account switcher when ≥ 2 accounts exist (REQ_F_WEB2_008); notifications inbox surfacing AnomalyAlert + Summary events from CR-001 fanout (REQ_F_WEB2_009); expanded live-state dashboard with per-strategy attribution + regime + drawdown gauge + FX/SP positions + safety timeline + token expiry (REQ_F_WEB2_010). `REQ_NF_WEB2_001..005` introduce the usability + accessibility constraints: no SPA / no Node toolchain preserved (REQ_NF_WEB2_001 — anchors REQ_SDS_FAS_003); WCAG 2.1 AA contrast on every color combination (REQ_NF_WEB2_002 — contrast-ratio audit in test suite); keyboard navigation + focus-trapped modals (REQ_NF_WEB2_003); `prefers-reduced-motion` SHALL fall back to event-driven SSE (REQ_NF_WEB2_004); `aria-label` on every status badge (REQ_NF_WEB2_005). `REQ_F_PAP_001..005` introduce the paper-trading runtime mode: wraps `LocalBrokerAdapter` + live `MarketDataProvider` — **not a new BrokerAdapter concrete class**, preserving the REQ_F_BRK_003 "live adapters deferred" discipline (REQ_F_PAP_001); reads bars from the CR-009 yfinance adapter with graceful degradation to cached-only on upstream block (REQ_F_PAP_002); session persistence via CR-008 repositories so webapp restart resumes cleanly (REQ_F_PAP_003); separate `account_id` namespace `paper-<utc-iso-timestamp>` (REQ_F_PAP_004); one live-ticking paper session per account_id at a time, with the dashboard switching between saved sessions (REQ_F_PAP_005). CR-019 step 1 is the load-bearing slice; step 2 (live trading) is gated on broker-adapter selection per REQ_F_BRK_003 and SHALL go through a separate SRS amendment. Implementation staging suggested as four sub-amendments: (a) onboarding + paper-trading runtime, (b) dashboard panels + backtest workflow, (c) strategy registry + operator controls + multi-account, (d) accessibility audit + final polish. SRS gate to SDS reopens for the CR-019 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-23 | Laurent Fazio  | wiki against the CR-021/CR-022 SRS commit | Re-approved (CR-021 + CR-022 cascade — disk-cache reach + paper-trading live polling). CR-021 amends REQ_F_DAT_005 in-place: a cache hit is now satisfied by either an exact-key match OR an envelope match (any cached file whose `[file_start, file_end]` window contains the requested range; sliced read SHALL be byte-identical to an exact-key recorder run). CR-022 adds REQ_F_PAP_010 to §3.33 paper-trading runtime group: after the backfill queue drains, the paper bar source SHALL force-refresh the upstream per poll (bypassing the CR-021 envelope cache) so the dashboard surfaces fresh bars; on network failure or `allow_network=False` it falls back to the cache (`REQ_F_PAP_002` graceful-degradation contract). The backtest engine SHALL continue using the cache-first `bars()` path so `REQ_NF_DAT_001` replay determinism stays bit-identical. Motivation: operator reported `market_replay:fetch_failed:AC.PA:data:not_supported:csv_only` running webapp backtests against a recorded CAC 40 corpus (exact-key mismatch with the form's prefilled range) and "paper trading just uses the cache, no live data feed" after CR-021 landed (envelope hit on every poll pinned the panel to stale bars). No existing REQ ids renumbered. SRS gate to SDS reopens for the CR-021/CR-022 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-019 SRS commit | Re-approved (CR-020 amendment — matplotlib → Plotly + Kaleido). REQ_F_RPT_001 text amended in-place: `equity-curve.html` becomes a self-contained INTERACTIVE Plotly chart (Plotly JS bundle inlined via `include_plotlyjs="inline"`; no CDN reference; preserves REQ_SDS_FAS_003 no-Node invariant); `equity-curve.png` is now produced via Plotly's Kaleido static-export backend (canonical headless-chromium-free option, ~15 MB). REQ_NF_RPT_001 clarified: PNG pixel determinism is now Plotly + Kaleido version-deterministic; HTML JS is bundled determinism for a pinned Plotly version (the rendered figure-JSON is canonicalised — the surrounding HTML chrome carries a version stamp so the HTML content-hash is NOT pinned). The 5-file bundle shape stays unchanged. No new SRS REQs. Motivation: the CR-019 expanded operator-grade webapp introduces a backtest-comparison panel + inline equity-curve render where matplotlib's static-image surface materially hurts UX — Plotly natively supports overlay traces, legend toggle, zoom / hover / range slider. CR-020 lands the renderer swap; CR-019 step 1 (b) consumes the new surface in the comparison panel. Operators run `tools/regenerate_baseline_report.py` once after the swap to refresh `var/reports/2024-baseline/manifest.json`'s `png_sha256` baseline. SRS gate to SDS reopens for the CR-020 amendment only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-26 | Laurent Fazio  | wiki against the CR-024 SRS commit | Re-approved (CR-024 cascade — operator-token rotation + lifecycle). §3.18 Multi-Account Management gains a new sub-section "Operator-token lifecycle" with six new REQs: `REQ_F_TOK_001` (every token carries a `jti = uuid4().hex` in its signed payload; legacy 3-segment tokens continue to verify so the rollout is non-disruptive); `REQ_F_TOK_002` (TokenRevocationList persisted via CR-008's new `OperatorTokenRevocationRepository` keyed on (account_id, jti); revocation precedes TTL check; legacy `jti`-less tokens unrevocable — operator's lever is secret rotation); `REQ_F_TOK_003` (multi-secret rolling rotation — `previous_secret` accepted during grace window for verify, never for issue; `rotate_secret(new_secret)` flips atomically); `REQ_F_TOK_004` (`seconds_until_expiry(token)` accessor + `warn_below_seconds` default 60 s for the dashboard banner); `REQ_F_TOK_005` (`trading-bot issue-token` CLI subcommand; secrets via env var, never argv); `REQ_NF_TOK_001` (every lifecycle event emits a `LogCategory.SECURITY` structured-log entry carrying `account_id` + `jti` (when present) + categorised outcome; raw secret + raw token never persisted — only `jti` and `token_hash`). No existing REQ ids renumbered. SRS gate to SDS reopens for the CR-024 cascade only — all prior groups remain at their previously-approved revisions. |

@@ -4,18 +4,26 @@
 
 ## Coverage Summary
 
-**Total requirements:** 558
+**Total requirements:** 575
 
-- **Reached TEST:** 558 / 558 (100%)
-- **Reached CODE:** 558 / 558 (100%)
-- **Reached TP:** 558 / 558 (100%)
-- **Reached SDD:** 558 / 558 (100%)
-- **Reached SDS:** 558 / 558 (100%)
-- **Reached SRS:** 558 / 558 (100%)
+- **Reached TEST:** 572 / 575 (99%)
+- **Reached CODE:** 572 / 575 (99%)
+- **Reached TP:** 575 / 575 (100%)
+- **Reached SDD:** 575 / 575 (100%)
+- **Reached SDS:** 575 / 575 (100%)
+- **Reached SRS:** 575 / 575 (100%)
 
 ## Requirements by Status
 
-### TEST (558)
+### TP (3)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_F_LIV_003` | A dedicated **live-trading panel** SHALL surface the live equity curv… | SRS | ✓ | · | ✓ | · | · |
+| `REQ_F_LIV_008` | Live-mode operator actions (mode flip, emergency stop, kill-switch re… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDD_LIV_005` | The four FastAPI live-mode write routes (`enable` / `disable` / `emer… | SDD | · | ✓ | ✓ | · | · |
+
+### TEST (572)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -103,6 +111,12 @@
 | `REQ_F_HOV_003` | `HedgeOverlay.size(*, portfolio, current_beta, policy, phase) -> Resu… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_HOV_004` | `OverlayPolicy(target_beta, target_vol, beta_band, hedge_ratio, rebal… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_HOV_005` | Overlay positions SHALL live in a separate `OverlayLedger` (NOT in `P… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_001` | The webapp SHALL ship a **live-trading runtime mode** that wraps the… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_002` | The dashboard's three-position mode switch's `live` position SHALL tr… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_004` | Live-trading sessions SHALL use a separate `account_id` namespace per… | SRS | ✓ | · | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_005` | The system SHALL ship a `trading-bot live-preflight` CLI subcommand v… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_006` | Each live-trading session SHALL be gated by a **per-account live-trad… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_007` | Live-mode persistence SHALL satisfy `REQ_F_PAP_003`-style guarantees:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_001` | The system SHALL ship a `backtesting/monte_carlo/` module containing… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_002` | Path generation SHALL be reached through an `MCGenerator` Protocol wi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_003` | `MCConfig(generator, n_paths, seed, block_length, gbm_params, regime_… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -250,6 +264,7 @@
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_NF_LIV_001` | Replay determinism SHALL be preserved for the audit trail: the persis… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -340,7 +355,7 @@
 | `REQ_SDD_ERR_003` | Any internal inconsistency in `risk/` (e.g., contradictory verdicts o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_004` | Configuration validation errors SHALL include the file path, the offe… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_ERR_005` | A failed `AlertChannel.deliver` SHALL retry with exponential backoff… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDD_FAS_001` | `trading_system/webapp/` SHALL import only from `fastapi`, `uvicorn`,… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_FAS_001` | `trading_system/webapp/` SHALL import only from `fastapi`, `uvicorn`,… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FAS_002` | All Pydantic response models SHALL inherit `CanonicalModel` defined i… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_FAS_003` | The HTMX frontend SHALL ship `htmx.min.js` + `htmx-sse.min.js` bundle… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_FAS_004` | Authentication SHALL be implemented as two FastAPI dependencies in `a… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -365,6 +380,12 @@
 | `REQ_SDD_IMP_004` | Each module's package docstring SHALL list the SRS / SDS / SDD requir… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_IMP_005` | The runtime tree (`trading_system/`) SHALL NOT import from `strategy_… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_IMP_006` | Engine modules (`tax/`, `risk/`, `phase_engine/`, `screener/`, `turbo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_001` | `LiveTradingRuntime` SHALL satisfy the same external contract as `Pap… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_002` | `LiveTradingRuntime` SHALL NOT import any concrete broker class. The… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_003` | Order submission SHALL follow the strict ordering: (1) check `SafetyL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_004` | `trading-bot live-preflight` SHALL run its six gates in the exact ord… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_006` | `LiveOrderRepository` SHALL be a CR-008-shape repository (REQ_F_PER_0… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_007` | The replay-determinism conformance test (`TC_LIV_REPLAY`) SHALL drive… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_LOG_002` | Kill-switch event log entries SHALL include `(snapshot_id, state_from… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LOG_003` | `ImprovementReport` log entries SHALL include `(cycle_id, best_strate… | SDD | · | ✓ | ✓ | ✓ | ✓ |
@@ -544,6 +565,7 @@
 | `REQ_SDS_WEB2_002` | Every view route SHALL accept a `fragment: bool = False` query parame… | SDS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB2_003` | The CR-019 accessibility surface SHALL be auditable from the test sui… | SDS | ✓ | · | ✓ | · | ✓ |
 | `REQ_SDS_WEB2_004` | The paper-trading runtime SHALL ship three top-level types under `tra… | SDS | ✓ | · | ✓ | ✓ | ✓ |
+| `REQ_SDS_WEB2_005` | The live-trading runtime SHALL ship three top-level types under `trad… | SDS | ✓ | · | · | ✓ | ✓ |
 | `REQ_SDS_WEB_001` | `webui/` SHALL sit at L7 alongside `main.py` and `accounts/`. The HTT… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_002` | The mutating endpoint `POST /registry/{strategy_id}/promote` SHALL de… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDS_WEB_003` | Backtest jobs SHALL be enqueued via `JobQueue.submit(job)` which pers… | SDS | ✓ | ✓ | ✓ | ✓ | ✓ |

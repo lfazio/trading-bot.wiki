@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 584
+**Total requirements:** 593
 
-- **Reached TEST:** 584 / 584 (100%)
-- **Reached CODE:** 584 / 584 (100%)
-- **Reached TP:** 584 / 584 (100%)
-- **Reached SDD:** 584 / 584 (100%)
-- **Reached SDS:** 584 / 584 (100%)
-- **Reached SRS:** 584 / 584 (100%)
+- **Reached TEST:** 593 / 593 (100%)
+- **Reached CODE:** 593 / 593 (100%)
+- **Reached TP:** 593 / 593 (100%)
+- **Reached SDD:** 593 / 593 (100%)
+- **Reached SDS:** 593 / 593 (100%)
+- **Reached SRS:** 593 / 593 (100%)
 
 ## Requirements by Status
 
-### TEST (584)
+### TEST (593)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -147,6 +147,10 @@
 | `REQ_F_PAP_012` | **CR-025 (2026-05-30).** `PaperBrokerAdapter` SHALL pass the `tests/i… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_PAP_013` | **CR-025 (2026-05-30).** `config/system.yaml`'s `broker.adapter` fiel… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_014` | **CR-025 (2026-05-30).** The `trading-bot live-preflight` CLI (REQ_F_… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_015` | **CR-026 (2026-05-30).** The paper-trading runtime SHALL evaluate str… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_016` | **CR-026 (2026-05-30).** The runtime's bar source SHALL fan out acros… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_017` | **CR-026 (2026-05-30).** The SSE `PaperStateResponse` payload SHALL c… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_018` | **CR-026 (2026-05-30).** The dashboard SHALL render the per-instrumen… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_002` | The persistence layer SHALL expose one repository per aggregate root:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_003` | Writes SHALL be wrapped in explicit transactions (`BEGIN ... COMMIT`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -411,6 +415,11 @@
 | `REQ_SDD_PAP_003` | `PaperBrokerAdapter.account_state()` SHALL return an `Account` row co… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PAP_004` | `config/system.yaml`'s `broker.adapter` validation SHALL accept the n… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_PAP_005` | The `trading-bot live-preflight` CLI's `broker_selector` gate SHALL a… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_006` | `PaperTradingRuntime`'s constructor SHALL accept `universe_id: str` r… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_007` | Per tick cycle the runtime SHALL construct `MarketState(universe=self… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_PAP_008` | The `MultiInstrumentBarSource` at `trading_system/webapp/runtimes/yfi… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_009` | `PaperStateResponse` SHALL be extended with a `per_instrument: tuple[… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_010` | The dashboard template (`trading_system/webapp/templates/dashboard.ht… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_003` | `RiskEngine.pre_trade()` SHALL execute in O(P) where P is the number… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |

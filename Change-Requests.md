@@ -4804,8 +4804,9 @@ go up" — those get rejected at the form boundary.
 
 ## CR-028 — Technical-indicator library for the quant layer
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-30 by Laurent
+*Accepted:* 2026-05-30 — cascade Phase 1..4 landed in this wiki commit (SRS §3.34 REQ_F_IND_001..006 + REQ_NF_IND_001; SDS §3.43; SDD §13.34 REQ_SDD_IND_001..005; Test Plan TC_IND_001..010).
 *Last update:* 2026-05-30
 *Related approved REQs:* REQ_F_QNT_001..006 (Hypothesis layer +
 overfitting metrics — CR-002), REQ_F_BCT_001 (deterministic

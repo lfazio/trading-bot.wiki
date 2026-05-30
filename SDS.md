@@ -1839,6 +1839,78 @@ reconciliation surface for crash-recovery).
 
 **Covers:** REQ_F_LIV_007.
 
+### 3.43 `trading_system/quant/indicators/` — L3 — Technical-indicator library (CR-028)
+- **Purpose (CR-028, 2026-05-30):** the canonical closed set of
+  technical-analysis primitives strategies + the hypothesis runner
+  consume — SMA-N / RSI / ATR / OBV / ADX. Pure-function helpers
+  with Decimal-only arithmetic so backtest + live runtime see
+  byte-identical signals.
+- **Placement:** `trading_system/quant/indicators/` — a NEW
+  top-level `quant/` package (NOT under `strategy_lab/quant/` —
+  the offline-only REQ_NF_QNT_001 boundary stays untouched).
+  Runtime modules (`backtesting/`, `webapp/runtimes/`,
+  `strategies/`) MAY import freely.
+- **Top-level shape (REQ_F_IND_001):**
+  - `sma(closes: Sequence[Decimal], n: int) -> tuple[Decimal | None, ...]`
+  - `rsi(closes: Sequence[Decimal], n: int = 14) -> tuple[Decimal | None, ...]`
+  - `atr(bars: Sequence[Bar], n: int = 14) -> tuple[Decimal | None, ...]`
+  - `obv(bars: Sequence[Bar]) -> tuple[Decimal, ...]`
+  - `adx(bars: Sequence[Bar], n: int = 14) -> tuple[Decimal | None, ...]`
+- **Return-shape contract (REQ_F_IND_002):** parallel series of
+  the same length as the input. Warm-up indices (`i < n - 1` for
+  SMA; the Wilder warm-up window for RSI/ATR/ADX) hold `None`.
+  OBV is cumulative from index 0 — no `None` element ever
+  appears in its output.
+- **Wilder smoothing (REQ_F_IND_004):** RSI / ATR / ADX use the
+  recurrence `new = ((n-1) × prev + current) / n` after the
+  initial simple-average seed at index `n-1`. The function
+  docstring SHALL cite the recurrence + reference Welles Wilder's
+  *New Concepts in Technical Trading Systems* (1978) so operators
+  can audit against a textbook implementation.
+- **Determinism (REQ_F_IND_006 / REQ_NF_DET_001):** each function
+  is a pure-Decimal computation — no `math.*` floats, no `random`,
+  no module-level state. Two calls with identical inputs produce
+  identical output tuples.
+- **Boundaries:**
+  - NO numpy / pandas / scipy dependency (REQ_F_IND_003).
+    Pure-Python `decimal` only.
+  - NO module-level config / cache — every call is stateless.
+    Tests SHALL NOT need a fixture-setup teardown.
+  - NO I/O — indicator functions read their inputs from the
+    caller; they don't reach `MarketDataProvider`. Strategies
+    fetch the bar window once + pass it to the indicator.
+- **`VolatilityIndexProvider` (REQ_F_IND_005):** lives at
+  `trading_system/data/volatility_index.py` — a Protocol with
+  `latest(symbol: str) -> Result[Bar, str]`. Concrete
+  `YFinanceVolatilityIndexProvider` wraps the existing CR-009
+  `YFinanceMarketDataProvider` against `^VIX` / `^VSTOXX`. The
+  bar series replays bit-identically through the CR-021 envelope
+  cache.
+- **Strategy integration (REQ_F_IND_001 follow-on):** strategies
+  consume indicators via straight function calls — no Strategy
+  Protocol changes. A future `IndicatorAwareStrategy` mixin may
+  formalise the indicator-window-fetch pattern; v1 doesn't ship
+  it because the existing `MarketDataProvider.bars(...)` accessor
+  already gives strategies the input series.
+- **`StrategyMetrics` extension (CR-028 / CR-015 follow-on):** the
+  existing `StrategyMetrics` frozen dataclass gains optional
+  `*_signal` fields — `sma_200_signal`, `rsi_signal`, `atr_signal`,
+  `obv_signal`, `adx_signal`, `vix_signal` — each a
+  `Decimal | None`. Strategies that consume the indicators at
+  decision time SHALL populate the relevant `*_signal` so
+  CR-015's `TradeRationale.signal_reason` carries the reading.
+- **Test surface:**
+  - Golden-value tests against hand-computed series for a
+    5-to-10-bar fixture per indicator (NIST-style golden vectors).
+  - Determinism tests: each indicator called twice on the same
+    input produces tuple-equal output (REQ_F_IND_006).
+  - Warm-up tests: assert `None` at every index `< n-1` for SMA;
+    same for RSI/ATR/ADX after their respective warm-up.
+  - VolatilityIndexProvider integration: a stub
+    `MarketDataProvider` returning a pinned bar series + the
+    wrapped concrete returns the same Bar shape (REQ_F_IND_005).
+- **Covers:** REQ_F_IND_001..006, REQ_NF_IND_001.
+
 ---
 
 ## 4. External Interfaces
@@ -2356,3 +2428,4 @@ renumbered) and re-approved.
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-025 SRS commit | Re-approved (CR-025 Phase 2 — paper trading as a PaperBrokerAdapter SDS). §3.4 execution gains a new `PaperBrokerAdapter` implementation entry — same surface as LocalBrokerAdapter but takes a MarketDataProvider slot (typically YFinanceMarketDataProvider) + fee/slippage models + starting cash; calls `market_data.latest(instrument)` inside `submit()` to seed the fill price. No credentials. Passes the existing conformance suite (REQ_F_PAP_012). Selection table extended: `config.broker.adapter` closed set is now `{"local", "paper"}` + live-broker selectors via REQ_F_BRK_003 amendments. The legacy `webapp/runtimes/paper_trading.py` wrapper is deprecated and scheduled for removal once operators have migrated to running paper sessions through `LiveTradingRuntime + PaperBrokerAdapter`. SRS REQs covered: REQ_F_PAP_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-025 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-026 SRS commit | Re-approved (CR-026 Phase 2 — multi-instrument paper-trading runtime SDS). §3.39 `webapp/runtimes/paper_trading.py` amended with a CR-026 sub-section documenting: universe_id parameter (legacy single-instrument constructor accepted for backwards-compat), `MarketState(universe=tuple(universe.stocks), …)` constructed per tick, per-proposal broker.submit fan-out, SSE `PaperStateResponse.per_instrument: tuple[InstrumentRow, …]` extension. New §3.39c — `webapp/runtimes/yfinance_bar_source.py` documents `MultiInstrumentBarSource` (frozen dataclass holding lex-sorted universe + wrapped MarketDataProvider; `poll() -> Result[Mapping[InstrumentId, Bar], str]` with partial-fan-out graceful-degrade — `Err("data:no_bars")` only when EVERY symbol fails). Determinism: lex-sorted iteration preserves byte-equal replay (REQ_NF_DAT_001) across multi-instrument sessions. SRS REQs covered: REQ_F_PAP_015..017. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-026 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-027 SRS commit | Re-approved (CR-027 Phase 2 — operator hypothesis-filing webapp surface SDS). §3.26 `strategy_lab/quant/` amended with a CR-027 sub-section documenting: strategy_lab/quant/ remains offline-only (REQ_NF_QNT_001 unchanged); operator surface lives under `webapp/routers/views/hypotheses.py` (view route — REQ_F_QNT_007) + `webapp/routers/api/hypotheses.py` (write + read + per-strategy lineage — REQ_F_QNT_008..010); routes call into the existing HypothesisValidator + HypothesisRepository via FastAPI `app.state` slots; writes gated by `require_account_token(account_id)`; household-scope tokens REJECTED on every write (same pattern as REQ_SDD_LIV_005); form template + browse panel use HTMX hx-post/hx-get — no SPA, no Node toolchain (REQ_NF_WEB2_001). SRS REQs covered: REQ_F_QNT_007..010. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-027 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-30 | Laurent Fazio  | wiki against the CR-028 SRS commit | Re-approved (CR-028 Phase 2 — technical-indicator library SDS). §3.43 added — `trading_system/quant/indicators/` at L3 documents the closed indicator function set + return-shape contract + Wilder smoothing recurrence + determinism guarantees + boundaries (no numpy/pandas, no I/O, no module state). The `VolatilityIndexProvider` Protocol at `trading_system/data/volatility_index.py` + `YFinanceVolatilityIndexProvider` concrete wraps the existing CR-009 cache against `^VIX` / `^VSTOXX`. StrategyMetrics gains optional `*_signal` fields (sma_200_signal, rsi_signal, atr_signal, obv_signal, adx_signal, vix_signal — each Decimal | None) so CR-015 TradeRationale.signal_reason carries the indicator reading. The package is runtime-safe — both `backtesting/` and `webapp/runtimes/` MAY import it. SRS REQs covered: REQ_F_IND_001..006 + REQ_NF_IND_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-028 cascade only — all prior groups remain at their previously-approved revisions. |

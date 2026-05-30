@@ -157,15 +157,33 @@ algorithms are deferred to the SDD.
 - **Purpose:** abstract every broker operation; isolate broker-specific code.
 - **Interface (`BrokerAdapter`):** `submit(order)`, `cancel(order_id)`,
   `positions()`, `account_state()`, `instrument(symbol)`, `subscribe(symbols)`.
-- **Implementations:** `LocalBrokerAdapter` — in-process deterministic broker
-  that simulates fills, fees, and slippage; the only concrete adapter shipped
-  in the lifecycle and the conformance baseline for any future live-broker
-  adapter (REQ_F_BRK_002). Live-broker adapters are deferred (REQ_F_BRK_003).
-- **Selection:** `config.broker.adapter` chooses the active implementation
-  (REQ_F_BRK_004).
+- **Implementations:**
+  - `LocalBrokerAdapter` — in-process deterministic broker that
+    simulates fills, fees, and slippage from operator-supplied
+    ticks. The conformance baseline for every other adapter
+    (REQ_F_BRK_002).
+  - **CR-025 (2026-05-30):** `PaperBrokerAdapter` — paper-trading
+    adapter that simulates fills against **live** market prices.
+    Same surface as `LocalBrokerAdapter` but takes a
+    `MarketDataProvider` slot (typically
+    `YFinanceMarketDataProvider`) + fee/slippage models +
+    starting cash; calls `market_data.latest(instrument)`
+    inside `submit()` to seed the fill price. No credentials.
+    Passes the same conformance suite (REQ_F_PAP_012). The
+    legacy `webapp/runtimes/paper_trading.py` wrapper is
+    deprecated and scheduled for removal once operators have
+    migrated to running paper sessions through
+    `LiveTradingRuntime + PaperBrokerAdapter`.
+  - Live-broker adapters remain deferred per REQ_F_BRK_003 +
+    enter the lifecycle through their own SRS amendment + the
+    conformance gate.
+- **Selection:** `config.broker.adapter` chooses the active
+  implementation; v1 closed set is `{"local", "paper"}` +
+  whatever live-broker selectors land via REQ_F_BRK_003
+  amendments (REQ_F_BRK_004 + REQ_F_PAP_013).
 - **No upstream module** (L3+) imports a concrete broker; only `BrokerAdapter`
   (REQ_F_BRK_005).
-- **Covers:** REQ_F_BRK_001 … REQ_F_BRK_005.
+- **Covers:** REQ_F_BRK_001 … REQ_F_BRK_005, REQ_F_PAP_011..014.
 
 ### 3.5 `tax/` — L3
 - **Purpose:** France CTO (PFU) tax engine plus the tax-aware trade gate.
@@ -2259,3 +2277,4 @@ renumbered) and re-approved.
 | 2026-05-22 | Laurent Fazio  | wiki against the CR-020 SRS commit | Re-approved (CR-020 amendment — matplotlib → Plotly + Kaleido): §3.34 (`analytics/report.py` description) amended in-place. The `equity_chart.py` sub-component now ships a Plotly + Kaleido renderer instead of matplotlib. `render_equity_html(curve)` returns a self-contained interactive Plotly page with the Plotly JS bundle INLINED via `include_plotlyjs="inline"` (no CDN reference; preserves REQ_SDS_FAS_003 / REQ_NF_WEB2_001 no-Node invariant; opens in any browser without network access). The interactive surface includes zoom, hover tooltips, range slider, download-PNG/SVG from Plotly's default toolbar — meaningful UX uplift over the static base64-PNG image. `render_equity_png(curve)` uses Kaleido's static-export backend (~15 MB self-contained binary; canonical headless-chromium-free option) at the same documented 1000 × 400 px @ 100 DPI dims so dashboards embedding the PNG don't shift layout. New `render_equity_comparison_html(curves)` helper overlays two equity curves on a single Plotly figure with the legend toggle — consumed by the CR-019 backtest "compare two runs" panel. Boundaries amended: `analytics/report.py` now imports from `models / backtesting.result / analytics / notifications.canonical / result / plotly / kaleido / stdlib` (was matplotlib pre-CR-020). Determinism clarified: PNG pixel determinism is now Plotly + Kaleido version-deterministic (was matplotlib version-deterministic); HTML inlined Plotly JS is bundled with a pinned version stamp, so the HTML content-hash is NOT pinned (only the rendered figure-JSON is canonicalised — the surrounding HTML chrome's version stamp shifts with each Plotly upgrade). The 5-file bundle shape stays unchanged. SDS gate to SDD reopens for the CR-020 amendment only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-26 | Laurent Fazio  | wiki against the CR-024 SDS commit | Re-approved (CR-024 Phase 2 — operator-token rotation + lifecycle): §3.23 `accounts/` expansion. New sub-components documented under "Operator-token lifecycle (CR-024 amendment)" — `token_revocation_list.py` (in-memory denylist over the new `OperatorTokenRevocationRepository`; O(1) lookup; precedes TTL check inside `verify()`); the four-segment token format `<iso_timestamp>:<account_id>:<jti>:<hex_signature>` (legacy three-segment tokens continue to verify, grandfathered); `previous_secret` slot + `rotate_secret(new_secret)` atomic flip; `seconds_until_expiry` accessor + dashboard banner; new migration `0007_token_revocations.sql` + `OperatorTokenRevocationRepository`; structured-audit lifecycle entries under `LogCategory.SECURITY`; operator CLI `trading-bot issue-token`. SRS REQs covered: REQ_F_TOK_001..005 + REQ_NF_TOK_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-024 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-26 | Laurent Fazio  | wiki against the CR-019 step 2 SDS commit | Re-approved (CR-019 step 2 Phase 2 — broker-agnostic live-trading SDS). §3.40 added — `trading_system/webapp/runtimes/live_trading.py` at L7 mirroring §3.39's paper_trading.py but the broker is the operator-configured concrete BrokerAdapter; LiveTradingSession (frozen dataclass with `broker_selector` pinned at construction) + LiveTradingRuntime (composes BrokerAdapter + MarketDataProvider + decisioning pipeline + new LiveOrderRepository); RuntimeRegistry partitions by `live-*` vs `paper-*` prefix; order persistence pre-submit (status="pending") then post-submit update (REQ_F_LIV_007 crash-recovery); per-account KS consultation; audit-trail replay determinism (REQ_NF_LIV_001). §3.41 added — `trading-bot live-preflight` CLI subcommand with six gates run in order + JSON artefact under `var/live-preflight.json` (REQ_F_LIV_002 / REQ_F_LIV_005). §3.42 added — four FastAPI live-mode routes: enable/disable/emergency-stop/broker-reconnect, every action emits LogCategory.SECURITY audit (REQ_F_LIV_008). §3.22 amendment — new migration `0008_live_orders.sql` + new LiveOrderRepository providing record_submit_intent / record_submitted / record_rejected / list_pending. SRS REQs covered: REQ_F_LIV_001..008, REQ_NF_LIV_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-019 step 2 broker-agnostic cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-30 | Laurent Fazio  | wiki against the CR-025 SRS commit | Re-approved (CR-025 Phase 2 — paper trading as a PaperBrokerAdapter SDS). §3.4 execution gains a new `PaperBrokerAdapter` implementation entry — same surface as LocalBrokerAdapter but takes a MarketDataProvider slot (typically YFinanceMarketDataProvider) + fee/slippage models + starting cash; calls `market_data.latest(instrument)` inside `submit()` to seed the fill price. No credentials. Passes the existing conformance suite (REQ_F_PAP_012). Selection table extended: `config.broker.adapter` closed set is now `{"local", "paper"}` + live-broker selectors via REQ_F_BRK_003 amendments. The legacy `webapp/runtimes/paper_trading.py` wrapper is deprecated and scheduled for removal once operators have migrated to running paper sessions through `LiveTradingRuntime + PaperBrokerAdapter`. SRS REQs covered: REQ_F_PAP_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-025 cascade only — all prior groups remain at their previously-approved revisions. |

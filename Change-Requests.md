@@ -4438,7 +4438,7 @@ the JSON-line schema + correlation id middleware shipped there.
 
 ## CR-025 — Paper trading as a `PaperBrokerAdapter`
 
-*Status:* Proposed
+*Status:* Accepted (SRS + SDS + SDD + Test Plan re-approved 2026-05-30; implementation in progress)
 *Proposed:* 2026-05-30 by Laurent
 *Last update:* 2026-05-30
 *Related approved REQs:* REQ_F_BRK_001..005 (broker adapter

@@ -6,8 +6,8 @@
 
 **Total requirements:** 622
 
-- **Reached TEST:** 613 / 622 (98%)
-- **Reached CODE:** 613 / 622 (98%)
+- **Reached TEST:** 622 / 622 (100%)
+- **Reached CODE:** 622 / 622 (100%)
 - **Reached TP:** 622 / 622 (100%)
 - **Reached SDD:** 622 / 622 (100%)
 - **Reached SDS:** 622 / 622 (100%)
@@ -15,21 +15,7 @@
 
 ## Requirements by Status
 
-### TP (9)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_PER_011` | **CR-029 (2026-05-30).** The persistence layer SHALL add an `Instrume… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_PER_012` | **CR-029 (2026-05-30).** `PaperTradingRuntime` SHALL fan out to the `… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_PER_013` | **CR-029 (2026-05-30).** The webapp SHALL expose a read endpoint `GET… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_PER_014` | **CR-029 (2026-05-30).** Two paper sessions against the same cached y… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDD_PER_010` | `0009_instrument_bars.sql` SHALL apply cleanly via the bundled `Migra… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_PER_011` | `InstrumentBarRepository.append_bars(rows, *, account_id)` SHALL wrap… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_PER_012` | `PaperTradingRuntime._apply_bar` SHALL fan out to `app.state.instrume… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_PER_013` | The `GET /api/accounts/{account_id}/bars` route SHALL: (a) require `D… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_PER_014` | Replay determinism conformance: a test SHALL drive `PaperTradingRunti… | SDD | · | ✓ | ✓ | · | · |
-
-### TEST (613)
+### TEST (622)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -181,6 +167,10 @@
 | `REQ_F_PER_008` | `KillSwitchSnapshotRepository` SHALL replace the existing `FileSnapsh… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_009` | Every persisted aggregate SHALL carry an `account_id` column (CR-006)… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_010` | The persistence layer SHALL be the ONLY component that imports `sqlit… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PER_011` | **CR-029 (2026-05-30).** The persistence layer SHALL add an `Instrume… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PER_012` | **CR-029 (2026-05-30).** `PaperTradingRuntime` SHALL fan out to the `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PER_013` | **CR-029 (2026-05-30).** The webapp SHALL expose a read endpoint `GET… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PER_014` | **CR-029 (2026-05-30).** Two paper sessions against the same cached y… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PMG_001` | The system SHALL ship a `portfolio_manager/` module containing four p… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PMG_002` | `Rebalancer.propose(portfolio, *, phase_targets, drift_band)` SHALL e… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PMG_003` | `SectorRotatorFacade.propose(rotation_proposals, *, portfolio, instru… | SRS | · | ✓ | ✓ | ✓ | ✓ |
@@ -458,6 +448,11 @@
 | `REQ_SDD_PER_006` | `BacktestResultRepository.lookup(strategy_id, git_sha, config_hash, s… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_007` | `KillSwitchSnapshotRepository.write(snapshot)` SHALL be the default `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_008` | Every schema table SHALL carry an `account_id` column with `DEFAULT '… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PER_010` | `0009_instrument_bars.sql` SHALL apply cleanly via the bundled `Migra… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PER_011` | `InstrumentBarRepository.append_bars(rows, *, account_id)` SHALL wrap… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PER_012` | `PaperTradingRuntime._apply_bar` SHALL fan out to `app.state.instrume… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PER_013` | The `GET /api/accounts/{account_id}/bars` route SHALL: (a) require `D… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PER_014` | Replay determinism conformance: a test SHALL drive `PaperTradingRunti… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_PMG_001` | `Rebalancer.propose(portfolio, *, phase_targets)` SHALL iterate `phas… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PMG_002` | `TaxHarvesterFacade.propose` SHALL silently drop suggestions whose `i… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PMG_003` | `SectorRotatorFacade.propose` SHALL return `()` when `rotation_propos… | SDD | · | ✓ | ✓ | ✓ | ✓ |

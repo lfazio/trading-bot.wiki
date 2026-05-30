@@ -1587,6 +1587,62 @@ algorithms are deferred to the SDD.
   - Integration drill exercising boot → 10 bars → stop → resume
     after webapp restart.
 - **Covers:** REQ_F_PAP_001..005.
+- **CR-026 amendment (2026-05-30) — multi-instrument fan-out:**
+  - The runtime SHALL accept a `universe_id` (string — e.g.
+    `"cac40"`, `"eu-dividend-starter"`) and resolve it through the
+    existing `UniverseLoader` to a tuple of `Stock` instances.
+    The legacy single `instrument` constructor parameter is
+    deprecated; for backwards-compat the runtime accepts EITHER a
+    universe id OR a single instrument (the single-instrument
+    path constructs a degenerate universe of one).
+  - On each tick cycle the runtime SHALL construct
+    `MarketState(universe=tuple(universe.stocks), as_of=tick.at,
+    bars=..., screener_ranking=..., regime=...)` so
+    `Strategy.evaluate(state)` sees the full set. The strategy's
+    `TradeProposal` tuple may now target any instrument in the
+    universe; the runtime fans out submission through the
+    existing per-proposal `broker.submit(...)` path.
+  - The bar-source fan-out (REQ_F_PAP_016) is the responsibility
+    of `yfinance_bar_source.py` (CR-026 amendment, §3.39c
+    below) — the runtime consumes a single `BarSource`-shaped
+    object whose `poll()` returns a `{InstrumentId: Bar}` mapping.
+    Replay determinism (REQ_NF_DAT_001) extends to multi-instrument
+    sessions because the fan-out order is lex-sorted by symbol.
+  - The SSE channel SHALL emit a `PaperStateResponse` payload
+    carrying `per_instrument: tuple[InstrumentRow, ...]` (one row
+    per symbol, sorted lex; fields per REQ_F_PAP_017) in addition
+    to the legacy `latest_bar` field (now the **pinned**
+    instrument's latest bar, default = first symbol in lex order).
+  - **Covers (CR-026):** REQ_F_PAP_015..017 (REQ_F_PAP_018 covered
+    by the dashboard template — §8.24).
+
+### 3.39c `trading_system/webapp/runtimes/yfinance_bar_source.py` — L7 — Per-instrument bar fan-out (CR-026)
+- **Purpose (CR-026, 2026-05-30):** wrap the CR-009
+  `YFinanceMarketDataProvider` so a single `poll()` call returns
+  the **latest bar for every instrument in the configured
+  universe** with a single batched upstream request.
+- **Shape:**
+  - `MultiInstrumentBarSource` — frozen dataclass holding the
+    `universe: tuple[Stock, ...]` (already lex-sorted by symbol at
+    construction; mis-sorted input is normalised), the wrapped
+    `MarketDataProvider` slot, and the polling cadence.
+  - `poll() -> Result[Mapping[InstrumentId, Bar], str]` — single
+    batched call. v1 implementation: for each symbol, call the
+    wrapped provider's `latest(instrument)`; future optimisation
+    aggregates into a single `yfinance.download(symbols=[…])`
+    call inside the provider. The Result is `Err("data:no_bars")`
+    iff EVERY symbol fails; partial fan-out returns `Ok({…})`
+    with the successful subset (matching CR-021 graceful-degrade
+    semantics).
+- **Determinism:** the returned mapping iterates in lex-sorted
+  symbol order so byte-equal replay is preserved across runs that
+  hit the same cache (REQ_NF_DAT_001 / REQ_F_PAP_016).
+- **Network discipline:** the source SHALL respect the wrapped
+  provider's rate-limit budget. v1 ships per-symbol calls (≤ 40
+  symbols × 1 call / tick cycle / 2 s = 20 req/s peak); a follow-up
+  CR may batch this into a single `yfinance.download(...)` if the
+  per-symbol load proves measurable.
+- **Covers:** REQ_F_PAP_016.
 
 ### 3.40 `trading_system/webapp/runtimes/live_trading.py` — L7 — Live-trading runtime (CR-019 step 2)
 - **Purpose:** the runtime composition layer for live trading.
@@ -2278,3 +2334,4 @@ renumbered) and re-approved.
 | 2026-05-26 | Laurent Fazio  | wiki against the CR-024 SDS commit | Re-approved (CR-024 Phase 2 — operator-token rotation + lifecycle): §3.23 `accounts/` expansion. New sub-components documented under "Operator-token lifecycle (CR-024 amendment)" — `token_revocation_list.py` (in-memory denylist over the new `OperatorTokenRevocationRepository`; O(1) lookup; precedes TTL check inside `verify()`); the four-segment token format `<iso_timestamp>:<account_id>:<jti>:<hex_signature>` (legacy three-segment tokens continue to verify, grandfathered); `previous_secret` slot + `rotate_secret(new_secret)` atomic flip; `seconds_until_expiry` accessor + dashboard banner; new migration `0007_token_revocations.sql` + `OperatorTokenRevocationRepository`; structured-audit lifecycle entries under `LogCategory.SECURITY`; operator CLI `trading-bot issue-token`. SRS REQs covered: REQ_F_TOK_001..005 + REQ_NF_TOK_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-024 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-26 | Laurent Fazio  | wiki against the CR-019 step 2 SDS commit | Re-approved (CR-019 step 2 Phase 2 — broker-agnostic live-trading SDS). §3.40 added — `trading_system/webapp/runtimes/live_trading.py` at L7 mirroring §3.39's paper_trading.py but the broker is the operator-configured concrete BrokerAdapter; LiveTradingSession (frozen dataclass with `broker_selector` pinned at construction) + LiveTradingRuntime (composes BrokerAdapter + MarketDataProvider + decisioning pipeline + new LiveOrderRepository); RuntimeRegistry partitions by `live-*` vs `paper-*` prefix; order persistence pre-submit (status="pending") then post-submit update (REQ_F_LIV_007 crash-recovery); per-account KS consultation; audit-trail replay determinism (REQ_NF_LIV_001). §3.41 added — `trading-bot live-preflight` CLI subcommand with six gates run in order + JSON artefact under `var/live-preflight.json` (REQ_F_LIV_002 / REQ_F_LIV_005). §3.42 added — four FastAPI live-mode routes: enable/disable/emergency-stop/broker-reconnect, every action emits LogCategory.SECURITY audit (REQ_F_LIV_008). §3.22 amendment — new migration `0008_live_orders.sql` + new LiveOrderRepository providing record_submit_intent / record_submitted / record_rejected / list_pending. SRS REQs covered: REQ_F_LIV_001..008, REQ_NF_LIV_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-019 step 2 broker-agnostic cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-025 SRS commit | Re-approved (CR-025 Phase 2 — paper trading as a PaperBrokerAdapter SDS). §3.4 execution gains a new `PaperBrokerAdapter` implementation entry — same surface as LocalBrokerAdapter but takes a MarketDataProvider slot (typically YFinanceMarketDataProvider) + fee/slippage models + starting cash; calls `market_data.latest(instrument)` inside `submit()` to seed the fill price. No credentials. Passes the existing conformance suite (REQ_F_PAP_012). Selection table extended: `config.broker.adapter` closed set is now `{"local", "paper"}` + live-broker selectors via REQ_F_BRK_003 amendments. The legacy `webapp/runtimes/paper_trading.py` wrapper is deprecated and scheduled for removal once operators have migrated to running paper sessions through `LiveTradingRuntime + PaperBrokerAdapter`. SRS REQs covered: REQ_F_PAP_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-025 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-30 | Laurent Fazio  | wiki against the CR-026 SRS commit | Re-approved (CR-026 Phase 2 — multi-instrument paper-trading runtime SDS). §3.39 `webapp/runtimes/paper_trading.py` amended with a CR-026 sub-section documenting: universe_id parameter (legacy single-instrument constructor accepted for backwards-compat), `MarketState(universe=tuple(universe.stocks), …)` constructed per tick, per-proposal broker.submit fan-out, SSE `PaperStateResponse.per_instrument: tuple[InstrumentRow, …]` extension. New §3.39c — `webapp/runtimes/yfinance_bar_source.py` documents `MultiInstrumentBarSource` (frozen dataclass holding lex-sorted universe + wrapped MarketDataProvider; `poll() -> Result[Mapping[InstrumentId, Bar], str]` with partial-fan-out graceful-degrade — `Err("data:no_bars")` only when EVERY symbol fails). Determinism: lex-sorted iteration preserves byte-equal replay (REQ_NF_DAT_001) across multi-instrument sessions. SRS REQs covered: REQ_F_PAP_015..017. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-026 cascade only — all prior groups remain at their previously-approved revisions. |

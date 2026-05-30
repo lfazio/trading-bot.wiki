@@ -4572,8 +4572,9 @@ collapse.
 
 ## CR-026 — Multi-instrument paper-trading runtime + dashboard grid
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-30 by Laurent
+*Accepted:* 2026-05-30 — cascade Phase 1..4 landed in this wiki commit (SRS §3.33 REQ_F_PAP_015..018; SDS §3.39 + §3.39c; SDD §13.33 REQ_SDD_PAP_006..010; Test Plan TC_PAP_MULTI_001..006).
 *Last update:* 2026-05-30
 *Related approved REQs:* REQ_F_PAP_001..010 (paper-trading
 runtime), REQ_F_WEB2_001..010 (operator-grade webapp UX),

@@ -4436,6 +4436,370 @@ the JSON-line schema + correlation id middleware shipped there.
 
 ---
 
+## CR-025 — Paper trading as a `PaperBrokerAdapter`
+
+*Status:* Proposed
+*Proposed:* 2026-05-30 by Laurent
+*Last update:* 2026-05-30
+*Related approved REQs:* REQ_F_BRK_001..005 (broker adapter
+Protocol), REQ_F_PAP_001..010 (paper-trading runtime),
+REQ_F_LIV_001..008 + REQ_NF_LIV_001 (live-trading runtime),
+REQ_F_DAT_001..010 (yfinance adapter)
+*Tentative new REQ ids (pending acceptance):* REQ_F_PAP_011..014
+(paper-broker selector + paper-broker conformance + paper-broker
+fee/slippage model + paper-mode preflight gate); REQ_SDD_PAP_001
+(paper-broker SHALL NOT branch on operator identity vs
+LocalBrokerAdapter — both implement the same Protocol)
+
+### Motivation
+
+The current architecture has two parallel runtimes for what is
+structurally the same thing:
+
+- **Paper trading** (`webapp/runtimes/paper_trading.py`) — wraps
+  `LocalBrokerAdapter` (deterministic in-process simulator) +
+  `YFinanceMarketDataProvider` directly. The runtime has its own
+  `tick_once` / `stop` / `is_alive` surface, its own `account_id`
+  prefix (`paper-`), its own SSE channel.
+- **Live trading** (`webapp/runtimes/live_trading.py`, CR-019
+  step 2) — wraps the operator-configured concrete `BrokerAdapter`
+  + `MarketDataProvider`. The runtime has the **same** surface as
+  paper trading.
+
+The duplication is structural noise. The CR-019 step 2 cascade
+landed `LiveTradingRuntime` with the exact contract
+`PaperTradingRuntime` already has — the only difference is which
+broker concrete class sits behind the Protocol. The natural
+refactor: ship paper trading as a `PaperBrokerAdapter` (no
+credentials; uses yfinance for prices; simulates fills locally)
+and run paper sessions through the same `LiveTradingRuntime` as
+real-broker sessions.
+
+Bonus side-effects:
+- Operator runs `trading-bot live-preflight` against the paper
+  broker and the dashboard's `live` chip flips on — closes the
+  CR-019 step 2 chip loop **without** picking a real broker.
+- One runtime + one route surface + one dashboard panel instead
+  of two parallel sets.
+- Reported by Laurent (2026-05-30): "paper trading does not
+  work on a live yfinance" — collapsing the runtimes
+  eliminates the divergence + makes the live-yfinance polling
+  path the only paper-trading path.
+
+### Scope
+
+In scope:
+
+- New `PaperBrokerAdapter` at `trading_system/execution/paper.py`
+  implementing the full `BrokerAdapter` Protocol:
+  - `submit(order)` — simulate a fill at the last yfinance tick
+    + the operator-configured spread/fee model. Returns
+    `Ok(OrderId)` on success.
+  - `cancel(order_id)` — idempotent like `LocalBrokerAdapter`'s.
+  - `positions()` — in-process position tracker (mirrors the
+    LocalBrokerAdapter implementation).
+  - `account_state()` — cash + realized + unrealized + equity
+    from the in-process tracker.
+  - `instrument(symbol)` — pass-through to the configured
+    `MarketDataProvider`.
+  - `subscribe(symbols)` — duck-typed no-op (the paper runtime
+    drives ticks itself).
+- Constructor: `PaperBrokerAdapter(starting_cash, market_data,
+  fee_model, slippage_model, seed)`. The `market_data` slot is
+  the new piece — pulls the latest tick from `YFinanceMarketDataProvider`
+  before simulating the fill.
+- Config selector: `config/system.yaml`'s `broker.adapter`
+  accepts `"paper"` alongside `"local"` + the future concrete
+  selectors. Default stays `"local"` for backwards-compat per
+  REQ_NF_ACC_001.
+- Paper-broker passes `tests/integration/test_broker_conformance_drill.py`
+  (the existing suite; no test plan change).
+- The CR-019 step 2 `LiveTradingRuntime` is re-used; the existing
+  `PaperTradingRuntime` is deprecated + scheduled for removal in
+  a follow-up cleanup CR (we keep it around for one release so
+  any external integrations don't break).
+- The `trading-bot live-preflight` CLI accepts `paper` as a
+  legitimate broker selector (gate `broker_selector` passes when
+  selector is `paper` OR a concrete live adapter); the
+  `broker_authenticate` gate calls
+  `PaperBrokerAdapter.account_state()` which is trivially Ok.
+
+Out of scope:
+
+- The deprecation + removal of `PaperTradingRuntime` ships as
+  CR-028 once operators have migrated.
+- Multi-instrument tick fan-out — CR-026 owns that.
+- Per-account paper-broker isolation (one paper broker per
+  account already works since the runtime keys on `account_id`).
+
+### Affected artifacts
+
+- **SRS** — new REQ_F_PAP_011..014 in §3.33 paper-trading group.
+- **SDS** — §3.4 (execution) gains the `PaperBrokerAdapter` row.
+- **SDD** — §13.31 (live-trading runtime) amendment + new
+  REQ_SDD_PAP_001 formalising the no-branch-on-adapter-identity
+  invariant.
+- **Test Plan** — new TC_PAP_BRK_001..006 (Protocol conformance
+  against PaperBrokerAdapter; live yfinance fill simulation;
+  preflight selector acceptance; runtime swap test).
+- **Code modules:** `trading_system/execution/paper.py`;
+  `trading_system/webapp/live_preflight.py` (selector gate);
+  `trading_system/cli.py` (preflight subcommand); `config/system.yaml`
+  selector documentation.
+
+### Open questions
+
+1. **Live-yfinance call cadence for fills.** Each `submit()` calls
+   `market_data.latest(instrument)` — that's one yfinance hit per
+   order. At 2s tick cadence with N stocks generating proposals
+   that's N hits/2s. The CR-022 `fetch_live_bars` bypass-cache
+   path is the right shape; the fill simulator uses the same
+   provider so the cache is shared. Documented in the SDD.
+2. **Slippage on live prices.** The CR-008 `GaussianSlippageModel`
+   was designed for deterministic backtests; should the paper
+   broker use a different (operator-configurable) model?
+   Defer to operator: same model both modes, configurable via
+   `config/system.yaml`.
+
+### Notes / discussion
+
+(2026-05-30, Laurent) Surfaced after CR-019 step 2 landed — the
+two-runtime architecture was always going to converge once the
+live runtime existed. The paper-broker refactor is the natural
+collapse.
+
+---
+
+## CR-026 — Multi-instrument paper-trading runtime + dashboard grid
+
+*Status:* Proposed
+*Proposed:* 2026-05-30 by Laurent
+*Last update:* 2026-05-30
+*Related approved REQs:* REQ_F_PAP_001..010 (paper-trading
+runtime), REQ_F_WEB2_001..010 (operator-grade webapp UX),
+REQ_F_BCT_001 (deterministic backtest engine — the runtime
+re-uses its tick loop)
+*Tentative new REQ ids (pending acceptance):* REQ_F_PAP_015..018
+(multi-instrument tick fan-out + universe-wide MarketState
+construction + dashboard grid + pinned-instrument detail)
+
+### Motivation
+
+The CR-019 step 1 paper-trading slice shipped with a documented
+v1 limitation: the runtime takes a single `instrument` parameter
++ the wizard's `_DEFAULT_INSTRUMENTS` per universe maps each
+universe to one symbol. The dashboard renders that single
+instrument's price + sparkline.
+
+This was deliberate scope reduction for the first slice. The
+strategy actually evaluates a `MarketState` that carries the
+full universe via `screener_ranking`, so the strategy CAN see
+every stock — it just only TRADES the one the runtime ticks on.
+Operators reading the dashboard see one ticker and reasonably
+ask "why isn't this monitoring the universe I picked?".
+
+Reported repeatedly: "only the first stock in the universe is
+displayed" (2026-05-22), "in main dashboard view I would expect
+to see a decent index chart and not the first stock listed in
+universe" (2026-05-22 — partly addressed by the index-chart
+slice), "only first stock in the universe is displayed? it is
+disturbing" (2026-05-23), "And only the first stock is monitored
+in the dashboard view" (2026-05-30).
+
+### Scope
+
+In scope:
+
+- Paper-trading runtime fans out across every stock in the
+  universe. Each stock gets its own `BarSource` (a shared
+  `YFinanceMarketDataProvider` underneath); the tick driver
+  iterates all symbols per cycle.
+- Strategy evaluation runs against the full
+  `MarketState(universe=universe.stocks, ...)` per tick — same
+  shape the backtest engine uses today (`tests/integration/
+  test_walk_forward_drill.py` exercises this pattern).
+- Per-stock equity contribution + position tracking aggregated
+  into the existing portfolio surface; the existing
+  `Portfolio.equity_curve` accumulator already handles this.
+- Dashboard renders a universe-wide grid:
+  - Index chart at the top (existing).
+  - Per-stock rows below — symbol + last close + day change +
+    open-position indicator + tiny sparkline. Sort: alphabetical
+    by symbol (matches the universe's deterministic order).
+  - Click a row → pin that stock as the detail chart below the
+    index (the existing instrument chart's data source becomes
+    "pinned instrument").
+- SSE payload extension: the `PaperStateResponse` carries a
+  `per_instrument: tuple[InstrumentRow, ...]` field (new
+  dataclass) so the dashboard can render without polling N
+  per-instrument endpoints.
+- New TC_PAP_MULTI_001..006 covering: runtime ticks every
+  instrument per cycle (count); strategy proposals can target
+  any instrument in the universe; portfolio aggregates correctly;
+  dashboard grid renders one row per instrument; pinned-detail
+  chart swaps; SSE payload carries the per-instrument array.
+
+Out of scope:
+
+- Per-instrument backtests (the backtest engine already does
+  this; the CR is about the live paper runtime).
+- Operator-configurable universe (the wizard already lets the
+  operator pick `cac40` vs `eu-dividend-starter`; this CR works
+  against any universe the wizard surfaces).
+- Strategy-level cross-instrument signals (e.g., pairs trading) —
+  out of scope here; strategies see the full MarketState today
+  and can already author cross-instrument logic.
+
+### Affected artifacts
+
+- **SRS** — new REQ_F_PAP_015..018 in §3.33.
+- **SDS** — §3.39 (paper-trading runtime) amendment:
+  per-instrument BarSource map + tick fan-out semantics + grid
+  surface.
+- **SDD** — §13.30 amendment + new REQ_SDD_PAP_002 codifying the
+  fan-out order (sorted by symbol) for replay determinism.
+- **Test Plan** — new TC_PAP_MULTI_001..006.
+- **Code modules:** `trading_system/webapp/runtimes/paper_trading.py`
+  (fan-out); `trading_system/webapp/runtimes/yfinance_bar_source.py`
+  (per-instrument factory); `trading_system/webui/schemas.py`
+  (`InstrumentRow` + `PaperStateResponse.per_instrument`);
+  `trading_system/webapp/templates/dashboard.html` (grid);
+  `trading_system/webapp/routers/views/dashboard.py` (state
+  threading).
+
+### Open questions
+
+1. **Yfinance rate limits.** A cac40 universe = 40 symbols × 2s
+   tick = 20 hits/s. Yahoo rate-limits ~5 req/s. Mitigation: the
+   tick driver SHALL batch the universe poll into one
+   `yfinance.download(symbols=[...])` call per tick cycle rather
+   than 40 separate `latest(instrument)` hits. Documented in the
+   SDD.
+2. **Dashboard density.** A 40-row grid is dense; the operator
+   needs sort/filter. v1 ships alphabetical-by-symbol; v2 adds
+   click-to-sort columns + a `?filter=<text>` query param.
+3. **Strategy proposals across multiple instruments.** Already
+   works — `Strategy.evaluate(state)` returns a tuple of
+   `TradeProposal`s and the engine fans out submission.
+
+### Notes / discussion
+
+(2026-05-30, Laurent) Recurring complaint from CR-019 step 1
+landed; promised to defer at the time. Closing the gap is
+small relative to the value (operators see what the strategy
+is actually evaluating).
+
+---
+
+## CR-027 — Operator hypothesis-filing webapp panel (CR-002 Phase B)
+
+*Status:* Proposed
+*Proposed:* 2026-05-30 by Laurent
+*Last update:* 2026-05-30
+*Related approved REQs:* REQ_F_QNT_001..006 + REQ_NF_QNT_001..002
+(quant hypothesis layer — Library + Repository + 5-gate
+Validator + ImprovementReport.hypothesis_ids all shipped under
+CR-002 Phase A + the CR-008 follow-up)
+*Tentative new REQ ids (pending acceptance):* REQ_F_QNT_007..010
+(webapp panel for filing hypotheses + browsing VALIDATED ones
++ per-strategy hypothesis lineage view + promote-via-hypothesis
+flow)
+
+### Motivation
+
+CR-002 shipped the hypothesis layer: an operator authors a
+falsifiable claim ("dividend yield > 4.5 + payout < 70
+outperforms"), the 5-gate Validator (structural / bounds /
+falsifiable / metric-alignment / dataset-sanity) checks it, the
+HypothesisLibrary persists it, the meta-optimization loop turns
+VALIDATED hypotheses into StrategyCandidates, the registry
+promote flow gates VALIDATED ones for live trading.
+
+Everything except the operator-facing UI is shipped. Today an
+operator who wants to file a hypothesis has to either edit a
+Python module or run an ad-hoc script — neither matches the
+"operator-grade webapp" goal.
+
+Reported by Laurent (2026-05-30): "How can the strategies be
+developed and proposed by the operator?" The answer today is
+"via Python code"; CR-027 closes the gap.
+
+### Scope
+
+In scope:
+
+- `GET /strategies/hypotheses` view route — three sections:
+  - **File new hypothesis** — form with the documented
+    `Hypothesis` fields (claim, falsification_criterion,
+    dataset_window start/end/frequency, metric, expected_direction,
+    operator_rationale). Submit goes through `POST /api/hypotheses`
+    + runs the 5-gate Validator inline.
+  - **PENDING / REJECTED hypotheses** — paginated table with the
+    rejection reason for failed ones so the operator can iterate.
+  - **VALIDATED hypotheses** — table sorted by validation date;
+    each row links to the `ImprovementReport`s + StrategyCandidates
+    that derived from it.
+- `POST /api/hypotheses` — operator-token-gated submission;
+  returns 201 + hypothesis_id on Ok, 400 with the categorised
+  Err on validator failure.
+- `GET /api/hypotheses` — paginated read; per-account scoped.
+- `GET /api/strategies/{id}/hypotheses` — per-strategy lineage
+  view (the `ImprovementReport.hypothesis_ids` tuple shipped
+  under CR-002).
+- Updated `tests/webapp/test_strategies_view.py` covering the
+  new routes + form rendering + happy-path validator pass +
+  rejection-path categorised Err display.
+
+Out of scope:
+
+- "Write a strategy class in the browser" — this is a security
+  disaster (arbitrary code execution). The CR-002 design choice
+  was that operators FILE HYPOTHESES + the meta-loop GENERATES
+  strategies from them. Strategy code stays in the repo + ships
+  through PRs.
+- Auto-promotion of VALIDATED hypotheses to active trading —
+  the existing registry-promote flow (operator-token-gated)
+  stays the explicit gate.
+- Hypothesis sharing across accounts (each account's
+  hypotheses are private per REQ_F_PER_009).
+
+### Affected artifacts
+
+- **SRS** — new REQ_F_QNT_007..010 in §3.21 (quant hypothesis
+  layer).
+- **SDS** — §3.26 (`strategy_lab/quant/`) amendment documenting
+  the operator-facing surface.
+- **SDD** — §13.x new REQ_SDD_QNT_009..012 covering the route
+  shapes + form validation + pagination.
+- **Test Plan** — new TC_QNT_OPS_001..005.
+- **Code modules:** new `trading_system/webapp/routers/views/
+  hypotheses.py`; new `trading_system/webapp/routers/api/
+  hypotheses.py`; `trading_system/webapp/templates/hypotheses.html`;
+  `trading_system/webapp/templates/dashboard.html` (nav link);
+  `tests/webapp/test_hypotheses_*.py`.
+
+### Open questions
+
+1. **Form validation server-side.** The 5-gate Validator runs on
+   submit; do we ALSO want client-side hints (HTMX validation as
+   the operator types)? v1 ships server-side only; client-side
+   hints are a follow-up.
+2. **Pagination boundary.** Operator might file 100+ hypotheses
+   over a year. v1 ships 25-per-page; operators set
+   `?per_page=N` up to a 100 cap.
+
+### Notes / discussion
+
+(2026-05-30, Laurent) The CR-002 design deliberately separated
+"hypothesis filing" (operator-driven) from "strategy authoring"
+(developer + PR + tests). The webapp surface ships the operator
+side without weakening the developer gate. The Validator's
+falsifiability + dataset-sanity gates are the key defenses
+against operators filing "AAA-rated leveraged options always
+go up" — those get rejected at the form boundary.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

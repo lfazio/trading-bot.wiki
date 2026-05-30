@@ -4941,6 +4941,326 @@ implementation as one tight slice.
 
 ---
 
+## CR-029 — Multi-instrument bar persistence
+
+*Status:* Proposed
+*Proposed:* 2026-05-30 by Laurent
+*Last update:* 2026-05-30
+*Related approved REQs:* REQ_F_PER_001..010 (CR-008 persistence
+layer), REQ_F_PAP_003 (paper-trading equity-curve persistence),
+REQ_F_PAP_015..017 (CR-026 multi-instrument runtime), REQ_NF_DAT_001
+(replay determinism — cache is the system of record for replays)
+*Tentative new REQ ids (pending acceptance):* REQ_F_PER_011..014
+(per-instrument bar repository + persistence path + replay
+contract + audit shape)
+
+### Motivation
+
+Operator report (2026-05-30): "the webapp should record all the
+values per symbol into the database". Today the CR-026
+multi-instrument runtime polls every universe symbol per tick (the
+`MultiInstrumentBarSource.poll()` returns a `{InstrumentId: Bar}`
+mapping) but the **only** persistent state is the aggregate
+equity-curve point + the executed trades. The per-symbol bar
+stream is consumed live + discarded.
+
+Consequences today:
+- Operator can't review what every stock was doing at a specific
+  past timestamp — only the symbol that was pinned at chart time
+  has its `recent_close_series` surfaced.
+- Replay determinism (REQ_NF_DAT_001) holds for the CR-021
+  yfinance cache but a paper-trading session's actual decision
+  context (the snapshot the strategy evaluated against) isn't
+  reconstructible without re-running the polling layer.
+- Backtest comparison against a past paper session can't anchor
+  on the actual bars the session consumed — the operator has to
+  trust that the cache hasn't drifted.
+
+CR-029 closes the gap by adding a per-symbol bar repository the
+runtime writes through on every poll, so a future query like "what
+was BNP.PA doing on 2026-05-28 12:00 UTC when the strategy filed
+a BUY of MC.PA?" has a deterministic answer.
+
+### Scope
+
+In scope:
+
+- New `persistence/repositories/instrument_bars.py` shipping
+  `InstrumentBarRepository` keyed on `(account_id, instrument_id,
+  bar_at)` with a forward-only migration `0009_instrument_bars.sql`
+  (REQ_F_PER_004 / REQ_SDD_PER_004 forward-only discipline). The
+  schema:
+  ```sql
+  CREATE TABLE instrument_bars (
+      account_id     TEXT NOT NULL,
+      instrument_id  TEXT NOT NULL,
+      bar_at         TEXT NOT NULL,    -- ISO-8601 UTC
+      open           TEXT NOT NULL,    -- Decimal-as-TEXT
+      high           TEXT NOT NULL,
+      low            TEXT NOT NULL,
+      close          TEXT NOT NULL,
+      volume         TEXT NOT NULL,
+      PRIMARY KEY (account_id, instrument_id, bar_at)
+  );
+  CREATE INDEX idx_instrument_bars_by_account_at
+      ON instrument_bars (account_id, bar_at);
+  ```
+- Repository methods: `append_bar`, `append_bars` (batched),
+  `bars_for(account_id, instrument_id, start, end)`,
+  `bars_at(account_id, at)` (cross-symbol slice for a single
+  timestamp). Categorised `Err` strings from the closed
+  `persistence:{integrity,locked,corrupt}:instrument_bars:*` set.
+- `PaperTradingRuntime._apply_bar` extended to fan out to a new
+  `instrument_bar_repo: InstrumentBarRepositoryView | None = None`
+  slot when the MultiInstrumentBarSource returned a fan-out
+  mapping. v1 writes one row per (account_id, instrument_id,
+  bar_at); the unique-PK collision on a same-timestamp retry is
+  treated as idempotent (no error surfaced — the row already
+  reflects the same Decimal values).
+- Webapp wires the repository in `default_app()` at boot. Tests
+  inject in-memory fakes.
+- Read surface: new `GET /api/accounts/{account_id}/bars` route
+  accepting `?instrument=<id>&start=<iso>&end=<iso>` query params
+  returning canonical-JSON `{"bars": [...]}`. Operator-token-gated;
+  household claim REJECTED (per-account scoping per REQ_F_PER_009).
+- Replay determinism (REQ_NF_DAT_001 extension): two paper
+  sessions against the same cached yfinance series + same seed
+  SHALL persist byte-identical rows in `instrument_bars`.
+
+Out of scope:
+
+- Backtest historical bars (CR-009's yfinance cache is already
+  the system of record for those — CR-029 is exclusively the
+  paper / live runtime's decision-time bar series).
+- Cross-account aggregation (each `account_id` has its own rows;
+  the household-level read aggregator can layer on later).
+- Per-symbol tick-level (sub-bar) data; v1 is bar-granularity
+  matching the runtime's tick cadence.
+
+### Affected artifacts
+
+- **SRS** — new REQ_F_PER_011..014 in §3.17 (persistence layer).
+- **SDS** — §3.22 amendment documenting the new repository +
+  migration + the runtime fan-out wiring.
+- **SDD** — new REQ_SDD_PER_010..013 covering the schema, the
+  `append_bars` batched-transaction shape, the idempotent
+  duplicate-PK handling, and the cross-symbol `bars_at` query.
+- **Test Plan** — new TC_PER_BAR_001..006 covering migration
+  audit, repository round-trip, batched writes, idempotent retry,
+  per-symbol query, cross-symbol slice.
+- **Code modules:** `trading_system/persistence/migrations/
+  0009_instrument_bars.sql`; `trading_system/persistence/
+  repositories/instrument_bars.py`; `trading_system/webapp/
+  runtimes/paper_trading.py` (fan-out wiring);
+  `trading_system/webapp/routers/api/bars.py` (read endpoint).
+
+### Open questions
+
+1. **Storage budget.** A 40-symbol universe × 2s tick × 24h ≈ 1.7M
+   rows/day per account. SQLite handles this but `vacuum` cadence
+   needs an operator policy. v1 ships the rows untrimmed; an
+   archival/rollup CR can land later.
+2. **Compaction.** Live polling produces a row per cycle (every
+   2s); the operator may want minute-bar / hour-bar rollups for
+   long-horizon review. v1 stores raw; compaction is a follow-up.
+3. **Backtest visibility.** The same `instrument_bars` table
+   could optionally back the backtest engine's bar reader so
+   replays start identical to live recordings. v1 keeps the
+   backtest engine on the CR-021 yfinance cache to preserve
+   REQ_NF_DAT_001's cache-as-system-of-record contract.
+
+### Notes / discussion
+
+(2026-05-30, Laurent) Direct operator ask. Sequencing: a tight
+slice — schema migration + repository + runtime fan-out + read
+endpoint — fits in one cascade.
+
+---
+
+## CR-030 — SRD (Service de Règlement Différé) margin trading
+
+*Status:* Proposed
+*Proposed:* 2026-05-30 by Laurent
+*Last update:* 2026-05-30
+*Related approved REQs:* REQ_F_BRK_001..005 (BrokerAdapter
+Protocol), REQ_F_PRT_001..005 (portfolio accounting), REQ_F_TRB_001
+..006 (Turbo leveraged-certificate model), REQ_F_CAP_011 (per-phase
+exposure cap), REQ_C_TAX_001 (France CTO tax model), REQ_F_RSK_*
+(risk engine)
+*Tentative new REQ ids (pending acceptance):* REQ_F_SRD_001..008
+(SRD eligibility + order type + margin accounting + monthly
+settlement cycle + carry fees + risk gate)
+
+### Motivation
+
+Operator question (2026-05-30): "is SRD trading possible?". SRD —
+the *Service de Règlement Différé* on Euronext Paris — lets
+operators trade eligible stocks (a subset of SBF 120 + selected
+CAC All-Tradable names) on **margin with deferred monthly
+settlement**:
+
+- Buy / sell **without** immediate cash settlement — the actual
+  cash settlement happens at the end of the calendar month
+  ("liquidation").
+- Leverage up to 5:1 on eligible cash positions ("couverture":
+  cash + bonds + a fraction of held equities cover the open SRD
+  positions).
+- Carry fee per month ("commission de règlement différé" or
+  "CRD"): typically ~0.20–0.50% of position notional, charged at
+  settlement. The exact rate is broker-specific.
+- Operator can roll the position to the next month
+  ("prorogation") by paying a smaller rollover fee, OR liquidate
+  before month-end (delivery + cash exchange happens
+  immediately).
+- SHORT SRD (selling without owning) is permitted on eligible
+  stocks — provides hedging + outright shorting without a Turbo.
+
+The current architecture models **cash equity** (immediate
+settlement, no margin) plus **turbo certificates** (leveraged
+knockout instruments with their own knockout barrier). SRD sits
+in between: real stock ownership, but with the leverage + monthly
+settlement of a margin product. Today operators can't model SRD
+flows; the closest substitute (Turbo) doesn't reflect the
+ownership semantics (dividend rights, voting rights, no knockout
+risk).
+
+CR-030 adds the dedicated SRD surface.
+
+### Scope
+
+In scope:
+
+- **Eligibility list.** New `data/universes/srd-eligible.yaml`
+  carrying the Euronext-published SRD-eligible Paris stocks. The
+  YAML is operator-maintained (Euronext refreshes the list
+  monthly); the screener consults it before admitting an
+  instrument to an SRD strategy.
+- **Order type extension.** `Order.type` gains
+  `OrderType.SRD_LONG` / `OrderType.SRD_SHORT`. The
+  `Order.__post_init__` rejects SRD orders on non-eligible
+  instruments; the `BrokerAdapter.submit` Protocol unchanged
+  (the adapter's concrete implementation routes SRD orders to
+  the SRD venue).
+- **Margin accounting.** `Portfolio` gains
+  `srd_positions: Mapping[InstrumentId, SRDPosition]` parallel
+  to the existing `positions`. Each `SRDPosition` carries:
+  ```python
+  @dataclass(frozen=True, slots=True)
+  class SRDPosition:
+      instrument: Instrument
+      direction: Literal["LONG", "SHORT"]
+      quantity: Decimal
+      entry_price: Decimal
+      entry_at: datetime
+      settlement_cycle: datetime    # last business day of entry month
+      carry_fee_rate_monthly: Decimal  # default 0.0025 (0.25%)
+  ```
+- **Coverage / margin check.** The risk engine gains an
+  `srd_coverage_gate(portfolio, proposal, market_prices)` that
+  computes Euronext's "couverture" — cash + 80% of bonds + 50%
+  of held equities ≥ 20% of total SRD exposure. Marginally below
+  ⇒ rejection. Approaching the floor ⇒ DEGRADED KS trigger
+  (REQ_F_RSK_*).
+- **Monthly settlement.** A new `SRDSettlementScheduler`
+  (cross-cutting service under `safety/` or its own module)
+  fires on the last business day of each month, iterates open
+  SRD positions, books the settlement (cash debit/credit) + the
+  CRD fee, and optionally rolls per a per-position
+  `auto_rollover: bool` flag.
+- **Tax treatment.** SRD gains realised at settlement fall under
+  REQ_C_TAX_001 (France CTO 30% PFU) like any other equity gain.
+  CRD fees + rollover fees are deductible from the gross gain
+  (per French tax rules: frais de gestion of a CTO is implicit
+  in the 30% PFU — the position's net P&L after fees is what's
+  taxed). The tax engine extends to recognise SRD-settlement
+  rows distinctly from cash-equity rows in the audit trail.
+- **Backtest support.** The deterministic backtest engine gets a
+  new `SRDSimulator` that models monthly settlement cycles
+  against the cached bar series — operators backtest SRD
+  strategies end-to-end without a live broker.
+- **Strategy library entry.** A reference `SRDPairsStrategy`
+  demonstrates the SRD long/short hedge use case (long the
+  outperforming stock, short the underperformer of a sector
+  pair). v1 is reference-only; not promoted to validated.
+- **Webapp surface.** Dashboard panel renders open SRD positions
+  separately from cash positions with the next settlement date +
+  estimated CRD fee at month-end. SRD-specific section in the
+  "Quick actions" panel for manual rollover / early liquidation.
+
+Out of scope:
+
+- Broker selection. SRD requires a French broker with the SRD
+  service (Bourse Direct, Saxo France, Fortuneo, etc.). The
+  `BrokerAdapter` Protocol stays broker-agnostic (REQ_F_BRK_003);
+  a concrete SRD-capable adapter lands via its own CR.
+- Intraday settlement (Euronext does not offer this for SRD).
+- Lending fee model for SHORT SRD beyond CRD (typical brokers
+  bundle into CRD; v1 follows that convention).
+- Cross-currency margin (SRD is EUR-only).
+
+### Affected artifacts
+
+- **SRS** — new §3.35 SRD-margin-trading group with
+  REQ_F_SRD_001..008.
+- **SDS** — §3.4 amendment (BrokerAdapter SRD surface), §3.5
+  amendment (Portfolio SRD accounting), new §3.44 SRDSettlement
+  Scheduler.
+- **SDD** — new §13.35 covering SRDPosition shape, settlement
+  algorithm, coverage gate formula, tax treatment.
+- **Test Plan** — new TC_SRD_001..012 covering: eligibility
+  rejection, order construction, margin / coverage gate, monthly
+  settlement (golden cycle), rollover, early liquidation, CRD fee
+  application, replay determinism for the settlement scheduler.
+- **Code modules:** `data/universes/srd-eligible.yaml`;
+  `trading_system/models/trading.py` (Order.type extension);
+  `trading_system/portfolio/portfolio.py` (SRDPosition + coverage);
+  new `trading_system/srd/settlement_scheduler.py`;
+  `trading_system/risk/srd_gate.py`;
+  `trading_system/backtesting/srd_simulator.py`;
+  `trading_system/strategies/srd_pairs.py`;
+  `trading_system/webapp/templates/dashboard.html` (SRD section).
+
+### Open questions
+
+1. **Whose CRD rate.** Bourse Direct charges 0.43%/month, Saxo
+   ~0.50%/month. v1 ships a default config; operators tune per
+   broker via `config/srd.yaml`.
+2. **Coverage ratio.** Euronext's official minimum is 20% but
+   brokers maintain higher buffers (25-30%). v1 ships 25% as the
+   default conservative floor; operators tighten per broker.
+3. **SRD-LONG dividend treatment.** SRD long positions earn the
+   dividend; SHORT positions owe it. v1 models this via the
+   existing `DividendSimulator` extended for the SRD ledger.
+4. **Settlement-day price.** The closing price of the last
+   business day of the month is the settlement price. Eurnext
+   sometimes adjusts for early-closing days (e.g., Christmas Eve)
+   — v1 uses the YAML-declared "settlement calendar"; operators
+   override per market.
+5. **Risk-engine integration.** SRD positions count toward
+   per-phase exposure caps (REQ_F_CAP_011) — but the leverage
+   means a 100€ SRD position represents ~500€ of equity exposure.
+   The coverage gate models this; the phase-cap accounting also
+   needs to count SRD notional, not just cash deployed. Open
+   design question for the cascade.
+
+### Notes / discussion
+
+(2026-05-30, Laurent) Operator question. SRD is a substantial
+amendment touching 6+ modules (broker, portfolio, risk, tax,
+backtest, scheduler) — but it's the canonical French-equity
+leveraged-trading vehicle and the natural pairing with the SBF
+120 universe (most SRD-eligible stocks are SBF 120 members).
+Sequencing: cascade Phase 1-4 first (design contract locked),
+then the implementation slices land in this order to minimise
+churn:
+  1. Order.type extension + SRDPosition dataclass + eligibility YAML.
+  2. Portfolio SRD accounting + coverage gate.
+  3. Settlement scheduler + tax engine integration.
+  4. Backtest simulator + dashboard panel.
+  5. Reference strategy (SRDPairsStrategy).
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

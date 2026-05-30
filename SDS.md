@@ -1839,6 +1839,86 @@ reconciliation surface for crash-recovery).
 
 **Covers:** REQ_F_LIV_007.
 
+### 3.22 amendment — `persistence/migrations/0009_instrument_bars.sql` (CR-029)
+
+The CR-008 persistence layer (§3.22) gains a new migration
+`0009_instrument_bars.sql` adding the `instrument_bars` table that
+REQ_F_PER_011 backs:
+
+```sql
+CREATE TABLE instrument_bars (
+    account_id    TEXT NOT NULL,
+    instrument_id TEXT NOT NULL,
+    bar_at        TEXT NOT NULL,   -- ISO-8601 UTC
+    open          TEXT NOT NULL,   -- Decimal-as-TEXT
+    high          TEXT NOT NULL,
+    low           TEXT NOT NULL,
+    close         TEXT NOT NULL,
+    volume        TEXT NOT NULL,
+    PRIMARY KEY (account_id, instrument_id, bar_at)
+);
+
+CREATE INDEX idx_instrument_bars_by_account_at
+    ON instrument_bars (account_id, bar_at);
+```
+
+New `InstrumentBarRepository` (CR-008 follow-up under
+`persistence/repositories/`) provides:
+
+- `append_bar(bar, *, account_id, instrument_id)` — single-row
+  write inside an explicit transaction (REQ_F_PER_003). Duplicate
+  PK on the same key is **idempotent**: the cached bar produces
+  byte-equal Decimals, so the existing row is left in place and
+  the call returns `Ok(None)` (REQ_F_PER_012).
+- `append_bars(rows: Iterable[(InstrumentId, Bar)], *, account_id)`
+  — batched write inside a single transaction so a 40-symbol
+  fan-out per tick is one COMMIT, not 40.
+- `bars_for(account_id, instrument_id, start, end) -> Result[
+  tuple[Bar, ...], str]` — per-symbol range query, ordered by
+  `bar_at ASC`.
+- `bars_at(account_id, at) -> Result[Mapping[InstrumentId, Bar],
+  str]` — cross-symbol slice for a single timestamp (the
+  operator's "what was the universe doing at time X" query).
+
+Categorised `Err` strings from the closed
+`persistence:{integrity,locked,corrupt}:instrument_bars:*` set,
+matching the LiveOrderRepository pattern (REQ_SDD_PER_003).
+
+The runtime fan-out lives at `webapp/runtimes/paper_trading.py`'s
+`_apply_bar` step: after the existing
+`Portfolio.mark({...latest_close})` write, the multi-symbol bar
+mapping from `MultiInstrumentBarSource.poll()` is forwarded to
+`InstrumentBarRepository.append_bars(rows, account_id=session
+.account_id)`. The slot is optional — `None` ⇒ no persistence
+(legacy single-instrument sessions / tests without a repository
+keep working). Persistence failures DO NOT halt the tick; they
+surface as the tick's `Err` so the dashboard's "saving disabled"
+banner becomes operator-visible.
+
+**Covers:** REQ_F_PER_011, REQ_F_PER_012, REQ_F_PER_014.
+
+### 3.22b webapp read endpoint — `webapp/routers/api/bars.py` (CR-029)
+
+- **Route:** `GET /api/accounts/{account_id}/bars`
+- **Query params:**
+  - `instrument` — required `InstrumentId` literal.
+  - `start` — required ISO-8601 UTC.
+  - `end` — required ISO-8601 UTC.
+- **Auth:** `require_account_token(account_id)`; household claim
+  REJECTED with `registry:household_claim_rejected` (mirrors
+  REQ_SDD_LIV_005's per-account pattern). Per-account scoping
+  per REQ_F_PER_009.
+- **Response:** canonical-JSON `{"bars": [{"at": "<iso>",
+  "open": "<dec>", "high": "<dec>", "low": "<dec>",
+  "close": "<dec>", "volume": "<dec>"}, ...]}` — sorted-keys +
+  Decimal-as-string preserves REQ_NF_WEB_002 byte-identical
+  replay across two calls against identical repository state.
+- **Errors:** missing repository slot ⇒ 500
+  `webapp:instrument_bar_repository_missing`; repository Err ⇒
+  500 with the categorised reason; malformed query param ⇒ 400.
+
+**Covers:** REQ_F_PER_013.
+
 ### 3.43 `trading_system/quant/indicators/` — L3 — Technical-indicator library (CR-028)
 - **Purpose (CR-028, 2026-05-30):** the canonical closed set of
   technical-analysis primitives strategies + the hypothesis runner
@@ -2429,3 +2509,4 @@ renumbered) and re-approved.
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-026 SRS commit | Re-approved (CR-026 Phase 2 — multi-instrument paper-trading runtime SDS). §3.39 `webapp/runtimes/paper_trading.py` amended with a CR-026 sub-section documenting: universe_id parameter (legacy single-instrument constructor accepted for backwards-compat), `MarketState(universe=tuple(universe.stocks), …)` constructed per tick, per-proposal broker.submit fan-out, SSE `PaperStateResponse.per_instrument: tuple[InstrumentRow, …]` extension. New §3.39c — `webapp/runtimes/yfinance_bar_source.py` documents `MultiInstrumentBarSource` (frozen dataclass holding lex-sorted universe + wrapped MarketDataProvider; `poll() -> Result[Mapping[InstrumentId, Bar], str]` with partial-fan-out graceful-degrade — `Err("data:no_bars")` only when EVERY symbol fails). Determinism: lex-sorted iteration preserves byte-equal replay (REQ_NF_DAT_001) across multi-instrument sessions. SRS REQs covered: REQ_F_PAP_015..017. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-026 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-027 SRS commit | Re-approved (CR-027 Phase 2 — operator hypothesis-filing webapp surface SDS). §3.26 `strategy_lab/quant/` amended with a CR-027 sub-section documenting: strategy_lab/quant/ remains offline-only (REQ_NF_QNT_001 unchanged); operator surface lives under `webapp/routers/views/hypotheses.py` (view route — REQ_F_QNT_007) + `webapp/routers/api/hypotheses.py` (write + read + per-strategy lineage — REQ_F_QNT_008..010); routes call into the existing HypothesisValidator + HypothesisRepository via FastAPI `app.state` slots; writes gated by `require_account_token(account_id)`; household-scope tokens REJECTED on every write (same pattern as REQ_SDD_LIV_005); form template + browse panel use HTMX hx-post/hx-get — no SPA, no Node toolchain (REQ_NF_WEB2_001). SRS REQs covered: REQ_F_QNT_007..010. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-027 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-028 SRS commit | Re-approved (CR-028 Phase 2 — technical-indicator library SDS). §3.43 added — `trading_system/quant/indicators/` at L3 documents the closed indicator function set + return-shape contract + Wilder smoothing recurrence + determinism guarantees + boundaries (no numpy/pandas, no I/O, no module state). The `VolatilityIndexProvider` Protocol at `trading_system/data/volatility_index.py` + `YFinanceVolatilityIndexProvider` concrete wraps the existing CR-009 cache against `^VIX` / `^VSTOXX`. StrategyMetrics gains optional `*_signal` fields (sma_200_signal, rsi_signal, atr_signal, obv_signal, adx_signal, vix_signal — each Decimal | None) so CR-015 TradeRationale.signal_reason carries the indicator reading. The package is runtime-safe — both `backtesting/` and `webapp/runtimes/` MAY import it. SRS REQs covered: REQ_F_IND_001..006 + REQ_NF_IND_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-028 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-30 | Laurent Fazio  | wiki against the CR-029 SRS commit | Re-approved (CR-029 Phase 2 — multi-instrument bar persistence SDS). §3.22 amended with `persistence/migrations/0009_instrument_bars.sql` schema + new InstrumentBarRepository under `persistence/repositories/`: append_bar (single-row idempotent on duplicate PK — REQ_F_PER_012); append_bars (batched single-transaction fan-out for 40-symbol universes); bars_for (per-symbol range query, ordered by bar_at ASC); bars_at (cross-symbol slice — "what was the universe doing at time X"). Categorised `persistence:{integrity,locked,corrupt}:instrument_bars:*` Err set. PaperTradingRuntime._apply_bar fan-out: after Portfolio.mark, the multi-symbol mapping from MultiInstrumentBarSource.poll() flows to append_bars; optional slot — None ⇒ no persistence. New §3.22b — webapp/routers/api/bars.py adds GET /api/accounts/{aid}/bars with required ?instrument=&start=&end= params, per-account token gating (household REJECTED), canonical-JSON byte-determinism per REQ_NF_WEB_002. SRS REQs covered: REQ_F_PER_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-029 cascade only — all prior groups remain at their previously-approved revisions. |

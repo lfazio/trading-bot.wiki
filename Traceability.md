@@ -4,16 +4,30 @@
 
 ## Coverage Summary
 
-**Total requirements:** 613
+**Total requirements:** 622
 
-- **Reached TEST:** 613 / 613 (100%)
-- **Reached CODE:** 613 / 613 (100%)
-- **Reached TP:** 613 / 613 (100%)
-- **Reached SDD:** 613 / 613 (100%)
-- **Reached SDS:** 613 / 613 (100%)
-- **Reached SRS:** 613 / 613 (100%)
+- **Reached TEST:** 613 / 622 (98%)
+- **Reached CODE:** 613 / 622 (98%)
+- **Reached TP:** 622 / 622 (100%)
+- **Reached SDD:** 622 / 622 (100%)
+- **Reached SDS:** 622 / 622 (100%)
+- **Reached SRS:** 622 / 622 (100%)
 
 ## Requirements by Status
+
+### TP (9)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_F_PER_011` | **CR-029 (2026-05-30).** The persistence layer SHALL add an `Instrume… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_PER_012` | **CR-029 (2026-05-30).** `PaperTradingRuntime` SHALL fan out to the `… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_PER_013` | **CR-029 (2026-05-30).** The webapp SHALL expose a read endpoint `GET… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_PER_014` | **CR-029 (2026-05-30).** Two paper sessions against the same cached y… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDD_PER_010` | `0009_instrument_bars.sql` SHALL apply cleanly via the bundled `Migra… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_PER_011` | `InstrumentBarRepository.append_bars(rows, *, account_id)` SHALL wrap… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_PER_012` | `PaperTradingRuntime._apply_bar` SHALL fan out to `app.state.instrume… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_PER_013` | The `GET /api/accounts/{account_id}/bars` route SHALL: (a) require `D… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_PER_014` | Replay determinism conformance: a test SHALL drive `PaperTradingRunti… | SDD | · | ✓ | ✓ | · | · |
 
 ### TEST (613)
 

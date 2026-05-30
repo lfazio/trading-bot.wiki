@@ -4943,8 +4943,9 @@ implementation as one tight slice.
 
 ## CR-029 — Multi-instrument bar persistence
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-30 by Laurent
+*Accepted:* 2026-05-30 — cascade Phase 1..4 landed in this wiki commit (SRS §3.17 REQ_F_PER_011..014; SDS §3.22 + §3.22b amendments; SDD §13.35 REQ_SDD_PER_010..014; Test Plan TC_PER_BAR_001..007).
 *Last update:* 2026-05-30
 *Related approved REQs:* REQ_F_PER_001..010 (CR-008 persistence
 layer), REQ_F_PAP_003 (paper-trading equity-curve persistence),

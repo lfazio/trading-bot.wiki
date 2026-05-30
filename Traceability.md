@@ -6,8 +6,8 @@
 
 **Total requirements:** 575
 
-- **Reached TEST:** 572 / 575 (99%)
-- **Reached CODE:** 572 / 575 (99%)
+- **Reached TEST:** 575 / 575 (100%)
+- **Reached CODE:** 575 / 575 (100%)
 - **Reached TP:** 575 / 575 (100%)
 - **Reached SDD:** 575 / 575 (100%)
 - **Reached SDS:** 575 / 575 (100%)
@@ -15,15 +15,7 @@
 
 ## Requirements by Status
 
-### TP (3)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_LIV_003` | A dedicated **live-trading panel** SHALL surface the live equity curv… | SRS | ✓ | · | ✓ | · | · |
-| `REQ_F_LIV_008` | Live-mode operator actions (mode flip, emergency stop, kill-switch re… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDD_LIV_005` | The four FastAPI live-mode write routes (`enable` / `disable` / `emer… | SDD | · | ✓ | ✓ | · | · |
-
-### TEST (572)
+### TEST (575)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -113,10 +105,12 @@
 | `REQ_F_HOV_005` | Overlay positions SHALL live in a separate `OverlayLedger` (NOT in `P… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_001` | The webapp SHALL ship a **live-trading runtime mode** that wraps the… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_002` | The dashboard's three-position mode switch's `live` position SHALL tr… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_003` | A dedicated **live-trading panel** SHALL surface the live equity curv… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_004` | Live-trading sessions SHALL use a separate `account_id` namespace per… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_005` | The system SHALL ship a `trading-bot live-preflight` CLI subcommand v… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_006` | Each live-trading session SHALL be gated by a **per-account live-trad… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_007` | Live-mode persistence SHALL satisfy `REQ_F_PAP_003`-style guarantees:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_LIV_008` | Live-mode operator actions (mode flip, emergency stop, kill-switch re… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_001` | The system SHALL ship a `backtesting/monte_carlo/` module containing… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_002` | Path generation SHALL be reached through an `MCGenerator` Protocol wi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_003` | `MCConfig(generator, n_paths, seed, block_length, gbm_params, regime_… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -384,6 +378,7 @@
 | `REQ_SDD_LIV_002` | `LiveTradingRuntime` SHALL NOT import any concrete broker class. The… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_003` | Order submission SHALL follow the strict ordering: (1) check `SafetyL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_004` | `trading-bot live-preflight` SHALL run its six gates in the exact ord… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_005` | The four FastAPI live-mode write routes (`enable` / `disable` / `emer… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_006` | `LiveOrderRepository` SHALL be a CR-008-shape repository (REQ_F_PER_0… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_007` | The replay-determinism conformance test (`TC_LIV_REPLAY`) SHALL drive… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |

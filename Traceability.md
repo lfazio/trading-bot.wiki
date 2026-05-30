@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 575
+**Total requirements:** 584
 
-- **Reached TEST:** 575 / 575 (100%)
-- **Reached CODE:** 575 / 575 (100%)
-- **Reached TP:** 575 / 575 (100%)
-- **Reached SDD:** 575 / 575 (100%)
-- **Reached SDS:** 575 / 575 (100%)
-- **Reached SRS:** 575 / 575 (100%)
+- **Reached TEST:** 584 / 584 (100%)
+- **Reached CODE:** 584 / 584 (100%)
+- **Reached TP:** 584 / 584 (100%)
+- **Reached SDD:** 584 / 584 (100%)
+- **Reached SDS:** 584 / 584 (100%)
+- **Reached SRS:** 584 / 584 (100%)
 
 ## Requirements by Status
 
-### TEST (575)
+### TEST (584)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -143,6 +143,10 @@
 | `REQ_F_PAP_004` | Paper-trading sessions SHALL use a separate `account_id` namespace (C… | SRS | ✓ | · | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_005` | Only one paper-trading session per `account_id` SHALL be in the "live… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PAP_010` | **CR-022 (2026-05-23).** After the backfill queue drains, the paper-t… | SRS | · | ✓ | ✓ | · | ✓ |
+| `REQ_F_PAP_011` | **CR-025 (2026-05-30).** The system SHALL ship a `PaperBrokerAdapter`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_012` | **CR-025 (2026-05-30).** `PaperBrokerAdapter` SHALL pass the `tests/i… | SRS | ✓ | ✓ | ✓ | · | ✓ |
+| `REQ_F_PAP_013` | **CR-025 (2026-05-30).** `config/system.yaml`'s `broker.adapter` fiel… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_PAP_014` | **CR-025 (2026-05-30).** The `trading-bot live-preflight` CLI (REQ_F_… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_001` | The system SHALL persist its state to a single SQLite database via a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_002` | The persistence layer SHALL expose one repository per aggregate root:… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_PER_003` | Writes SHALL be wrapped in explicit transactions (`BEGIN ... COMMIT`… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -402,6 +406,11 @@
 | `REQ_SDD_NOT_006` | `AnomalyAlert` emitters SHALL live with the upstream subsystem they o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_007` | `EmailNotificationChannel` and `WhatsAppNotificationChannel` SHALL lo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NOT_008` | The new `config/notifications.yaml` schema (REQ_SDS_CFG_001 amended t… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_001` | `PaperBrokerAdapter` SHALL be a `@dataclass(slots=True)` under `tradi… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_002` | `PaperBrokerAdapter.submit(order)` SHALL: (1) call `market_data.lates… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_003` | `PaperBrokerAdapter.account_state()` SHALL return an `Account` row co… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_PAP_004` | `config/system.yaml`'s `broker.adapter` validation SHALL accept the n… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_PAP_005` | The `trading-bot live-preflight` CLI's `broker_selector` gate SHALL a… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_001` | `SafetyLayer.must_halt()` SHALL execute in O(1) time and SHALL NOT ac… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_002` | `PhaseEngine.resolve()` SHALL execute in O(N) where N is the number o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_PER_003` | `RiskEngine.pre_trade()` SHALL execute in O(P) where P is the number… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |

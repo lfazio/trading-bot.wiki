@@ -770,6 +770,26 @@ algorithms are deferred to the SDD.
   validator). The wiki Traceability report SHALL display the
   hypothesis-to-strategy linkage as part of the auto-generated table.
 - **Covers:** REQ_F_QNT_001..006, REQ_NF_QNT_001..002.
+- **CR-027 amendment (2026-05-30) — Operator hypothesis-filing
+  surface:** the existing offline package gains a thin operator-
+  facing wrapper via the FastAPI webapp. **Strategy_lab/quant/
+  itself remains offline-only** (REQ_NF_QNT_001 unchanged); the
+  operator surface lives under `trading_system/webapp/routers/
+  views/hypotheses.py` (view route — REQ_F_QNT_007) +
+  `trading_system/webapp/routers/api/hypotheses.py` (JSON write +
+  read endpoints — REQ_F_QNT_008..009 +
+  `/api/strategies/{strategy_id}/hypotheses` REQ_F_QNT_010). The
+  routes call into the existing `HypothesisValidator` +
+  `HypothesisRepository` via the FastAPI `app.state` slots; no new
+  authentication primitives — every write is gated by the existing
+  `require_account_token(account_id)` dependency (REQ_F_TOK_001..005
+  / REQ_F_ACC_010). Household-scope tokens SHALL be REJECTED on
+  every write — verified by the same structural test pattern the
+  CR-019 step 2 routes use (REQ_SDD_LIV_005). The hypothesis form
+  template + browse panel live under the existing `templates/`
+  directory + use HTMX `hx-post` for the form submit + `hx-get`
+  for the paginated list — no SPA / no Node toolchain
+  (REQ_NF_WEB2_001).
 
 ### 3.27 `regime/` — L3 — Market-regime detector + transition tracker (CR-013)
 - **Purpose:** the canonical source of `MarketRegime` for the runtime. Sits at L3
@@ -2335,3 +2355,4 @@ renumbered) and re-approved.
 | 2026-05-26 | Laurent Fazio  | wiki against the CR-019 step 2 SDS commit | Re-approved (CR-019 step 2 Phase 2 — broker-agnostic live-trading SDS). §3.40 added — `trading_system/webapp/runtimes/live_trading.py` at L7 mirroring §3.39's paper_trading.py but the broker is the operator-configured concrete BrokerAdapter; LiveTradingSession (frozen dataclass with `broker_selector` pinned at construction) + LiveTradingRuntime (composes BrokerAdapter + MarketDataProvider + decisioning pipeline + new LiveOrderRepository); RuntimeRegistry partitions by `live-*` vs `paper-*` prefix; order persistence pre-submit (status="pending") then post-submit update (REQ_F_LIV_007 crash-recovery); per-account KS consultation; audit-trail replay determinism (REQ_NF_LIV_001). §3.41 added — `trading-bot live-preflight` CLI subcommand with six gates run in order + JSON artefact under `var/live-preflight.json` (REQ_F_LIV_002 / REQ_F_LIV_005). §3.42 added — four FastAPI live-mode routes: enable/disable/emergency-stop/broker-reconnect, every action emits LogCategory.SECURITY audit (REQ_F_LIV_008). §3.22 amendment — new migration `0008_live_orders.sql` + new LiveOrderRepository providing record_submit_intent / record_submitted / record_rejected / list_pending. SRS REQs covered: REQ_F_LIV_001..008, REQ_NF_LIV_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-019 step 2 broker-agnostic cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-025 SRS commit | Re-approved (CR-025 Phase 2 — paper trading as a PaperBrokerAdapter SDS). §3.4 execution gains a new `PaperBrokerAdapter` implementation entry — same surface as LocalBrokerAdapter but takes a MarketDataProvider slot (typically YFinanceMarketDataProvider) + fee/slippage models + starting cash; calls `market_data.latest(instrument)` inside `submit()` to seed the fill price. No credentials. Passes the existing conformance suite (REQ_F_PAP_012). Selection table extended: `config.broker.adapter` closed set is now `{"local", "paper"}` + live-broker selectors via REQ_F_BRK_003 amendments. The legacy `webapp/runtimes/paper_trading.py` wrapper is deprecated and scheduled for removal once operators have migrated to running paper sessions through `LiveTradingRuntime + PaperBrokerAdapter`. SRS REQs covered: REQ_F_PAP_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-025 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-026 SRS commit | Re-approved (CR-026 Phase 2 — multi-instrument paper-trading runtime SDS). §3.39 `webapp/runtimes/paper_trading.py` amended with a CR-026 sub-section documenting: universe_id parameter (legacy single-instrument constructor accepted for backwards-compat), `MarketState(universe=tuple(universe.stocks), …)` constructed per tick, per-proposal broker.submit fan-out, SSE `PaperStateResponse.per_instrument: tuple[InstrumentRow, …]` extension. New §3.39c — `webapp/runtimes/yfinance_bar_source.py` documents `MultiInstrumentBarSource` (frozen dataclass holding lex-sorted universe + wrapped MarketDataProvider; `poll() -> Result[Mapping[InstrumentId, Bar], str]` with partial-fan-out graceful-degrade — `Err("data:no_bars")` only when EVERY symbol fails). Determinism: lex-sorted iteration preserves byte-equal replay (REQ_NF_DAT_001) across multi-instrument sessions. SRS REQs covered: REQ_F_PAP_015..017. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-026 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-30 | Laurent Fazio  | wiki against the CR-027 SRS commit | Re-approved (CR-027 Phase 2 — operator hypothesis-filing webapp surface SDS). §3.26 `strategy_lab/quant/` amended with a CR-027 sub-section documenting: strategy_lab/quant/ remains offline-only (REQ_NF_QNT_001 unchanged); operator surface lives under `webapp/routers/views/hypotheses.py` (view route — REQ_F_QNT_007) + `webapp/routers/api/hypotheses.py` (write + read + per-strategy lineage — REQ_F_QNT_008..010); routes call into the existing HypothesisValidator + HypothesisRepository via FastAPI `app.state` slots; writes gated by `require_account_token(account_id)`; household-scope tokens REJECTED on every write (same pattern as REQ_SDD_LIV_005); form template + browse panel use HTMX hx-post/hx-get — no SPA, no Node toolchain (REQ_NF_WEB2_001). SRS REQs covered: REQ_F_QNT_007..010. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-027 cascade only — all prior groups remain at their previously-approved revisions. |

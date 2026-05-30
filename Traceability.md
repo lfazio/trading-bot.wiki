@@ -4,16 +4,29 @@
 
 ## Coverage Summary
 
-**Total requirements:** 593
+**Total requirements:** 601
 
-- **Reached TEST:** 593 / 593 (100%)
-- **Reached CODE:** 593 / 593 (100%)
-- **Reached TP:** 593 / 593 (100%)
-- **Reached SDD:** 593 / 593 (100%)
-- **Reached SDS:** 593 / 593 (100%)
-- **Reached SRS:** 593 / 593 (100%)
+- **Reached TEST:** 593 / 601 (98%)
+- **Reached CODE:** 593 / 601 (98%)
+- **Reached TP:** 601 / 601 (100%)
+- **Reached SDD:** 601 / 601 (100%)
+- **Reached SDS:** 601 / 601 (100%)
+- **Reached SRS:** 601 / 601 (100%)
 
 ## Requirements by Status
+
+### TP (8)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_F_QNT_007` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /strategies/h… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_QNT_008` | **CR-027 (2026-05-30).** The webapp SHALL expose a `POST /api/hypothe… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_F_QNT_009` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /api/hypothes… | SRS | · | ✓ | ✓ | · | · |
+| `REQ_F_QNT_010` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /api/strategi… | SRS | ✓ | ✓ | ✓ | · | · |
+| `REQ_SDD_QNT_009` | `GET /strategies/hypotheses` SHALL live at `trading_system/webapp/rou… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_QNT_010` | `POST /api/hypotheses` SHALL live at `trading_system/webapp/routers/a… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_QNT_011` | `GET /api/hypotheses` SHALL accept `?page=N&per_page=N` query params… | SDD | · | ✓ | ✓ | · | · |
+| `REQ_SDD_QNT_012` | `GET /api/strategies/{strategy_id}/hypotheses` SHALL look up the stra… | SDD | · | ✓ | ✓ | · | · |
 
 ### TEST (593)
 
@@ -386,7 +399,7 @@
 | `REQ_SDD_LIV_002` | `LiveTradingRuntime` SHALL NOT import any concrete broker class. The… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_003` | Order submission SHALL follow the strict ordering: (1) check `SafetyL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_004` | `trading-bot live-preflight` SHALL run its six gates in the exact ord… | SDD | · | ✓ | ✓ | ✓ | ✓ |
-| `REQ_SDD_LIV_005` | The four FastAPI live-mode write routes (`enable` / `disable` / `emer… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_LIV_005` | The four FastAPI live-mode write routes (`enable` / `disable` / `emer… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_006` | `LiveOrderRepository` SHALL be a CR-008-shape repository (REQ_F_PER_0… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_007` | The replay-determinism conformance test (`TC_LIV_REPLAY`) SHALL drive… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_LOG_001` | Trade log entries SHALL include `(trade_id, order_id, strategy_id, in… | SDD | · | ✓ | ✓ | · | ✓ |

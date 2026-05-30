@@ -4694,8 +4694,9 @@ is actually evaluating).
 
 ## CR-027 — Operator hypothesis-filing webapp panel (CR-002 Phase B)
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-30 by Laurent
+*Accepted:* 2026-05-30 — cascade Phase 1..4 landed in this wiki commit (SRS §3.21 REQ_F_QNT_007..010; SDS §3.26 amendment; SDD §13.20 REQ_SDD_QNT_009..012; Test Plan TC_QNT_OPS_001..005). Implementation slice deferred to a follow-up.
 *Last update:* 2026-05-30
 *Related approved REQs:* REQ_F_QNT_001..006 + REQ_NF_QNT_001..002
 (quant hypothesis layer — Library + Repository + 5-gate
@@ -4798,6 +4799,144 @@ side without weakening the developer gate. The Validator's
 falsifiability + dataset-sanity gates are the key defenses
 against operators filing "AAA-rated leveraged options always
 go up" — those get rejected at the form boundary.
+
+---
+
+## CR-028 — Technical-indicator library for the quant layer
+
+*Status:* Proposed
+*Proposed:* 2026-05-30 by Laurent
+*Last update:* 2026-05-30
+*Related approved REQs:* REQ_F_QNT_001..006 (Hypothesis layer +
+overfitting metrics — CR-002), REQ_F_BCT_001 (deterministic
+backtest engine), REQ_F_DAT_001 (MarketDataProvider Protocol),
+REQ_NF_QNT_002 (validator-result determinism)
+*Tentative new REQ ids (pending acceptance):* REQ_F_IND_001..006
+(closed indicator set + Decimal-precision contract + pure-function
+discipline + caching key + offline-only)
+
+### Motivation
+
+The CR-002 quant layer ships the **hypothesis / validator /
+runner** triad but the *evaluation* surface — what the hypothesis
+predicts — has nothing to compute against beyond OHLCV close
+prices and the `StrategyMetrics` overfitting fields. Strategies
+written today rely on hand-rolled inline `Decimal` arithmetic for
+SMA / vol / drawdown. As we expand the strategy library we need
+the canonical technical-indicator primitives.
+
+Reported by Laurent (2026-05-30): "in quant layer, I will need
+sma-200, rsi, atr, OBV, ADX, VIX to establish strategies".
+
+The closed set:
+
+- **SMA-N** — `n`-period simple moving average; `n=200` is the
+  canonical long-trend filter (the existing `regime/` detector
+  uses MA50/MA200 for the BULL/BEAR rule — CR-028 surfaces the
+  generic SMA-N helper so strategies can consume it without
+  importing the regime module).
+- **RSI(N)** — Wilder's relative strength index, `n=14` default.
+  Bounded `[0, 100]`; >70 / <30 are the classical overbought /
+  oversold thresholds.
+- **ATR(N)** — Wilder's average true range, `n=14` default.
+  Per-bar volatility measure; used for position-sizing
+  ("$risk_per_trade ÷ ATR" sizing) and stop-loss placement.
+- **OBV** — on-balance volume (cumulative); momentum confirmation
+  signal. Sign of `OBV(t) - OBV(t-N)` predicts trend continuation
+  vs reversal.
+- **ADX(N)** — Wilder's average directional index, `n=14` default.
+  Trend-strength measure; >25 confirms a trending market, <20
+  flags ranging behaviour (complements regime DETECTOR with a
+  finer-grained intraday signal).
+- **VIX** — implied-volatility benchmark (^VIX for US, ^VSTOXX
+  for EU). v1 SHALL consume it as an **external bar source**
+  through the existing MarketDataProvider Protocol (no
+  computation — the index is the market's own implied-vol surface;
+  we don't synthesise it from option chains in v1).
+
+### Scope
+
+In scope:
+
+- `trading_system/quant/indicators/` — new pure-function package
+  (NOT under `strategy_lab/quant/` because indicators are runtime
+  primitives; strategies in the live runtime SHALL be allowed to
+  import them).
+- Functions: `sma(closes, n) -> tuple[Decimal | None, ...]`,
+  `rsi(closes, n=14) -> tuple[Decimal | None, ...]`,
+  `atr(bars, n=14) -> tuple[Decimal | None, ...]`,
+  `obv(bars) -> tuple[Decimal, ...]`, `adx(bars, n=14) ->
+  tuple[Decimal | None, ...]`. Each returns a parallel series the
+  same length as `closes` / `bars`, with `None` at indices that
+  don't have enough history to compute (`i < n - 1` for SMA;
+  same shape for the Wilder-smoothed indicators after their warmup).
+- `Decimal`-only inputs + outputs (REQ_SDD_TYP_001 discipline).
+  No `numpy` / `pandas` — pure-Python stdlib + `Decimal` so the
+  REQ_NF_DET_001 byte-equality contract holds.
+- VIX integration: `VolatilityIndexProvider` Protocol carrying a
+  single `.latest()` accessor; concrete adapter wraps the
+  existing `YFinanceMarketDataProvider` against the `^VIX` /
+  `^VSTOXX` symbols. No new dependencies.
+- `tests/quant/test_indicators.py` — golden-value tests against
+  hand-computed series for a small fixture (5-bar windows for
+  each indicator); plus replay-determinism tests (running the
+  indicator twice over the same series produces identical output).
+- `StrategyMetrics` extension: add optional `*_signal` fields so
+  strategies emitting indicator-based signals carry the indicator
+  reading at the decision moment (audit-trail support — the
+  CR-015 `TradeRationale.signal_reason` consumes these).
+
+Out of scope:
+
+- Synthesising VIX from option chains (v1 reads the published
+  index; option-chain ingestion is its own CR).
+- Per-strategy parameter sweeps over indicator `n` values (this
+  is what the meta-loop's existing parameter search does —
+  CR-028 surfaces the indicator primitives; the meta-loop consumes
+  them).
+- Performance optimisation (numpy / numba). v1 ships pure-Python
+  Decimal so determinism + replay byte-equality hold; performance
+  tuning is a follow-up CR if measured load justifies it.
+
+### Affected artifacts
+
+- **SRS** — new §3.34 (or §3.21 amendment) Technical Indicators
+  with REQ_F_IND_001..006.
+- **SDS** — new §3.43 `trading_system/quant/indicators/` module
+  description; REQ_F_QNT_006 amendment to cite the new
+  `*_signal` fields on StrategyMetrics.
+- **SDD** — new §13.34 REQ_SDD_IND_001..005 covering pure-function
+  contracts, Wilder-smoothing recurrence, warmup-period None
+  semantics, VolatilityIndexProvider Protocol surface.
+- **Test Plan** — new TC_IND_001..010 covering each indicator's
+  golden values + determinism + warmup semantics +
+  VolatilityIndexProvider integration.
+- **Code modules:** new `trading_system/quant/indicators/`
+  package; new `trading_system/data/volatility_index.py`
+  Protocol + yfinance-backed concrete; `StrategyMetrics`
+  extension.
+
+### Open questions
+
+1. **EWMA vs Wilder smoothing for RSI / ATR / ADX.** Wilder's
+   smoothing is the canonical definition + the most widely used
+   in TA literature. v1 SHALL ship Wilder; EWMA variants can land
+   as separate functions later if a strategy needs them.
+2. **OBV warm-up convention.** OBV is conventionally cumulative
+   from the first bar (no warmup). v1 ships it that way; the
+   strategy's lookback discipline is the operator's responsibility.
+3. **VIX bar caching.** ^VIX has its own daily bars; we reuse the
+   existing CR-009 yfinance cache + CR-021 envelope-lookup so the
+   index series replays bit-identically with stock series
+   (REQ_NF_DAT_001).
+
+### Notes / discussion
+
+(2026-05-30, Laurent) Direct ask. Without these primitives the
+hypothesis layer can't express signals beyond "yield > N" / "MA
+crossover" — the strategy-development surface is materially
+constrained. Sequencing: CR-028 cascade Phase 1-4 first, then
+implementation as one tight slice.
 
 ---
 

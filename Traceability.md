@@ -6,8 +6,8 @@
 
 **Total requirements:** 613
 
-- **Reached TEST:** 605 / 613 (98%)
-- **Reached CODE:** 605 / 613 (98%)
+- **Reached TEST:** 613 / 613 (100%)
+- **Reached CODE:** 613 / 613 (100%)
 - **Reached TP:** 613 / 613 (100%)
 - **Reached SDD:** 613 / 613 (100%)
 - **Reached SDS:** 613 / 613 (100%)
@@ -15,20 +15,7 @@
 
 ## Requirements by Status
 
-### TP (8)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_QNT_007` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /strategies/h… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_008` | **CR-027 (2026-05-30).** The webapp SHALL expose a `POST /api/hypothe… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_QNT_009` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /api/hypothes… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_QNT_010` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /api/strategi… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_009` | `GET /strategies/hypotheses` SHALL live at `trading_system/webapp/rou… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_010` | `POST /api/hypotheses` SHALL live at `trading_system/webapp/routers/a… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_011` | `GET /api/hypotheses` SHALL accept `?page=N&per_page=N` query params… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_QNT_012` | `GET /api/strategies/{strategy_id}/hypotheses` SHALL look up the stra… | SDD | · | ✓ | ✓ | · | · |
-
-### TEST (605)
+### TEST (613)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -197,6 +184,10 @@
 | `REQ_F_QNT_004` | A `HypothesisValidator` SHALL run BEFORE the backtester (REQ_F_MTO_00… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_QNT_005` | `ImprovementReport` (REQ_F_MTO_007) SHALL gain a `hypothesis_ids: tup… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_QNT_006` | `StrategyMetrics` SHALL be extended with three overfitting-aware fiel… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_007` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /strategies/h… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_008` | **CR-027 (2026-05-30).** The webapp SHALL expose a `POST /api/hypothe… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_009` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /api/hypothes… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_QNT_010` | **CR-027 (2026-05-30).** The webapp SHALL expose a `GET /api/strategi… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RAT_001` | Every `Trade` emitted by the system SHALL carry an associated `TradeR… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_RAT_002` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` wit… | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_F_RAT_003` | `TradeRationale` SHALL be frozen + audit-immutable. The dataclass SHA… | SRS | · | ✓ | ✓ | ✓ | ✓ |
@@ -465,6 +456,10 @@
 | `REQ_SDD_QNT_006` | The optimizer's safe-self-improvement gate SHALL invoke `overfitting.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_QNT_007` | `ImprovementReport` SHALL carry `hypothesis_ids: tuple[HypothesisId,… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_QNT_008` | `config/quant.yaml` SHALL be the 11th YAML (REQ_SDS_CFG_001 amended).… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_009` | `GET /strategies/hypotheses` SHALL live at `trading_system/webapp/rou… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_010` | `POST /api/hypotheses` SHALL live at `trading_system/webapp/routers/a… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_011` | `GET /api/hypotheses` SHALL accept `?page=N&per_page=N` query params… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_QNT_012` | `GET /api/strategies/{strategy_id}/hypotheses` SHALL look up the stra… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_001` | `TradeRationale` SHALL be a `@dataclass(frozen=True, slots=True)` who… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_002` | The risk engine's `risk_approval` mapping SHALL use a closed gate-nam… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_RAT_003` | `BacktestResult.rationales` SHALL default to an empty tuple `()` so e… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |

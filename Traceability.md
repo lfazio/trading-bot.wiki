@@ -4,14 +4,14 @@
 
 ## Coverage Summary
 
-**Total requirements:** 601
+**Total requirements:** 613
 
-- **Reached TEST:** 593 / 601 (98%)
-- **Reached CODE:** 593 / 601 (98%)
-- **Reached TP:** 601 / 601 (100%)
-- **Reached SDD:** 601 / 601 (100%)
-- **Reached SDS:** 601 / 601 (100%)
-- **Reached SRS:** 601 / 601 (100%)
+- **Reached TEST:** 605 / 613 (98%)
+- **Reached CODE:** 605 / 613 (98%)
+- **Reached TP:** 613 / 613 (100%)
+- **Reached SDD:** 613 / 613 (100%)
+- **Reached SDS:** 613 / 613 (100%)
+- **Reached SRS:** 613 / 613 (100%)
 
 ## Requirements by Status
 
@@ -28,7 +28,7 @@
 | `REQ_SDD_QNT_011` | `GET /api/hypotheses` SHALL accept `?page=N&per_page=N` query params… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_QNT_012` | `GET /api/strategies/{strategy_id}/hypotheses` SHALL look up the stra… | SDD | · | ✓ | ✓ | · | · |
 
-### TEST (593)
+### TEST (605)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -116,6 +116,12 @@
 | `REQ_F_HOV_003` | `HedgeOverlay.size(*, portfolio, current_beta, policy, phase) -> Resu… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_HOV_004` | `OverlayPolicy(target_beta, target_vol, beta_band, hedge_ratio, rebal… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_HOV_005` | Overlay positions SHALL live in a separate `OverlayLedger` (NOT in `P… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_IND_001` | **CR-028 (2026-05-30).** The system SHALL ship a `trading_system/quan… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_IND_002` | **CR-028 (2026-05-30).** Each indicator SHALL accept its inputs as a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_IND_003` | **CR-028 (2026-05-30).** Inputs + outputs SHALL be `Decimal`-only (RE… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_IND_004` | **CR-028 (2026-05-30).** RSI, ATR, and ADX SHALL implement **Wilder's… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_IND_005` | **CR-028 (2026-05-30).** The system SHALL define a `VolatilityIndexPr… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_IND_006` | **CR-028 (2026-05-30).** Each indicator function SHALL be determinist… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_001` | The webapp SHALL ship a **live-trading runtime mode** that wraps the… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_002` | The dashboard's three-position mode switch's `live` position SHALL tr… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_LIV_003` | A dedicated **live-trading panel** SHALL surface the live equity curv… | SRS | ✓ | · | ✓ | ✓ | ✓ |
@@ -277,6 +283,7 @@
 | `REQ_NF_FND_001` | CSV cache-pin: once loaded, the in-memory snapshot SHALL be frozen —… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_FXH_001` | Deterministic hedge sizing: identical `(portfolio_snapshot, fx_rates,… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_HOV_001` | Deterministic overlay sizing: identical `(portfolio_returns, benchmar… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_IND_001` | **CR-028 (2026-05-30).** The `quant/indicators/` package SHALL be imp… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LIF_001` | DO-178C lifecycle | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LIF_002` | Changes restart lifecycle | SRS | ✓ | ✓ | ✓ | · | ✓ |
 | `REQ_NF_LIV_001` | Replay determinism SHALL be preserved for the audit trail: the persis… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -395,6 +402,11 @@
 | `REQ_SDD_IMP_004` | Each module's package docstring SHALL list the SRS / SDS / SDD requir… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_IMP_005` | The runtime tree (`trading_system/`) SHALL NOT import from `strategy_… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_IMP_006` | Engine modules (`tax/`, `risk/`, `phase_engine/`, `screener/`, `turbo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IND_001` | `trading_system/quant/indicators/` SHALL be a standalone package (NOT… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IND_002` | Each indicator's return type SHALL be `tuple[Decimal \| None, ...]` (o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IND_003` | Wilder smoothing SHALL be implemented as: (a) seed = simple average o… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IND_004` | `VolatilityIndexProvider` SHALL be defined at `trading_system/data/vo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_IND_005` | Each indicator function's determinism SHALL be verified by the confor… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_LIV_001` | `LiveTradingRuntime` SHALL satisfy the same external contract as `Pap… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_002` | `LiveTradingRuntime` SHALL NOT import any concrete broker class. The… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_LIV_003` | Order submission SHALL follow the strict ordering: (1) check `SafetyL… | SDD | · | ✓ | ✓ | ✓ | ✓ |

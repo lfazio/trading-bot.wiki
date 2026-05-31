@@ -174,10 +174,17 @@ post-validation hardening.
   household drawdown trigger. The integration drill in
   `tests/accounts/` covers the unit-level behaviour; a full
   multi-account paper-trading session is a Phase 8 item.
-* **Continuous-integration not yet wired** — `tools/traceability-report.py --check`,
-  the coverage gate, and the docker-marked reproducibility
-  tests run locally. A GitHub Actions workflow that runs them
-  on every PR is a Phase 8 item.
+* **Continuous-integration wired (2026-05-31)** —
+  `.github/workflows/ci.yaml` runs on every push + PR against
+  `main` and chains: structural audits → `traceability-report.py
+  --check` → OpenAPI snapshot guard → full pytest matrix
+  (excluding the docker / cve_scan markers).
+  `.github/workflows/docker.yaml` runs the container + CVE-scan
+  tests on `workflow_dispatch` + a weekly Monday cron so the
+  operator picks up upstream CVE database updates without manual
+  action. The PR template (`.github/pull_request_template.md`)
+  surfaces the CLAUDE.md hard-rule-8 documentation-update
+  checklist so commits stay disciplined.
 
 ## 6. Pre-deployment checklist
 

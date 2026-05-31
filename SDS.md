@@ -1133,10 +1133,45 @@ algorithms are deferred to the SDD.
 - **Meta-loop integration:** `strategy_lab/loop_controller.py`
   consumes the runner as an optional post-walk-forward step when
   `MCConfig` is provided in the loop's config; rejects candidates
-  whose 5th-percentile drawdown exceeds the phase-floor cap
-  (REQ_F_MCS_005). Below-config (no `MCConfig`) the loop bypasses
-  the MC step — additive, not load-bearing.
-- **Covers:** REQ_F_MCS_001..006, REQ_NF_MCS_001.
+  whose 5th-percentile drawdown exceeds the **applicable floor**
+  for the cycle's `(phase, regime)` context, looked up through
+  the `MCDrawdownFloor` value object (REQ_F_MCS_005 / REQ_F_MCS_007).
+  Below-config (no `MCConfig`) the loop bypasses the MC step —
+  additive, not load-bearing.
+- **CR-031 — MC floor matrix (§3.32b).** The
+  `MCDrawdownFloor` value object at
+  `trading_system/strategy_lab/mc_drawdown_floor.py` is a frozen
+  dataclass carrying the `(Phase, MarketRegime) → Decimal`
+  matrix + `default: Decimal` fallback. Constructors: `.fixed(
+  value)` (backwards-compat single-value path),
+  `.from_matrix(matrix, *, default)` (test injection),
+  `.from_yaml(path)` (loader against `config/mc_drawdown_floor.yaml`
+  — the 11th typed-config YAML per the existing
+  REQ_SDS_CFG_001 discipline). Lookup `floor_for(phase, regime)`
+  returns the matrix entry when present, otherwise the
+  documented `default`. Missing `default` at construction
+  raises `ValueError`. The shipped sample YAML pins an initial
+  grid against CLAUDE.md's phase scaling table — Phase 1..3
+  carry wider floors in BEAR / HIGH_VOL (regime-conditional
+  tail tolerance), Phase 5+ ratchet tighter across all regimes
+  (Wealth Preservation). The legacy `Decimal | None` argument
+  shape on `LoopController.mc_drawdown_floor` is widened to
+  `Decimal | MCDrawdownFloor | None`; the loop matches on
+  `isinstance(self.mc_drawdown_floor, MCDrawdownFloor)` to
+  dispatch into the matrix path; `Decimal` callers route
+  through the legacy single-floor path so the back-compat
+  contract is the type signature itself, not a runtime branch
+  the operator has to remember to set.
+- **CR-031 — LoopController context binding.** Two new
+  optional fields `phase: Phase | None`, `regime: MarketRegime
+  | None` join `LoopController`. The matrix-path gate consults
+  both; legacy callers (single-floor path) leave them unset
+  and the floor lookup short-circuits to the fixed value.
+  Telemetry: every rejection emits a `LogCategory.IMPROVEMENT_REPORT`
+  structured-log envelope carrying `{phase, regime, applied_floor,
+  p5_drawdown}` as canonical-decimal strings so the audit trail
+  bytes are stable across replays (REQ_NF_MCS_002).
+- **Covers:** REQ_F_MCS_001..007, REQ_NF_MCS_001..002.
 
 ---
 
@@ -2653,3 +2688,4 @@ renumbered) and re-approved.
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-029 SRS commit | Re-approved (CR-029 Phase 2 — multi-instrument bar persistence SDS). §3.22 amended with `persistence/migrations/0009_instrument_bars.sql` schema + new InstrumentBarRepository under `persistence/repositories/`: append_bar (single-row idempotent on duplicate PK — REQ_F_PER_012); append_bars (batched single-transaction fan-out for 40-symbol universes); bars_for (per-symbol range query, ordered by bar_at ASC); bars_at (cross-symbol slice — "what was the universe doing at time X"). Categorised `persistence:{integrity,locked,corrupt}:instrument_bars:*` Err set. PaperTradingRuntime._apply_bar fan-out: after Portfolio.mark, the multi-symbol mapping from MultiInstrumentBarSource.poll() flows to append_bars; optional slot — None ⇒ no persistence. New §3.22b — webapp/routers/api/bars.py adds GET /api/accounts/{aid}/bars with required ?instrument=&start=&end= params, per-account token gating (household REJECTED), canonical-JSON byte-determinism per REQ_NF_WEB_002. SRS REQs covered: REQ_F_PER_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-029 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-023 SRS commit | Re-approved (CR-023 Phase 2 — overlap-tolerant cache fallback SDS). §3.3 yfinance description amended with a CR-023 sub-bullet documenting the third-pass overlap-tolerant scan inside `YFinanceCache.get_bars_overlap`: returns the cached prefix sliced to the intersection of `[file_start, file_end]` and `[key.start, key.end]` even when `file_end < key.end`. Used only by `fetch_live_bars`'s network-failure fallback; backtest replays (REQ_NF_DAT_001) keep using the strict envelope. SRS REQs covered: REQ_F_PAP_002 amendment. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-023 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-31 | Laurent Fazio  | wiki against the CR-030 SRS commit | Re-approved (CR-030 Phase 2 — SRD margin trading SDS). §3.44 added — SRDSettlementScheduler at L3 alongside the kill switch; calendar + portfolio + provider + tax-engine + safety-layer composition; tick(at) returns Ok([]) on non-settlement days + Ok([SRDSettlement, ...]) on the last business day of each month; settlement formula documented with the pseudo-code reference; deterministic given (calendar, open_positions, market_prices, dividend_events). §3.45 added — SRDSimulator at L3 wraps the scheduler inside the backtest tick loop; SRDPairsStrategy reference strategy demonstrates the long/short hedge use case. §3.4 amendment — BrokerAdapter.submit surface UNCHANGED; new OrderType.SRD_* variants flow through; eligibility validated at Order.__post_init__ via the shared srd-eligible.yaml loader. §3.5 amendment — Portfolio gains srd_positions parallel to cash positions + apply_srd_open/close/settlement methods; mark-to-market covers both maps; SRD positions count toward AllocationBucket.STOCK exposure at notional per REQ_F_SRD_008's conservative choice. SRS REQs covered: REQ_F_SRD_002..006, REQ_F_SRD_008, REQ_NF_SRD_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-030 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-31 | Laurent Fazio  | wiki against the CR-031 SRS commit | Re-approved (CR-031 Phase 2 — hard-floor MC gate per phase × regime SDS). §3.32 `backtesting/monte_carlo/` amended with the meta-loop integration bullet rewritten to reference the `MCDrawdownFloor` matrix lookup + a new CR-031 sub-bullet documenting the value object surface (constructors `.fixed`, `.from_matrix`, `.from_yaml`; `floor_for(phase, regime)` lookup; `ValueError` on missing `default`; 11th typed-config YAML). A second CR-031 sub-bullet documents the `LoopController` context binding — two new optional fields `phase`, `regime`; matrix dispatch via `isinstance(self.mc_drawdown_floor, MCDrawdownFloor)`; telemetry envelope under `LogCategory.IMPROVEMENT_REPORT` carrying `{phase, regime, applied_floor, p5_drawdown}`. The legacy `Decimal | None` argument shape on `mc_drawdown_floor` is widened to `Decimal | MCDrawdownFloor | None` — backwards-compat is encoded in the type signature, not a runtime opt-in. SRS REQs covered: REQ_F_MCS_005 amendment + REQ_F_MCS_007 + REQ_NF_MCS_002. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-031 cascade only — all prior groups remain at their previously-approved revisions. |

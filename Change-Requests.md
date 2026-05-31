@@ -5266,19 +5266,20 @@ churn:
 
 ## CR-031 — Hard-floor MC gate per phase × regime
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-31 by Laurent
+*Accepted:* 2026-05-31 — cascade Phase 1..4 landed in this wiki commit (SRS §3.27 REQ_F_MCS_005 amendment + REQ_F_MCS_007 + REQ_NF_MCS_002; SDS §3.32 amendment + §3.32b CR-031 sub-bullets; SDD §13.37 REQ_SDD_MCS_007..009; Test Plan §3.15l.1 TC_MCS_011..014). Phase 5 implementation lands in this same wiki+main-repo commit pair.
 *Last update:* 2026-05-31
 *Related approved REQs:* REQ_F_MCS_005 (post-walk-forward MC
 gate), REQ_F_MCS_004 (`MonteCarloResult` percentile shape),
 REQ_NF_MCS_001 (path-set replay determinism), REQ_F_RGM_001..004
 (RegimeDetector classification), REQ_F_CAP_004..007 (per-phase
 risk caps).
-*Tentative new REQ ids (pending acceptance):* REQ_F_MCS_007
-(phase × regime floor matrix), REQ_NF_MCS_002 (matrix lookup
-determinism), REQ_SDD_MCS_007 (`MCDrawdownFloor` value object),
-REQ_SDD_MCS_008 (LoopController phase + regime context),
-REQ_SDD_MCS_009 (rejection-category telemetry), TC_MCS_009..012.
+*New REQ ids:* REQ_F_MCS_007 (phase × regime floor matrix),
+REQ_NF_MCS_002 (matrix lookup determinism), REQ_SDD_MCS_007
+(`MCDrawdownFloor` value object), REQ_SDD_MCS_008
+(LoopController phase + regime context), REQ_SDD_MCS_009
+(rejection-category telemetry), TC_MCS_011..014.
 
 ### Motivation
 

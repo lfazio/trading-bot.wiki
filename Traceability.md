@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 642
+**Total requirements:** 647
 
-- **Reached TEST:** 642 / 642 (100%)
-- **Reached CODE:** 642 / 642 (100%)
-- **Reached TP:** 642 / 642 (100%)
-- **Reached SDD:** 642 / 642 (100%)
-- **Reached SDS:** 642 / 642 (100%)
-- **Reached SRS:** 642 / 642 (100%)
+- **Reached TEST:** 647 / 647 (100%)
+- **Reached CODE:** 647 / 647 (100%)
+- **Reached TP:** 647 / 647 (100%)
+- **Reached SDD:** 647 / 647 (100%)
+- **Reached SDS:** 647 / 647 (100%)
+- **Reached SRS:** 647 / 647 (100%)
 
 ## Requirements by Status
 
-### TEST (642)
+### TEST (647)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -123,6 +123,7 @@
 | `REQ_F_MCS_004` | `MonteCarloResult` SHALL be a frozen dataclass carrying: `equity_perc… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_005` | The `MonteCarloRunner` SHALL be reachable from `strategy_lab/loop_con… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MCS_006` | Persistence SHALL extend CR-008's `BacktestResultRepository` with a `… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_MCS_007` | **CR-031 (2026-05-31).** The system SHALL ship an `MCDrawdownFloor` v… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_001` | Configurable milestone list | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_002` | Milestone validation conditions | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_MIL_003` | Gradual scaling at milestone | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -292,6 +293,7 @@
 | `REQ_NF_LIV_001` | Replay determinism SHALL be preserved for the audit trail: the persis… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_LOG_001` | Logging trades/KS/reports | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_MCS_001` | Bit-identical path-set replay: identical `(strategy, data_source, MCC… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_MCS_002` | **CR-031 (2026-05-31).** `MCDrawdownFloor.floor_for(phase, regime)` S… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_001` | `notifications/` SHALL NOT sit on the trade-execution critical path.… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_002` | Digest content SHALL be deterministic: identical `(now, portfolio_sta… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_NOT_003` | Outbound notification payloads SHALL carry only the minimum necessary… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -428,6 +430,9 @@
 | `REQ_SDD_MCS_004` | `MonteCarloResult.__post_init__` SHALL panic with `RuntimeError("mc:p… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_MCS_005` | `MCConfig.__post_init__` SHALL enforce the closed validator set: `n_p… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_MCS_006` | `MonteCarloResultRepository` (CR-008 slot — Phase-6 follow-up) SHALL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_007` | `MCDrawdownFloor` SHALL be `@dataclass(frozen=True, slots=True)` at `… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_008` | `LoopController` SHALL gain two new optional fields `phase: Phase \| N… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_MCS_009` | Every CR-031 MC-gate rejection SHALL emit a `LogCategory.IMPROVEMENT_… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_NAM_001` | Type names SHALL be `PascalCase`; function and variable names SHALL b… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NAM_002` | Concrete adapter classes SHALL end in `Adapter` (e.g., `XTBAdapter`);… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_NAM_003` | Configuration record types SHALL end in `Config` (e.g., `ScreenerConf… | SDD | · | ✓ | ✓ | · | ✓ |

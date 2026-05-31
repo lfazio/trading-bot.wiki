@@ -161,9 +161,31 @@ post-validation hardening.
   but the integration drill uses a 9-month compressed window for
   speed. A multi-regime crossing drill that exercises the full
   Phase-5+ window is a Phase 8 deliverable.
-* **Hard-floor MC-gate** — the meta-loop's MC integration uses a
-  fixed P5 drawdown floor. Future tuning (per-phase drawdown
-  caps, regime-conditional floors) is a follow-up sub-CR.
+* **Hard-floor MC-gate closed (2026-05-31)** — CR-031 cascade
+  landed adding REQ_F_MCS_007 + REQ_NF_MCS_002 +
+  REQ_SDD_MCS_007..009 + TC_MCS_011..014. The meta-loop's MC
+  integration now consults an `MCDrawdownFloor` value object
+  with a `(Phase, MarketRegime) → Decimal` matrix + documented
+  `default` fallback. `LoopController` carries optional
+  `phase` + `regime` context fields; matrix dispatch routes
+  through `floor_for(phase, regime)`. The legacy single-
+  `Decimal` shape is preserved as the documented backwards-
+  compat path (`mc_drawdown_floor: Decimal | MCDrawdownFloor
+  | None`). Matrix-path rejection emits a
+  `LogCategory.IMPROVEMENT_REPORT` structured-log envelope so
+  the operator can audit which floor the gate consulted; the
+  rejection category string itself stays
+  `"mc:p5_drawdown_exceeds_phase_floor"` to preserve
+  downstream consumer schema. The initial grid in
+  `config/mc_drawdown_floor.yaml` (the 11th typed-config
+  YAML) pins per-phase per-regime floors against CLAUDE.md's
+  phase scaling table — Phase 1..3 carry wider tail tolerance
+  in BEAR / HIGH_VOL; Phase 5+ ratchet tighter across all
+  regimes (Wealth Preservation discipline). 25 new tests
+  cover the value object's matrix lookup, fallback,
+  invariants, YAML loader happy + Err paths, matrix-path
+  rejection / pass-through, legacy back-compat, and the
+  structured-log envelope shape.
 * **Coverage gaps below 90 % on 25 financial-logic files** —
   enumerated in §2.2. None are load-bearing on the trading-loop
   hot path; all are either YAML loaders, Protocol stubs, or

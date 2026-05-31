@@ -5081,9 +5081,10 @@ endpoint — fits in one cascade.
 
 ## CR-030 — SRD (Service de Règlement Différé) margin trading
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-30 by Laurent
-*Last update:* 2026-05-30
+*Accepted:* 2026-05-31 — cascade Phase 1..4 landed in this wiki commit (SRS §3.35 REQ_F_SRD_001..008 + REQ_NF_SRD_001; SDS §3.44 + §3.45 + §3.4 + §3.5 amendments; SDD §13.36 REQ_SDD_SRD_001..010; Test Plan §3.15.4 TC_SRD_001..012). Phase 5 implementation lands in 4 staged slices.
+*Last update:* 2026-05-31
 *Related approved REQs:* REQ_F_BRK_001..005 (BrokerAdapter
 Protocol), REQ_F_PRT_001..005 (portfolio accounting), REQ_F_TRB_001
 ..006 (Turbo leveraged-certificate model), REQ_F_CAP_011 (per-phase

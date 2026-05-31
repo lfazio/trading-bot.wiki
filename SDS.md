@@ -1998,6 +1998,140 @@ banner becomes operator-visible.
     wrapped concrete returns the same Bar shape (REQ_F_IND_005).
 - **Covers:** REQ_F_IND_001..006, REQ_NF_IND_001.
 
+### 3.44 `trading_system/safety/srd_settlement_scheduler.py` — L3 — SRD settlement scheduler (CR-030)
+- **Purpose (CR-030, 2026-05-31):** the monthly-settlement
+  "liquidation" cycle for SRD positions. Fires on the last
+  business day of each calendar month; iterates every open
+  `SRDPosition`, books cash settlement + CRD fee + optional
+  rollover.
+- **Placement:** `trading_system/safety/srd_settlement_scheduler.py`
+  alongside the kill switch. The scheduler is a cross-cutting
+  service — it reaches `Portfolio.apply_srd_settlement(...)` +
+  the CR-030 tax engine row + the CR-021 cached bar for the
+  settlement-day price. NOT under `webapp/runtimes/` because it
+  fires on a calendar, not per tick.
+- **Top-level shape (REQ_F_SRD_005):**
+  - `SRDSettlementCalendar` — frozen dataclass holding the
+    list of last-business-days for each month (operator-tunable
+    via `config/srd.yaml` to handle Euronext early-close days).
+  - `SRDSettlementScheduler` — class composing:
+    - the `SRDSettlementCalendar`,
+    - the `Portfolio` reference (read open `srd_positions`,
+      apply settlement),
+    - the `MarketDataProvider` reference (settlement-day price),
+    - the `TaxEngine` reference (settlement-row tagging),
+    - the `SafetyLayer` (DEGRADED trigger on insufficient
+      coverage at settlement-day mark — the "couverture appel"
+      brokers issue when the daily mark wipes the margin
+      cushion).
+  - `tick(at: datetime) -> Result[list[SRDSettlement], str]` —
+    called from the main runtime loop on every tick. Returns
+    `Ok([])` when `at` isn't the last business day; on a
+    settlement day returns the list of booked settlements.
+- **Settlement formula (REQ_F_SRD_005 / REQ_NF_SRD_001):**
+  ```python
+  for pos in open_srd_positions:
+      settlement_price = provider.bars(pos.instrument, D1,
+                                       settlement_day, settlement_day)[-1].close
+      pnl_per_share = (settlement_price - pos.entry_price) * (1 if LONG else -1)
+      gross_pnl     = pnl_per_share * pos.quantity
+      crd_fee       = pos.quantity * pos.entry_price * pos.carry_fee_rate_monthly
+      net_pnl       = gross_pnl - crd_fee + dividend_adjustment
+      tax           = TaxEngine.net_gain(net_pnl) if net_pnl > 0 else net_pnl
+      portfolio.apply_srd_settlement(pos, settlement_price,
+                                     gross_pnl, crd_fee, net_pnl, tax)
+  ```
+- **Determinism (REQ_NF_SRD_001):** the algorithm is a pure
+  function of `(calendar, open_positions, market_prices,
+  dividend_events)`. Two paired runs against the same inputs
+  produce byte-identical `SRDSettlement` rows + CRD-fee values.
+- **Boundaries:**
+  - Settlement-day price goes through `MarketDataProvider.bars()`
+    so REQ_NF_DAT_001 cache-as-system-of-record holds.
+  - The scheduler SHALL NOT call `BrokerAdapter.submit` (no
+    new orders) — settlement is purely accounting + tax.
+  - Early liquidation (operator-initiated pre-settlement close)
+    is a regular `OrderType.SRD_LONG/SHORT` submit with the
+    opposite direction — it flows through `BrokerAdapter.submit`
+    and bypasses the scheduler.
+- **Test surface:**
+  - Golden-cycle test: 3 open SRD positions (1 LONG with gain,
+    1 LONG with loss, 1 SHORT with gain) on the same
+    settlement day; hand-computed expected `(gross_pnl, crd_fee,
+    net_pnl, tax)` per row.
+  - Determinism: same fixture replayed twice produces tuple-equal
+    settlement rows.
+  - Non-settlement-day no-op: `tick(at=mid-month-Wednesday)`
+    returns `Ok([])`.
+  - Rollover: position with `auto_rollover=True` ⇒ scheduler
+    rolls (closes the entry-month position + opens a new one for
+    the next month at the settlement-day price, charges CRD fee).
+- **Covers:** REQ_F_SRD_005, REQ_NF_SRD_001.
+
+### 3.45 `trading_system/backtesting/srd_simulator.py` — L3 — SRD backtest simulator (CR-030)
+- **Purpose (CR-030, 2026-05-31):** model the SRD monthly
+  settlement cycle inside the deterministic backtest engine so
+  operators backtest SRD strategies against the cached bar
+  series without a live broker. v1 composes the existing
+  `Backtest.run()` tick loop with the `SRDSettlementScheduler`
+  step.
+- **Shape:**
+  - `SRDSimulator(scheduler, portfolio, provider, tax_engine)` —
+    instantiated by the backtest builder when the strategy emits
+    SRD orders.
+  - Per-tick hook: invoke `scheduler.tick(at)` before the
+    strategy step so settlement-day cash flows already update
+    `Portfolio.equity_after_tax` for the strategy's next read.
+- **Determinism (REQ_NF_SRD_001 + REQ_F_BCT_001):** the simulator
+  inherits determinism from the wrapped scheduler — same
+  `(seed, cached_bars, settlement_calendar)` ⇒ same byte-identical
+  `BacktestResult.srd_settlements` tuple.
+- **Strategy library entry — `SRDPairsStrategy`:** v1 reference
+  strategy at `trading_system/strategies/srd_pairs.py`
+  demonstrating the SRD long/short hedge: long the
+  outperforming stock + short the underperformer of a sector
+  pair. Reference-only; not promoted to validated (operators
+  validate via the CR-002 hypothesis flow + the meta-loop).
+- **Covers:** REQ_F_SRD_005 (backtest integration),
+  REQ_NF_SRD_001 (replay determinism extends to backtest).
+
+### 3.4 amendment — `BrokerAdapter` SRD surface (CR-030)
+- The `BrokerAdapter` Protocol's `submit(order: Order)` method
+  surface is **UNCHANGED**; the new `OrderType.SRD_LONG` /
+  `OrderType.SRD_SHORT` variants flow through it. Concrete
+  adapters route SRD orders to the SRD venue. `LocalBrokerAdapter`
+  simulates SRD fills against operator-supplied ticks the same
+  way it does cash equity — the SRD-specific accounting lives
+  in the Portfolio + the SRDSettlementScheduler, NOT the broker.
+- The `Order.__post_init__` validator rejects SRD orders against
+  non-eligible instruments at construction time (REQ_F_SRD_002).
+  The eligibility check is a single membership test against the
+  `data/universes/srd-eligible.yaml` loaded list — the loader is
+  shared with `webapp/runtimes/universe_loader.py`.
+- **Covers (amendment):** REQ_F_SRD_002.
+
+### 3.5 amendment — `Portfolio` SRD accounting (CR-030)
+- `Portfolio` gains:
+  - `srd_positions: dict[InstrumentId, SRDPosition]` — parallel
+    to the existing cash `positions` map.
+  - `apply_srd_open(order, fill)` — opens a new SRDPosition
+    from an `OrderType.SRD_*` fill.
+  - `apply_srd_close(position, settlement_price, gross_pnl,
+    crd_fee, net_pnl, tax)` — closes the position + updates
+    cash balance + writes the tax row.
+  - `apply_srd_settlement(position, ...)` — called by the
+    `SRDSettlementScheduler` on the monthly cycle.
+- The mark-to-market path (`Portfolio.mark`) is unchanged — it
+  marks BOTH cash + SRD positions from the same
+  `{InstrumentId: price}` mapping. The `equity_after_tax`
+  accumulator sums cash equity + SRD unrealized PnL.
+- Per REQ_F_SRD_008, SRD positions count toward
+  `AllocationBucket.STOCK` exposure at notional (not cash
+  deployed). v1's conservative choice — adds to the cash STOCK
+  budget so the existing per-phase cap covers the leveraged
+  exposure too.
+- **Covers (amendment):** REQ_F_SRD_003, REQ_F_SRD_006, REQ_F_SRD_008.
+
 ---
 
 ## 4. External Interfaces
@@ -2518,3 +2652,4 @@ renumbered) and re-approved.
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-028 SRS commit | Re-approved (CR-028 Phase 2 — technical-indicator library SDS). §3.43 added — `trading_system/quant/indicators/` at L3 documents the closed indicator function set + return-shape contract + Wilder smoothing recurrence + determinism guarantees + boundaries (no numpy/pandas, no I/O, no module state). The `VolatilityIndexProvider` Protocol at `trading_system/data/volatility_index.py` + `YFinanceVolatilityIndexProvider` concrete wraps the existing CR-009 cache against `^VIX` / `^VSTOXX`. StrategyMetrics gains optional `*_signal` fields (sma_200_signal, rsi_signal, atr_signal, obv_signal, adx_signal, vix_signal — each Decimal | None) so CR-015 TradeRationale.signal_reason carries the indicator reading. The package is runtime-safe — both `backtesting/` and `webapp/runtimes/` MAY import it. SRS REQs covered: REQ_F_IND_001..006 + REQ_NF_IND_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-028 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-029 SRS commit | Re-approved (CR-029 Phase 2 — multi-instrument bar persistence SDS). §3.22 amended with `persistence/migrations/0009_instrument_bars.sql` schema + new InstrumentBarRepository under `persistence/repositories/`: append_bar (single-row idempotent on duplicate PK — REQ_F_PER_012); append_bars (batched single-transaction fan-out for 40-symbol universes); bars_for (per-symbol range query, ordered by bar_at ASC); bars_at (cross-symbol slice — "what was the universe doing at time X"). Categorised `persistence:{integrity,locked,corrupt}:instrument_bars:*` Err set. PaperTradingRuntime._apply_bar fan-out: after Portfolio.mark, the multi-symbol mapping from MultiInstrumentBarSource.poll() flows to append_bars; optional slot — None ⇒ no persistence. New §3.22b — webapp/routers/api/bars.py adds GET /api/accounts/{aid}/bars with required ?instrument=&start=&end= params, per-account token gating (household REJECTED), canonical-JSON byte-determinism per REQ_NF_WEB_002. SRS REQs covered: REQ_F_PER_011..014. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-029 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-023 SRS commit | Re-approved (CR-023 Phase 2 — overlap-tolerant cache fallback SDS). §3.3 yfinance description amended with a CR-023 sub-bullet documenting the third-pass overlap-tolerant scan inside `YFinanceCache.get_bars_overlap`: returns the cached prefix sliced to the intersection of `[file_start, file_end]` and `[key.start, key.end]` even when `file_end < key.end`. Used only by `fetch_live_bars`'s network-failure fallback; backtest replays (REQ_NF_DAT_001) keep using the strict envelope. SRS REQs covered: REQ_F_PAP_002 amendment. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-023 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-05-31 | Laurent Fazio  | wiki against the CR-030 SRS commit | Re-approved (CR-030 Phase 2 — SRD margin trading SDS). §3.44 added — SRDSettlementScheduler at L3 alongside the kill switch; calendar + portfolio + provider + tax-engine + safety-layer composition; tick(at) returns Ok([]) on non-settlement days + Ok([SRDSettlement, ...]) on the last business day of each month; settlement formula documented with the pseudo-code reference; deterministic given (calendar, open_positions, market_prices, dividend_events). §3.45 added — SRDSimulator at L3 wraps the scheduler inside the backtest tick loop; SRDPairsStrategy reference strategy demonstrates the long/short hedge use case. §3.4 amendment — BrokerAdapter.submit surface UNCHANGED; new OrderType.SRD_* variants flow through; eligibility validated at Order.__post_init__ via the shared srd-eligible.yaml loader. §3.5 amendment — Portfolio gains srd_positions parallel to cash positions + apply_srd_open/close/settlement methods; mark-to-market covers both maps; SRD positions count toward AllocationBucket.STOCK exposure at notional per REQ_F_SRD_008's conservative choice. SRS REQs covered: REQ_F_SRD_002..006, REQ_F_SRD_008, REQ_NF_SRD_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-030 cascade only — all prior groups remain at their previously-approved revisions. |

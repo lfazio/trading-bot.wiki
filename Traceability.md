@@ -6,8 +6,8 @@
 
 **Total requirements:** 642
 
-- **Reached TEST:** 635 / 642 (98%)
-- **Reached CODE:** 639 / 642 (99%)
+- **Reached TEST:** 640 / 642 (99%)
+- **Reached CODE:** 642 / 642 (100%)
 - **Reached TP:** 642 / 642 (100%)
 - **Reached SDD:** 642 / 642 (100%)
 - **Reached SDS:** 642 / 642 (100%)
@@ -15,24 +15,14 @@
 
 ## Requirements by Status
 
-### TP (3)
+### CODE (2)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_SDD_SRD_006` | `SRDSettlementScheduler.tick(at)` SHALL return `Ok([])` when `at.date… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_SRD_007` | CRD-fee computation: `crd_fee = pos.quantity × pos.entry_price × pos.… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_SRD_010` | Replay determinism conformance: a test SHALL drive `SRDSettlementSche… | SDD | · | ✓ | ✓ | · | · |
-
-### CODE (4)
-
-| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
-|--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_SRD_005` | **CR-030 (2026-05-30).** The system SHALL ship an `SRDSettlementSched… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_F_SRD_008` | **CR-030 (2026-05-30).** SRD positions SHALL count toward per-phase e… | SRS | ✓ | ✓ | ✓ | ✓ | · |
-| `REQ_NF_SRD_001` | **CR-030 (2026-05-30).** SRD-settlement determinism: the `SRDSettleme… | SRS | ✓ | ✓ | ✓ | ✓ | · |
 | `REQ_SDD_SRD_009` | Phase-cap accounting: `RiskEngine.exposure_check(portfolio, proposal,… | SDD | · | ✓ | ✓ | ✓ | · |
 
-### TEST (635)
+### TEST (640)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -241,6 +231,7 @@
 | `REQ_F_SRD_002` | **CR-030 (2026-05-30).** `Order.type` SHALL be extended with `OrderTy… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SRD_003` | **CR-030 (2026-05-30).** The system SHALL define an `SRDPosition` fro… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SRD_004` | **CR-030 (2026-05-30).** The risk engine SHALL ship an `srd_coverage_… | SRS | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_SRD_005` | **CR-030 (2026-05-30).** The system SHALL ship an `SRDSettlementSched… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SRD_006` | **CR-030 (2026-05-30).** SRD positions SHALL be marked-to-market ever… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SRD_007` | **CR-030 (2026-05-30).** SRD-settlement realised gains SHALL fall und… | SRS | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_STP_001` | Structured products <=10% | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -317,6 +308,7 @@
 | `REQ_NF_RGM_001` | Replay determinism: for identical bar history + identical `RegimeConf… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_RPT_001` | Bit-identical artefact replay: identical `(config_hash, seed, start_a… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_SCT_001` | The rotator SHALL be deterministic given the tuple `(regime, screener… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_NF_SRD_001` | **CR-030 (2026-05-30).** SRD-settlement determinism: the `SRDSettleme… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_TOK_001` | Every operator-token lifecycle event | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_TRC_001` | Full traceability | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_NF_WEB2_001` | The CR-019 surface SHALL preserve the CR-017 **no-SPA / no-Node** inv… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -517,7 +509,10 @@
 | `REQ_SDD_SRD_003` | `SRDPosition` SHALL be a `@dataclass(frozen=True, slots=True)` at `tr… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SRD_004` | `Portfolio` SHALL gain `srd_positions: dict[InstrumentId, SRDPosition… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SRD_005` | `srd_coverage_gate(portfolio, proposal, market_prices) -> Result[None… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_SRD_006` | `SRDSettlementScheduler.tick(at)` SHALL return `Ok([])` when `at.date… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_SRD_007` | CRD-fee computation: `crd_fee = pos.quantity × pos.entry_price × pos.… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SRD_008` | Tax engine integration: `Portfolio.apply_srd_close` SHALL emit a tax… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_SRD_010` | Replay determinism conformance: a test SHALL drive `SRDSettlementSche… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TOK_001` | Token format SHALL be the four-segment string `<iso_timestamp>:<accou… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TOK_002` | `TokenRevocationList.is_revoked(account_id, jti) -> bool` SHALL be O(… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TOK_003` | Multi-secret evaluation order — `verify(...)` SHALL first attempt sig… | SDD | · | ✓ | ✓ | ✓ | ✓ |

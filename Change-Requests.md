@@ -4154,9 +4154,10 @@ stays exact-key deterministic; paper polling sees fresh data.
 
 ## CR-023 — Overlap-tolerant cache fallback in `fetch_live_bars`
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-05-23 by Laurent
-*Last update:* 2026-05-23
+*Accepted:* 2026-05-30 — cascade Phase 1..4 landed in this wiki commit (SRS REQ_F_PAP_002 amendment; SDS §3.3 amendment; SDD REQ_SDD_DAT_016; Test Plan §3.15.3 TC_DAT_C3_001..003).
+*Last update:* 2026-05-30
 *Related approved REQs:* REQ_F_PAP_002 (graceful degradation),
 REQ_SDD_DAT_014 (envelope lookup), REQ_SDD_DAT_015 (live-bypass
 fetch)

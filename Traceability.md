@@ -4,18 +4,18 @@
 
 ## Coverage Summary
 
-**Total requirements:** 622
+**Total requirements:** 623
 
-- **Reached TEST:** 622 / 622 (100%)
-- **Reached CODE:** 622 / 622 (100%)
-- **Reached TP:** 622 / 622 (100%)
-- **Reached SDD:** 622 / 622 (100%)
-- **Reached SDS:** 622 / 622 (100%)
-- **Reached SRS:** 622 / 622 (100%)
+- **Reached TEST:** 623 / 623 (100%)
+- **Reached CODE:** 623 / 623 (100%)
+- **Reached TP:** 623 / 623 (100%)
+- **Reached SDD:** 623 / 623 (100%)
+- **Reached SDS:** 623 / 623 (100%)
+- **Reached SRS:** 623 / 623 (100%)
 
 ## Requirements by Status
 
-### TEST (622)
+### TEST (623)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -367,6 +367,7 @@
 | `REQ_SDD_DAT_013` | `YFinanceMarketDataProvider.latest(instr)` SHALL NOT open a network c… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_DAT_014` | **CR-021 (2026-05-23).** `YFinanceCache.get_bars(key)` SHALL perform… | SDD | · | ✓ | ✓ | · | ✓ |
 | `REQ_SDD_DAT_015` | **CR-022 (2026-05-23).** `YFinanceMarketDataProvider.fetch_live_bars(… | SDD | · | ✓ | ✓ | · | ✓ |
+| `REQ_SDD_DAT_016` | **CR-023 (2026-05-30).** `YFinanceCache.get_bars_overlap(key)` SHALL… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_001` | Validation failures at type construction SHALL raise `ValueError`; al… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_002` | `BrokerAdapter` and `MarketDataProvider` errors SHALL be mapped to `R… | SDD | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_ERR_003` | Any internal inconsistency in `risk/` (e.g., contradictory verdicts o… | SDD | · | ✓ | ✓ | ✓ | ✓ |

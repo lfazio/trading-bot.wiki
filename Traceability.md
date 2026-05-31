@@ -6,8 +6,8 @@
 
 **Total requirements:** 642
 
-- **Reached TEST:** 623 / 642 (97%)
-- **Reached CODE:** 623 / 642 (97%)
+- **Reached TEST:** 629 / 642 (97%)
+- **Reached CODE:** 631 / 642 (98%)
 - **Reached TP:** 642 / 642 (100%)
 - **Reached SDD:** 642 / 642 (100%)
 - **Reached SDS:** 642 / 642 (100%)
@@ -15,22 +15,14 @@
 
 ## Requirements by Status
 
-### TP (19)
+### TP (11)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
-| `REQ_F_SRD_001` | **CR-030 (2026-05-30).** The system SHALL ship a `data/universes/srd-… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_SRD_002` | **CR-030 (2026-05-30).** `Order.type` SHALL be extended with `OrderTy… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_F_SRD_003` | **CR-030 (2026-05-30).** The system SHALL define an `SRDPosition` fro… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_SRD_004` | **CR-030 (2026-05-30).** The risk engine SHALL ship an `srd_coverage_… | SRS | · | ✓ | ✓ | · | · |
-| `REQ_F_SRD_005` | **CR-030 (2026-05-30).** The system SHALL ship an `SRDSettlementSched… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_SRD_006` | **CR-030 (2026-05-30).** SRD positions SHALL be marked-to-market ever… | SRS | ✓ | ✓ | ✓ | · | · |
 | `REQ_F_SRD_007` | **CR-030 (2026-05-30).** SRD-settlement realised gains SHALL fall und… | SRS | · | ✓ | ✓ | · | · |
 | `REQ_F_SRD_008` | **CR-030 (2026-05-30).** SRD positions SHALL count toward per-phase e… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_NF_SRD_001` | **CR-030 (2026-05-30).** SRD-settlement determinism: the `SRDSettleme… | SRS | ✓ | ✓ | ✓ | · | · |
-| `REQ_SDD_SRD_001` | `data/universes/srd-eligible.yaml` SHALL be loaded once at process bo… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_SRD_002` | `OrderType` SHALL gain `SRD_LONG` / `SRD_SHORT` members in `trading_s… | SDD | · | ✓ | ✓ | · | · |
-| `REQ_SDD_SRD_003` | `SRDPosition` SHALL be a `@dataclass(frozen=True, slots=True)` at `tr… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_SRD_004` | `Portfolio` SHALL gain `srd_positions: dict[InstrumentId, SRDPosition… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_SRD_005` | `srd_coverage_gate(portfolio, proposal, market_prices) -> Result[None… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_SRD_006` | `SRDSettlementScheduler.tick(at)` SHALL return `Ok([])` when `at.date… | SDD | · | ✓ | ✓ | · | · |
@@ -39,7 +31,14 @@
 | `REQ_SDD_SRD_009` | Phase-cap accounting: `RiskEngine.exposure_check(portfolio, proposal,… | SDD | · | ✓ | ✓ | · | · |
 | `REQ_SDD_SRD_010` | Replay determinism conformance: a test SHALL drive `SRDSettlementSche… | SDD | · | ✓ | ✓ | · | · |
 
-### TEST (623)
+### CODE (2)
+
+| REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
+|--------|-----------|---------|-----|-----|----|----|-----|
+| `REQ_F_SRD_005` | **CR-030 (2026-05-30).** The system SHALL ship an `SRDSettlementSched… | SRS | ✓ | ✓ | ✓ | ✓ | · |
+| `REQ_NF_SRD_001` | **CR-030 (2026-05-30).** SRD-settlement determinism: the `SRDSettleme… | SRS | ✓ | ✓ | ✓ | ✓ | · |
+
+### TEST (629)
 
 | REQ ID | Statement | Defined | SDS | SDD | TP | Code | Test |
 |--------|-----------|---------|-----|-----|----|----|-----|
@@ -244,6 +243,9 @@
 | `REQ_F_SCT_005` | Sector identifiers SHALL come from the screener's `Fundamentals.secto… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCT_006` | A rotation cap SHALL bound the per-period rotation count (default: at… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_SCT_007` | Every emitted rotation proposal SHALL carry provenance: source regime… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_SRD_001` | **CR-030 (2026-05-30).** The system SHALL ship a `data/universes/srd-… | SRS | · | ✓ | ✓ | · | ✓ |
+| `REQ_F_SRD_002` | **CR-030 (2026-05-30).** `Order.type` SHALL be extended with `OrderTy… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `REQ_F_SRD_003` | **CR-030 (2026-05-30).** The system SHALL define an `SRDPosition` fro… | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_STP_001` | Structured products <=10% | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_STP_002` | Decomposition mandatory | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `REQ_F_STP_003` | Allowed regimes only | SRS | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -513,6 +515,9 @@
 | `REQ_SDD_SCT_005` | `HoldingState` SHALL be the single mutable cursor for the rotator; re… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_006` | A regime episode SHALL be the half-open interval `[entered_at, regime… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_SCT_007` | `min_holding_days` SHALL be enforced on every sector flagged for exit… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_SRD_001` | `data/universes/srd-eligible.yaml` SHALL be loaded once at process bo… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_SRD_002` | `OrderType` SHALL gain `SRD_LONG` / `SRD_SHORT` members in `trading_s… | SDD | · | ✓ | ✓ | ✓ | ✓ |
+| `REQ_SDD_SRD_003` | `SRDPosition` SHALL be a `@dataclass(frozen=True, slots=True)` at `tr… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TOK_001` | Token format SHALL be the four-segment string `<iso_timestamp>:<accou… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TOK_002` | `TokenRevocationList.is_revoked(account_id, jti) -> bool` SHALL be O(… | SDD | · | ✓ | ✓ | ✓ | ✓ |
 | `REQ_SDD_TOK_003` | Multi-secret evaluation order — `verify(...)` SHALL first attempt sig… | SDD | · | ✓ | ✓ | ✓ | ✓ |

@@ -168,12 +168,22 @@ post-validation hardening.
   enumerated in §2.2. None are load-bearing on the trading-loop
   hot path; all are either YAML loaders, Protocol stubs, or
   optional-feature constructors.
-* **No multi-account live runtime drill yet** — the multi-
-  account aggregate ships (CR-006 Phase B), but the operator
-  has not yet run a live multi-account session through the
-  household drawdown trigger. The integration drill in
-  `tests/accounts/` covers the unit-level behaviour; a full
-  multi-account paper-trading session is a Phase 8 item.
+* **Multi-account live runtime drill closed (2026-05-31)** —
+  `tests/integration/test_multi_account_live_runtime.py` drives a
+  three-account household (`paper-alpha-2026` / `paper-beta-2026`
+  / `paper-gamma-2026` at 1 k / 5 k / 20 k EUR) through a shared
+  `RuntimeRegistry` across 10 ticks each, with distinct stub bar
+  trajectories per account. Four tests cover (1) registry
+  partitioning + REQ_F_PAP_005 duplicate-id rejection, (2)
+  independent per-account equity curves (no cross-account
+  bleed), (3) per-account stop semantics (stopping `beta`
+  leaves `alpha` + `gamma` alive + ticking), and (4)
+  paired-replay determinism — building + ticking the household
+  twice produces byte-identical equity-point sequences per
+  account (REQ_NF_DET_001 / REQ_NF_REP_001). The Phase-8 C8
+  unit-level drill (`tests/integration/test_multi_account_drill.py`)
+  remains the source of truth for the household-drawdown trigger
+  gate semantics; this drill is the live-runtime layer on top.
 * **Continuous-integration wired (2026-05-31)** —
   `.github/workflows/ci.yaml` runs on every push + PR against
   `main` and chains: structural audits → `traceability-report.py

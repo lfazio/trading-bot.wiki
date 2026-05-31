@@ -5264,6 +5264,231 @@ churn:
 
 ---
 
+## CR-031 — Hard-floor MC gate per phase × regime
+
+*Status:* Proposed
+*Proposed:* 2026-05-31 by Laurent
+*Last update:* 2026-05-31
+*Related approved REQs:* REQ_F_MCS_005 (post-walk-forward MC
+gate), REQ_F_MCS_004 (`MonteCarloResult` percentile shape),
+REQ_NF_MCS_001 (path-set replay determinism), REQ_F_RGM_001..004
+(RegimeDetector classification), REQ_F_CAP_004..007 (per-phase
+risk caps).
+*Tentative new REQ ids (pending acceptance):* REQ_F_MCS_007
+(phase × regime floor matrix), REQ_NF_MCS_002 (matrix lookup
+determinism), REQ_SDD_MCS_007 (`MCDrawdownFloor` value object),
+REQ_SDD_MCS_008 (LoopController phase + regime context),
+REQ_SDD_MCS_009 (rejection-category telemetry), TC_MCS_009..012.
+
+### Motivation
+
+The CR-007 cascade landed REQ_F_MCS_005 with the SRS phrasing
+*"...the phase-floor drawdown cap (`risk.yaml`'s
+`max_drawdown_per_phase[phase].pct`)..."*. The text already
+anticipates a per-phase floor — but the shipped implementation
+at `trading_system/strategy_lab/loop_controller.py:73` carries a
+**single** `mc_drawdown_floor: Decimal | None`. The phase
+dimension is not consulted; the regime dimension is not even
+mentioned. Validation.md §5 explicitly tracks this drift as a
+known limitation:
+
+> Hard-floor MC-gate — the meta-loop's MC integration uses a
+> fixed P5 drawdown floor. Future tuning (per-phase drawdown
+> caps, regime-conditional floors) is a follow-up sub-CR.
+
+CR-031 is that sub-CR. The motivation is twofold:
+
+1. **Per-phase scaling.** A 15% P5 drawdown is fine for Phase 3
+   (Systematic, 20% max DD) but disqualifying for Phase 5
+   (Wealth Preservation, 15% max DD). Today the gate applies
+   the same floor uniformly — a Phase-3 strategy candidate that
+   would pass cleanly in Phase 3 is rejected when the gate
+   floor is set to Phase 5's tighter ceiling; the operator has
+   to manually retune the loop-controller config between
+   phase-targeted research cycles.
+
+2. **Regime conditioning.** A 12% P5 drawdown in BULL is
+   different signal from 12% in BEAR — the latter is a routine
+   regime-conditional realisation; the former is a tail event.
+   Treating both with the same hard floor lets BEAR-conditional
+   noise reject otherwise-good strategies. Conditioning the
+   floor on the CR-013 regime detector's most-recent
+   classification keeps the gate tight in BULL/SIDEWAYS while
+   allowing wider tail tolerance in BEAR/HIGH_VOL.
+
+Both gaps surface in the same operator workflow (research-cycle
+phase + regime). Bundling them into one CR keeps the wiki
+amendment surface contained and lets the implementation ship
+the matrix lookup in a single slice.
+
+### Scope
+
+In scope:
+
+- **`MCDrawdownFloor` value object** — frozen dataclass at
+  `trading_system/strategy_lab/mc_drawdown_floor.py` carrying a
+  `Mapping[tuple[Phase, MarketRegime], Decimal]` matrix + a
+  documented `default: Decimal` fallback for unspecified
+  combinations. Class-level constructors:
+  - `MCDrawdownFloor.fixed(value)` — single-value floor for
+    every (phase, regime) tuple. Backwards-compat constructor;
+    the legacy callers paying no attention to (phase, regime)
+    keep working.
+  - `MCDrawdownFloor.from_yaml(path)` — loader against a new
+    `config/mc_drawdown_floor.yaml` sample (11th YAML;
+    REQ_SDS_CFG_001 amended via the existing `config/` loader
+    discipline).
+  - `MCDrawdownFloor.from_matrix(matrix, *, default)` — direct
+    matrix injection for tests.
+  Lookup: `floor.floor_for(phase, regime) -> Decimal`. Missing
+  matrix entry ⇒ returns `default`. Missing default ⇒
+  construction-time `ValueError`.
+
+- **LoopController context binding** — two new optional fields
+  `phase: Phase | None` + `regime: MarketRegime | None` on
+  `LoopController`. The MC-gate path reads them; when both
+  unset the legacy fixed-floor behaviour holds (the gate stays
+  bypassed if `mc_drawdown_floor` is None, or uses the value
+  directly when it's a `Decimal`; this is the back-compat
+  path). When both are set AND `mc_drawdown_floor` is a
+  `MCDrawdownFloor`, the gate calls
+  `mc_drawdown_floor.floor_for(phase, regime)` and applies
+  that value.
+
+- **Rejection category preserved** — the rejection key stays
+  `"mc:p5_drawdown_exceeds_phase_floor"` so existing downstream
+  consumers (notification fan-out, `ImprovementReport`
+  rationale) don't change shape. The (phase, regime) context
+  joins the structured-log payload via
+  `LogCategory.IMPROVEMENT_REPORT` so the operator can see
+  which floor was applied (telemetry, not control plane).
+
+- **Backwards-compat preserved** — `mc_drawdown_floor: Decimal
+  | MCDrawdownFloor | None` becomes the type. The
+  `Decimal`-shaped callers continue to work — they're treated
+  as the legacy single-value path. The cascade introduces no
+  forced migration.
+
+- **Tests** — TC_MCS_009 (matrix lookup hit), TC_MCS_010
+  (gate rejects when p5 > per-(phase, regime) floor), TC_MCS_011
+  (fallback to `default` when an entry is missing), TC_MCS_012
+  (backwards-compat: legacy `Decimal` floor still works
+  identically; LoopController with no phase/regime context
+  uses the single value).
+
+Out of scope (deferred to follow-up CRs):
+
+- **MC sub-percentile gating** (P25, P50). v1 stays at P5;
+  conditioning on P5 only is intentional — the deepest-tail
+  invariant is what survival depends on.
+- **Per-strategy floor overrides.** v1's matrix is (phase ×
+  regime); a per-strategy override would need a third
+  dimension. Operators with strategy-specific tuning needs
+  file a CR-031 follow-up.
+- **Dynamic regime resolution inside the loop.** The
+  LoopController's `regime` field is operator-supplied at
+  cycle construction; the loop SHALL NOT consult the
+  RegimeDetector live during a cycle (that would couple the
+  meta-loop to the runtime's regime-tracking state, breaking
+  REQ_SDS_MOD_014). Live regime conditioning is a separate
+  CR if/when needed.
+- **Walk-forward-window regime stratification.** The MC gate's
+  regime input is the *cycle's* regime classification, not a
+  per-window WF re-classification. Stratified WF + per-window
+  MC is a much bigger cascade.
+
+### Affected artifacts
+
+- **SRS** — §3.27 amendment:
+  - Existing `REQ_F_MCS_005` text amended to reference
+    `MCDrawdownFloor` matrix lookup (phase × regime) instead of
+    a fixed value; legacy single-floor path documented as the
+    backwards-compat default.
+  - New `REQ_F_MCS_007` — matrix-shape contract: lookup
+    SHALL be deterministic; missing entry SHALL fall back to
+    the documented `default`; matrix SHALL be loadable from
+    YAML (11th config file).
+  - New `REQ_NF_MCS_002` — lookup determinism: identical
+    `(phase, regime, matrix)` tuples SHALL return identical
+    `Decimal` floor values across processes.
+
+- **SDS** — new sub-section §3.27c "MC floor matrix" covering:
+  - `MCDrawdownFloor` value object shape + constructors.
+  - YAML loader contract (categorised `config:*` Errs; defaults
+    when file absent — uses Phase × Regime grid from
+    CLAUDE.md's phase scaling table).
+  - LoopController context-binding semantics.
+  - Telemetry payload shape on rejection.
+
+- **SDD** — §13.7 amendment (LoopController surface) + new
+  `REQ_SDD_MCS_007..009`:
+  - `REQ_SDD_MCS_007` — `MCDrawdownFloor` is `@dataclass(
+    frozen=True, slots=True)`; matrix stored as
+    `frozenset[tuple[Phase, MarketRegime, Decimal]]` so
+    equality is deterministic; `floor_for()` is pure modulo
+    inputs; `default` field carries the unmatched-tuple
+    fallback.
+  - `REQ_SDD_MCS_008` — LoopController gains `phase`,
+    `regime` fields (both `Optional`); MC-gate path matches on
+    `type(self.mc_drawdown_floor)` to route through the legacy
+    `Decimal` path or the new matrix path.
+  - `REQ_SDD_MCS_009` — structured-log envelope on rejection
+    carries `{"phase": str(phase), "regime": regime.value,
+    "applied_floor": str(floor), "p5_drawdown": str(p5)}` so
+    operators can audit which floor the gate consulted.
+
+- **Test Plan** — new TC_MCS_009..012 (four cases above).
+
+- **Code modules:**
+  - `trading_system/strategy_lab/mc_drawdown_floor.py` (new).
+  - `trading_system/strategy_lab/loop_controller.py` (extended).
+  - `config/mc_drawdown_floor.yaml` (sample; 11th YAML).
+  - `tests/strategy_lab/test_mc_drawdown_floor.py` (new).
+  - `tests/strategy_lab/test_loop_controller.py` (extended).
+
+### Open questions
+
+1. **YAML defaults.** Initial proposal: phase × regime grid
+   pinned to the CLAUDE.md table — Phase 1 BULL = 0.15, Phase 1
+   BEAR = 0.20 (wider in BEAR per the motivation), Phase 5+
+   ratchet tighter. Concrete grid lands in the SDS draft;
+   operators may override via the YAML.
+2. **Phase enum location.** `Phase` lives at
+   `trading_system/models/phase.py`. `MarketRegime` is in the
+   same module. No cross-package import churn.
+3. **Legacy `mc_drawdown_floor: Decimal` cleanup.** Keep as-is
+   for back-compat; no migration window required because the
+   field is internal to the meta-loop's research surface (not
+   a public config). If we ever ship a strict-typing
+   enforcement pass, the legacy shape lands on the deprecation
+   list.
+4. **LogCategory choice.** The CR proposes
+   `IMPROVEMENT_REPORT` for the rejection-payload telemetry
+   (existing category, no schema churn). Alternative:
+   `DECISION` — more specific. SDS will pin one.
+
+### Notes / discussion
+
+(2026-05-31, Claude) Validation.md §5 third bullet is the
+target; the second bullet (multi-account live-runtime drill)
+just closed in commit `<this commit>` and the first (Phase-5+
+multi-year mock-data drill) in commit `a5e4ab0`. Closing this
+third entry brings §5 down from three open known-limitation
+drills to zero on the meta-loop side; remaining §5 surface is
+coverage-gap accounting + Phase-6 placeholder sub-CRs, neither
+of which is a hard-floor question.
+
+The CR is filed as Proposed pending operator acceptance. The
+cascade (SRS amendment → SDS § 3.27c → SDD §13.7 → Test Plan
+→ implementation + tests) is one slice — no staged sub-slices
+needed because the surface is small (one new module, one
+extended module, one new YAML, one new test file + one
+extension). Estimated wiki commit: ~6 amendment rows across
+the four design docs; estimated main-repo commit: ~250 lines
+of new code + ~12 new tests.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

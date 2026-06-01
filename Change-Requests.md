@@ -5697,8 +5697,16 @@ the C10/C13 hardening work.
 
 ## CR-033 — Claude-in-webapp strategy authoring
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-06-01 by Laurent
+*Accepted:* 2026-06-01 — all six open questions resolved by the
+operator (see *Open questions (resolved)* below). Cascade
+(SRS amendment → SDS → SDD → Test Plan → implementation)
+lands across multiple focused sessions — the surface is
+sizeable (new `quant/claude_proposer.py` module + persistence
+migration for the conversation table + 3 webapp routes +
+sandboxed subprocess + ~10 TCs) and benefits from landing
+in slices rather than one mega-commit.
 *Last update:* 2026-06-01
 *Related approved REQs:* REQ_C_CLA_001 (Claude allowed
 actions), REQ_C_CLA_002 (Claude forbidden actions),
@@ -5709,7 +5717,7 @@ offline-only), REQ_F_MTO_006 (safe self-improvement gate),
 REQ_F_PAP_005 (one live session per account_id),
 REQ_F_TOK_001..005 (operator-token gating),
 REQ_NF_NOT_003 (env-var-only secret discipline).
-*Tentative new REQ ids (pending acceptance):* REQ_F_CLD_001
+*New REQ ids (pending cascade):* REQ_F_CLD_001
 (Anthropic API call originates server-side; key from
 `ANTHROPIC_API_KEY`), REQ_F_CLD_002 (hypothesis-driven path —
 Claude generates candidate code behind the CR-027 hypothesis
@@ -5891,7 +5899,7 @@ Out of scope (deferred):
     `tests/persistence/test_claude_conversations_repository.py`,
     `tests/webapp/test_claude_chat_routes.py` (new).
 
-### Open questions
+### Open questions (resolved)
 
 1. **System prompt + safety guardrails.** What does
    Claude's system prompt say to keep generations within
@@ -5899,29 +5907,67 @@ Out of scope (deferred):
    system prompt as a frozen string + assert it via a
    conformance test so future edits go through the
    lifecycle gate.
-2. **Sandbox for "test this code"**. Subprocess + fixture
+   **Resolved (2026-06-01, Laurent):** Pin the system prompt
+   in the SDD draft as a frozen string. A conformance test
+   asserts the exact bytes — future edits go through the
+   lifecycle gate (SRS amendment → re-approval row) rather
+   than landing as a quiet code change.
+
+2. **Sandbox for "test this code".** Subprocess + fixture
    is the v1 sketch. Should the sandbox isolate via
    filesystem (chroot? read-only mount?) or just process
    boundaries? Operators with strict deployments will want
    the FS isolation; v1 single-host single-container can
    start with process boundaries.
+   **Resolved (2026-06-01, Laurent):** v1 ships **subprocess
+   isolation only**. Filesystem isolation (chroot /
+   read-only mount / sandboxie) is a follow-up CR for
+   operators who need stricter deployments — out of scope
+   for the v1 webapp surface.
+
 3. **Conversation retention policy.** Per-operator
    conversation history grows unbounded. v1 SHOULD ship a
    "purge older than N days" CLI + a retention default; pin
    the default in the SDS draft.
+   **Resolved (2026-06-01, Laurent):** v1 ships
+   `trading-bot purge-conversations --older-than-days <N>`
+   CLI subcommand. **Default retention: 90 days.** The SDS
+   draft pins the contract.
+
 4. **Cost reporting.** Each call emits `tokens_in / tokens_out`
    to the structured log. Should the dashboard surface a
    per-operator running cost? v1 leaves this in the
    structured-log envelope; the dashboard surface is a
    follow-up.
+   **Resolved (2026-06-01, Laurent):** v1 emits tokens_in /
+   tokens_out to the `LogCategory.DECISION` structured-log
+   envelope only. A dashboard surface (per-operator running
+   cost, weekly burn, etc.) is a follow-up CR if operator
+   demand surfaces.
+
 5. **Anthropic SDK pin.** Pin a specific minor version in
    `requirements.lock`; bumping happens via the existing
    CI hash-pinned lock-file discipline (CR-017).
-6. **Failure modes for production trading**. Anthropic API
+   **Resolved (2026-06-01, Laurent):** Pin **`anthropic`
+   SDK version 0.57.0** in pyproject.toml's new
+   `[claude]` extra; the wheel hash from PyPI lands in
+   `requirements.lock` via the standard CI hash-pinned
+   lock-file regeneration. Future SDK bumps follow the
+   same CR-017 discipline.
+
+6. **Failure modes for production trading.** Anthropic API
    outage is a real risk. The meta-loop falls back to the
    StaticGenerator path; the chat surface degrades to a
    "Claude unavailable; retry" banner. Pin the boundaries
    in the SDD draft.
+   **Resolved (2026-06-01, Laurent):** SDD pins the contract.
+   On Anthropic API failure (network / timeout / quota
+   exhaustion), the meta-loop emits a
+   `claude:network:<reason>` (or `:quota`, `:malformed_response`)
+   structured-log entry + falls back to the existing
+   `StaticGenerator` path. The chat view renders a
+   "Claude unavailable; please try again later" banner +
+   greys out the input box until the next poll succeeds.
 
 ### Notes / discussion
 
@@ -5938,9 +5984,29 @@ surface (REQ_C_CLA_001) is the SRS amendment work; the
 operator's review on this CR gates whether the surface
 opens.
 
----
+(2026-06-01, Laurent) Accepted with all six open questions
+resolved. The cascade lands across multiple focused
+sessions — the surface is sizeable + benefits from
+slice-by-slice review:
 
-## CR-034 — Result/Option discipline sweep across the runtime
+- Slice 1: SRS amendment (§3.20 + §3.21 add the new
+  REQ_F_CLD_* group + REQ_NF_CLD_*) + SDS sub-section
+  documenting the proposer + chat-view + sandbox shape +
+  SDD §13.X with the SDD-level REQs (frozen system prompt +
+  conversation table migration + per-call audit envelope) +
+  Test Plan §3.15.X with TC_CLD_001..010.
+- Slice 2: persistence migration `0011_claude_conversations.sql`
+  + repository module + tests.
+- Slice 3: `claude_proposer.py` + Anthropic SDK wrapper +
+  meta-loop hypothesis-pipeline integration + tests.
+- Slice 4: webapp routes (`/strategies/claude` view + chat
+  API) + sandbox subprocess + tests.
+- Slice 5: `trading-bot purge-conversations` CLI + tests.
+
+Each slice carries its own wiki re-approval row per
+REQ_NF_LIF_002. The slice boundaries keep PRs reviewable
++ let CI run per-slice without bundling unrelated change
+surface.
 
 *Status:* Proposed
 *Proposed:* 2026-06-01 by Laurent
@@ -6110,7 +6176,9 @@ Out of scope (deferred):
    _runtimes/_ + _state_readers/_ tier is engine-shaped +
    stays on the no-try rule. Pin the boundary in the SDS
    draft.
-
+  - ok, `webapp/routers/` is on the allow-list (raises
+    `HTTPException`); `webapp/runtimes/` + `webapp/state_readers/`
+    are on the engine-tier no-try rule.
 2. **CLI tier.** `argparse` raises `SystemExit` on bad
    flags; the CLI dispatcher wraps + returns int exit
    codes. Draft: CLI dispatcher (`cli.py`) is the
@@ -6119,7 +6187,9 @@ Out of scope (deferred):
    directly. Open: how do we type-tag the dispatcher
    tier vs. handler tier in a way the conformance test
    can audit?
-
+  - ok, `cli.py` is the adapter-tier (wraps `SystemExit` to
+    return int exit codes); the subcommand handlers in
+    `cli.py` are on the engine-tier no-try rule + return int exit codes directly.
 3. **Backwards compatibility of refactored signatures.**
    Some engine functions currently raise `ValueError`
    from a `__post_init__`. Converting these to
@@ -6129,7 +6199,7 @@ Out of scope (deferred):
    constructor (deprecation period); then a follow-up CR
    removes the raising path. Pin the deprecation
    timeline in the SDD draft.
-
+  -
 4. **Inventory threshold.** What count of `try:` blocks
    should trigger "refactor this module" vs. "leave it"?
    Draft: any engine-tier file with > 0 control-flow

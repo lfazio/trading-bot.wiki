@@ -2167,6 +2167,88 @@ banner becomes operator-visible.
   exposure too.
 - **Covers (amendment):** REQ_F_SRD_003, REQ_F_SRD_006, REQ_F_SRD_008.
 
+### 3.46 `trading_system/webapp/routers/views/settings.py` — L7 — Operator settings surface (CR-032)
+- **Purpose (CR-032, 2026-06-01):** browser-facing surface
+  for editing the operator-tunable `config/*.yaml` files
+  without SSHing onto the box. v1 ships the notifications
+  sub-page as the wedge case; future YAMLs (risk / phases /
+  persistence / webui) land via follow-up CRs that extend
+  the routing surface under `/operator/settings/*` without
+  touching the writer / banner / user-menu infrastructure.
+- **Routing shape:**
+  - `GET /operator/settings` — landing view with a
+    left-nav of sub-pages + the active sub-page rendered
+    inline. v1 lists one entry: "Notifications".
+  - `GET /operator/settings/notifications` — render the
+    notifications form. Reads the current YAML through
+    `load_notifications_config` so the form pre-fills
+    the operator's existing config.
+  - `POST /operator/settings/notifications/<section>` —
+    per-section save handler. `<section>` is one of
+    `{channels, retry, approval, slack, email, paths}`.
+    HTMX `hx-post` from each form section so a validation
+    failure under `email` doesn't lose the operator's
+    in-flight edits to `retry`.
+  - All routes are gated by `require_account_token`;
+    household-claim tokens are accepted (settings are
+    household-scoped, NOT per-account).
+- **Atomic YAML writer (`trading_system/webapp/settings_writer.py`):**
+  - Single public function `write_notifications_yaml(
+    config_dir: Path, cfg: NotificationsConfig) ->
+    Result[None, str]`.
+  - Writes through `ruamel.yaml.YAML(typ='rt')` so
+    operator-authored comments + key ordering round-trip.
+    The writer reads the existing file (if any), patches the
+    fields that changed, and serialises back through the
+    same loader's emitter — never `yaml.safe_dump` (which
+    drops comments).
+  - Atomic write: serialise to a sibling tempfile in the
+    same directory, `os.fsync`, then `os.rename` over the
+    target. Concurrent readers always see a consistent
+    file because POSIX `rename` is atomic; partial-write
+    states are impossible.
+  - Categorised Errs: `webapp:settings:io:<details>`
+    (read / write failure), `webapp:settings:invariant:
+    <details>` (the round-trip through
+    `load_notifications_config` no longer validates —
+    operator hand-edited the file to a state the writer
+    can't recover from).
+- **Reload-pending state:**
+  - `app.state.reload_pending` is a small dataclass:
+    `(modified_at: datetime, sections_changed: tuple[str, ...],
+    env_vars_referenced: tuple[str, ...])`.
+  - Save handler sets the slot on success; the dashboard's
+    `base.html` chrome reads it on every render and shows
+    the banner when non-None.
+  - Banner copy lists every env-var the operator's edits
+    depend on (e.g., `TRADING_BOT_SLACK_WEBHOOK_URL` if
+    Slack got enabled) so the operator verifies the
+    secrets are exported before the restart.
+  - NOT persisted across restarts — restart IS the reload
+    + the new on-disk config IS the actual config, so a
+    surviving "reload pending" banner post-restart would
+    be a lie.
+- **User-menu dropdown (`base.html` chrome amendment):**
+  - Three entries: Settings (links `/operator/settings`),
+    Logout (no-op + tooltip "logout requires clearing the
+    browser cookie for this site"), About (placeholder
+    for a future modal).
+  - Keyboard-navigable per REQ_NF_WEB2_003: focus trap +
+    Escape closes; first item gets focus on open.
+- **Secret discipline (REQ_NF_SET_001):**
+  - Form fields take env-var NAMES only. Each text input
+    shows a server-rendered status indicator next to it:
+    `os.environ.get(name)` truthy ⇒ "set" badge; absent
+    ⇒ "unset" warning. The value itself is never returned
+    to the client + never written to the YAML.
+  - Slack `webhook_url_env` + Email `password_env` are
+    the only "name of env-var" form fields. The smtp_host
+    / smtp_port / user / from_addr / recipients fields
+    take literal values per the existing
+    `EmailChannelConfig` shape — those are configuration
+    surface, not secrets.
+- **Covers:** REQ_F_SET_001..005, REQ_NF_SET_001.
+
 ---
 
 ## 4. External Interfaces
@@ -2689,3 +2771,4 @@ renumbered) and re-approved.
 | 2026-05-30 | Laurent Fazio  | wiki against the CR-023 SRS commit | Re-approved (CR-023 Phase 2 — overlap-tolerant cache fallback SDS). §3.3 yfinance description amended with a CR-023 sub-bullet documenting the third-pass overlap-tolerant scan inside `YFinanceCache.get_bars_overlap`: returns the cached prefix sliced to the intersection of `[file_start, file_end]` and `[key.start, key.end]` even when `file_end < key.end`. Used only by `fetch_live_bars`'s network-failure fallback; backtest replays (REQ_NF_DAT_001) keep using the strict envelope. SRS REQs covered: REQ_F_PAP_002 amendment. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-023 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-31 | Laurent Fazio  | wiki against the CR-030 SRS commit | Re-approved (CR-030 Phase 2 — SRD margin trading SDS). §3.44 added — SRDSettlementScheduler at L3 alongside the kill switch; calendar + portfolio + provider + tax-engine + safety-layer composition; tick(at) returns Ok([]) on non-settlement days + Ok([SRDSettlement, ...]) on the last business day of each month; settlement formula documented with the pseudo-code reference; deterministic given (calendar, open_positions, market_prices, dividend_events). §3.45 added — SRDSimulator at L3 wraps the scheduler inside the backtest tick loop; SRDPairsStrategy reference strategy demonstrates the long/short hedge use case. §3.4 amendment — BrokerAdapter.submit surface UNCHANGED; new OrderType.SRD_* variants flow through; eligibility validated at Order.__post_init__ via the shared srd-eligible.yaml loader. §3.5 amendment — Portfolio gains srd_positions parallel to cash positions + apply_srd_open/close/settlement methods; mark-to-market covers both maps; SRD positions count toward AllocationBucket.STOCK exposure at notional per REQ_F_SRD_008's conservative choice. SRS REQs covered: REQ_F_SRD_002..006, REQ_F_SRD_008, REQ_NF_SRD_001. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-030 cascade only — all prior groups remain at their previously-approved revisions. |
 | 2026-05-31 | Laurent Fazio  | wiki against the CR-031 SRS commit | Re-approved (CR-031 Phase 2 — hard-floor MC gate per phase × regime SDS). §3.32 `backtesting/monte_carlo/` amended with the meta-loop integration bullet rewritten to reference the `MCDrawdownFloor` matrix lookup + a new CR-031 sub-bullet documenting the value object surface (constructors `.fixed`, `.from_matrix`, `.from_yaml`; `floor_for(phase, regime)` lookup; `ValueError` on missing `default`; 11th typed-config YAML). A second CR-031 sub-bullet documents the `LoopController` context binding — two new optional fields `phase`, `regime`; matrix dispatch via `isinstance(self.mc_drawdown_floor, MCDrawdownFloor)`; telemetry envelope under `LogCategory.IMPROVEMENT_REPORT` carrying `{phase, regime, applied_floor, p5_drawdown}`. The legacy `Decimal | None` argument shape on `mc_drawdown_floor` is widened to `Decimal | MCDrawdownFloor | None` — backwards-compat is encoded in the type signature, not a runtime opt-in. SRS REQs covered: REQ_F_MCS_005 amendment + REQ_F_MCS_007 + REQ_NF_MCS_002. No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-031 cascade only — all prior groups remain at their previously-approved revisions. |
+| 2026-06-01 | Laurent Fazio  | wiki against the CR-032 SRS commit | Re-approved (CR-032 Phase 2 — operator settings surface SDS). §3.46 added — `webapp/routers/views/settings.py` ships the L7 operator-facing surface for editing `config/*.yaml` files. Routing shape documents `/operator/settings` landing + `/operator/settings/notifications` sub-page (v1 wedge) + per-section POST handlers (`channels/retry/approval/slack/email/paths`) with HTMX `hx-post` so partial edits aren't lost on validation elsewhere. Atomic YAML writer at `webapp/settings_writer.py` ships `write_notifications_yaml(config_dir, cfg) -> Result[None, str]` using `ruamel.yaml` round-trip-safe parsing (preserves operator comments + key ordering per CR-032 question 2) + write-tempfile-fsync-rename atomicity. Reload-pending state lives in-memory on `app.state.reload_pending` (per CR-032 question 4 — restart IS the reload); banner copy lists env-vars per CR-032 question 1. User-menu dropdown in `base.html` chrome carries Settings + Logout + About entries; Logout is no-op + tooltip per CR-032 question 3. REQ_NF_SET_001 secret discipline: env-var NAMES only; live `os.environ.get(name)` indicator next to each input renders truthy/falsy without exposing the value. SRS REQs covered: REQ_F_SET_001..005, REQ_NF_SET_001. New SDS-level dependency: `ruamel.yaml>=0.18` in the webapp install extra (lock file regenerated separately). No existing SDS-level REQ ids renumbered. SDS gate to SDD reopens for the CR-032 cascade only — all prior groups remain at their previously-approved revisions. |

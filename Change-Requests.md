@@ -5490,6 +5490,415 @@ of new code + ~12 new tests.
 
 ---
 
+## CR-032 — Operator settings surface in the webapp
+
+*Status:* Proposed
+*Proposed:* 2026-06-01 by Laurent
+*Last update:* 2026-06-01
+*Related approved REQs:* REQ_F_NOT_002 (notification channels),
+REQ_NF_NOT_003 (env-var-only secret discipline),
+REQ_SDD_NOT_008 (`config/notifications.yaml` loader),
+REQ_F_WEB2_002 (FastAPI view-route discipline),
+REQ_F_TOK_001..005 (operator-token gating), REQ_NF_WEB2_001
+(HTMX-only, no SPA).
+*Tentative new REQ ids (pending acceptance):* REQ_F_SET_001
+(settings view + dashboard menu link), REQ_F_SET_002
+(notifications sub-form: channels + env-var names + SMTP
+shape + retry knobs), REQ_F_SET_003 (per-section save +
+preview-on-edit), REQ_F_SET_004 (writes go back to
+`config/notifications.yaml` on disk + the operator
+explicitly requests reload), REQ_NF_SET_001 (UI accepts
+env-var NAMES only — never raw secrets), REQ_SDD_SET_001..004
+(view + form sub-routes + YAML-write contract +
+boot-banner-on-reload-pending), TC_SET_001..006.
+
+### Motivation
+
+The operator-grade webapp (CR-019) ships every read panel an
+operator needs to monitor a running deployment, but config
+edits still happen by SSHing onto the box and editing
+`config/*.yaml` files by hand. The notifications surface
+(CR-001 / CR-018 / today's notification-loader work) is the
+first concrete pain point: enabling Slack on a fresh
+deployment means editing the YAML's `channels:` list,
+setting the right env-var, restarting — three steps the
+operator can't do from the dashboard. Tomorrow's broker /
+strategy / risk knobs will compound the friction.
+
+The proposed surface puts a single **Settings** entry on the
+dashboard's user menu opening a left-nav layout: one
+sub-page per `config/*.yaml`, each rendering the loaded
+config as an HTMX form. Edits stage on the server's
+`WebappState`; saving writes the YAML back to disk + raises a
+"reload pending" banner. The operator triggers reload via a
+documented procedure (initially: container restart; later: a
+`POST /api/operator/reload` endpoint if the runtime can
+support hot reload).
+
+### Scope
+
+In scope (v1):
+
+- **Notifications** sub-page — full editor for
+  `config/notifications.yaml`:
+  - Channels checkbox list (`local_log` / `slack` / `email`).
+  - Slack sub-form: `webhook_url_env` (text), `timeout_seconds`.
+  - Email sub-form: `smtp_host`, `smtp_port`, `user`,
+    `from_addr`, `recipients` (multiline), `password_env`,
+    `use_starttls`, `timeout_seconds`.
+  - Retry knobs: `max_attempts`, `base_delay_seconds`,
+    `growth_factor`.
+  - Approval gate: `timeout_seconds`, `threshold_amount`,
+    `threshold_currency`.
+  - LocalLog path: `local_log_path`.
+- **User menu** entry in the dashboard chrome
+  (`templates/base.html`): collapsed dropdown with "Settings",
+  "Logout" (placeholder), "About" links. Existing dashboard
+  navigation stays unchanged.
+- **Per-section save** — each sub-form (channels / retry /
+  approval / per-channel detail) saves independently with an
+  HTMX POST + categorised Err display on validation failure.
+- **Live preview** — every save round-trips through the
+  existing loader; if the resulting YAML doesn't parse
+  cleanly, the form re-renders with the loader's
+  `config:*` Err under the offending field.
+- **YAML write strategy** — atomic write: serialise the new
+  `NotificationsConfig` to a temp file in the same directory,
+  fsync, then rename over the original. Operators reading
+  the file mid-edit always see a consistent state.
+- **Reload-pending banner** — the dashboard chrome shows
+  "Notifications config changed; restart container or call
+  `/api/operator/reload` to apply" until the operator
+  acknowledges.
+
+Out of scope (deferred):
+
+- **Risk / phases / persistence / webui YAMLs** — each
+  becomes its own sub-page in a follow-up CR. v1 ships the
+  notifications surface only so the boundary contract +
+  YAML-write discipline are field-tested before extending.
+- **Hot reload** — v1 doesn't ship a runtime reload
+  endpoint. Restarting the container is the documented
+  apply step. A future CR (CR-N) adds
+  `POST /api/operator/reload` that re-loads
+  `NotificationsConfig`, rebuilds `NotificationFanOut`, +
+  swaps the slot on `WebappState` without recreating the
+  whole FastAPI app.
+- **Secret value editing** — UI accepts env-var NAMES only
+  (REQ_NF_NOT_003). Operators set the underlying secrets at
+  the container/host level. The settings page can mark a
+  configured env-var as "set" / "unset" by checking
+  `os.environ.get(name)` server-side without revealing the
+  value.
+- **Multi-operator audit trail** — every save lands a
+  `LogCategory.CONFIG` envelope, but a settings-edit audit
+  table (operator_id + diff + applied_at) is a follow-up
+  CR if needed once multi-operator deployments matter.
+
+### Affected artifacts
+
+- **SRS** — §3.20 Web Interface gains a new "Settings surface"
+  sub-section adding `REQ_F_SET_001..005` + `REQ_NF_SET_001`.
+- **SDS** — new `webapp/routers/views/settings.py` Protocol +
+  sub-form contract; YAML write strategy documented.
+- **SDD** — new §13.X with `REQ_SDD_SET_001..004` (view
+  shape + auth gate + write-path atomicity + Err
+  re-render contract).
+- **Test Plan** — new TC_SET_001..006: view rendering with
+  current config / per-section save round-trip / invalid
+  field re-renders categorised Err / atomic write durability /
+  household-claim required on saves / reload-pending banner.
+- **Code modules:**
+  - `trading_system/webapp/routers/views/settings.py`
+    (new — GET view + per-section POSTs).
+  - `trading_system/webapp/templates/settings.html` +
+    partials (new).
+  - `trading_system/webapp/settings_writer.py` (new —
+    atomic YAML write helper; wraps `yaml.safe_dump`).
+  - `trading_system/webapp/templates/base.html` (extended
+    user-menu chrome).
+  - `tests/webapp/test_settings_view.py` +
+    `test_settings_writer.py` (new).
+
+### Open questions
+
+1. **Reload semantics.** Container restart is the v1 apply
+   path. Should the reload-pending banner also list the
+   environment-variable expectations (e.g., "remember to set
+   `TRADING_BOT_SLACK_WEBHOOK_URL` before restarting")?
+2. **YAML formatting.** Round-tripping operator-written YAML
+   loses comments. v1 SHOULD preserve comments via
+   `ruamel.yaml` (round-trip-safe parser) OR document that
+   the dashboard owns the file shape and operators stop
+   hand-editing it. Pin a choice in the SDS draft.
+3. **Logout link.** The user menu's "Logout" entry needs an
+   actual session-clear endpoint. v1 SHALL ship the entry
+   as a no-op + a "logout requires browser cookie clear"
+   tooltip, OR include the session-clear path. Pin a
+   choice.
+4. **Reload-pending persistence.** Should the banner survive
+   a webapp restart (persist the "pending" flag in SQLite)?
+   v1 in-memory is fine since restart is the documented
+   apply path.
+
+### Notes / discussion
+
+(2026-06-01, Laurent) Filed in tandem with CR-033 (Claude-in-
+webapp strategy authoring) as the operator-friction follow-up
+to CR-019's read-side polish. The notifications surface is
+the wedge case — once the YAML-edit + reload-pending pattern
+is field-tested, follow-up CRs extend to the broader config
+fleet. Env-var-only secret discipline (REQ_NF_NOT_003) stays
+the hard rule; the UI manages NAMES + non-secret config
+fields only.
+
+---
+
+## CR-033 — Claude-in-webapp strategy authoring
+
+*Status:* Proposed
+*Proposed:* 2026-06-01 by Laurent
+*Last update:* 2026-06-01
+*Related approved REQs:* REQ_C_CLA_001 (Claude allowed
+actions), REQ_C_CLA_002 (Claude forbidden actions),
+REQ_F_MTO_001..008 (meta-optimization pipeline),
+REQ_F_QNT_001..010 (quant hypothesis layer + operator
+filing surface), REQ_NF_QNT_001 (`strategy_lab/quant/` is
+offline-only), REQ_F_MTO_006 (safe self-improvement gate),
+REQ_F_PAP_005 (one live session per account_id),
+REQ_F_TOK_001..005 (operator-token gating),
+REQ_NF_NOT_003 (env-var-only secret discipline).
+*Tentative new REQ ids (pending acceptance):* REQ_F_CLD_001
+(Anthropic API call originates server-side; key from
+`ANTHROPIC_API_KEY`), REQ_F_CLD_002 (hypothesis-driven path —
+Claude generates candidate code behind the CR-027 hypothesis
+surface; standard backtest + walk-forward + risk-guard +
+MC + meta-loop optimizer gates still apply), REQ_F_CLD_003
+(direct-chat surface for free-form collaboration; outputs
+land as proposed StrategyCandidates that flow through the
+same gates; Claude SHALL NOT submit orders / mutate the
+registry directly), REQ_F_CLD_004 (operator-token gate on
+every Claude-touching endpoint; per-account scoping
+mirrors REQ_F_TOK_002), REQ_F_CLD_005 (every Claude call
+emits a `LogCategory.DECISION` envelope carrying
+`{prompt_hash, response_hash, tokens_in, tokens_out, model,
+hypothesis_id?, account_id}` — raw prompt + response are
+NOT logged, only their SHA-256 hashes), REQ_NF_CLD_001
+(Claude code generation SHALL NOT bypass the deterministic
+backtest engine — REQ_C_CLA_002 / Hard Rule #6 mirror),
+REQ_NF_CLD_002 (Claude SHALL NOT touch the registry's
+`validated` flag — operator promotion stays manual per
+REQ_F_PER_006), REQ_SDD_CLD_001..006, TC_CLD_001..010.
+
+### Motivation
+
+Today's strategy-authoring flow:
+
+1. Operator writes the SRS amendment + SDS + SDD + Test Plan
+   for a new strategy.
+2. Operator (or Claude in a separate Claude-Code session)
+   implements the strategy as a subclass of `Strategy`.
+3. Backtest engine validates determinism, fees, taxes, risk.
+4. Meta-loop scores + the operator promotes.
+
+The cycle's bottleneck is step 1+2: writing the design docs
++ strategy code is a context-switch out of the webapp where
+every other operator workflow lives. CR-002 / CR-027 already
+ship a hypothesis-filing surface where operators describe
+*what they want* in declarative form, but the
+candidate-generation step still happens out-of-band.
+
+CR-033 proposes wiring Claude as the candidate-generation
+backend behind the hypothesis surface AND a parallel chat
+surface so the operator can iterate with Claude directly:
+
+- **Hypothesis-driven path**: operator fills the existing
+  `POST /api/hypotheses` form; the meta-loop's
+  candidate-generation step calls the Anthropic API with the
+  hypothesis text + a documented system prompt; Claude
+  returns a `StrategyCandidate` (Python source + config
+  metadata); the standard backtest → walk-forward → risk-guard
+  → MC → meta-loop optimizer pipeline runs unchanged; the
+  resulting candidate lands in the registry with
+  `validated=False` per REQ_F_PER_006.
+- **Direct-chat surface**: a `/strategies/claude` view ships
+  a multi-turn HTMX chat panel where the operator and
+  Claude iterate on strategy code freely. Claude's outputs
+  pass through the same hypothesis-validator gates +
+  optionally trigger the backtest pipeline via a "test this
+  candidate" button. Conversation state persists per
+  operator session.
+
+Both paths respect CLAUDE.md hard rules #6 ("Claude generates
+candidates; Python does the simulation") and #7 ("safe
+self-improvement"): Claude **cannot** execute trades,
+**cannot** flip `validated=False → True` on registry rows,
+**cannot** bypass the deterministic backtest engine. Every
+Claude-touched output is just text that becomes a candidate
+in the existing pipeline. The lifecycle gate stays in
+operator hands.
+
+### Scope
+
+In scope (v1):
+
+- **Server-side Anthropic API call**. A new module
+  `trading_system/quant/claude_proposer.py` wraps the
+  `anthropic` SDK. API key read from `ANTHROPIC_API_KEY`
+  env var per REQ_F_CLD_001. Single `propose_candidate(
+  hypothesis: Hypothesis, *, context: ...)` entry that
+  takes a hypothesis row + recent backtest metrics + the
+  registry's current baseline and returns a
+  `Result[ClaudeProposal, str]`. ClaudeProposal carries the
+  generated source + the model's rationale + the
+  `(prompt_hash, response_hash, tokens_in, tokens_out)`
+  audit envelope.
+- **Hypothesis-pipeline integration**. The meta-loop's
+  generator step (`strategy_lab/generator.py`) gains a new
+  `ClaudeProposer` implementation alongside the existing
+  `StaticGenerator`. When wired, the cycle calls
+  `proposer.propose(N)` which translates each hypothesis
+  into a candidate via the Anthropic API. The Static path
+  remains as the deterministic-test path.
+- **Direct chat view**. `webapp/routers/views/claude_chat.py`
+  + `templates/claude_chat.html` — HTMX chat panel. Each
+  message is a `POST /api/strategies/claude/messages` that
+  persists the conversation to a new `claude_conversations`
+  table, calls the Anthropic API with the full conversation
+  context, and renders the response. A "test this code"
+  button on every assistant-side code block triggers a
+  one-shot backtest of the embedded snippet (sandboxed —
+  runs in a subprocess against a fixed historical fixture).
+- **Per-call audit**. Every Anthropic invocation emits a
+  `LogCategory.DECISION` envelope with the documented
+  payload shape (REQ_F_CLD_005). Raw prompt + response are
+  NOT logged (length + privacy); only their SHA-256 hashes
+  cross-reference the persisted conversation row. The
+  conversation row IS the durable record of the prompt +
+  response text, scoped per operator + per account_id.
+- **Operator-token gating**. Every endpoint touching Claude
+  (proposer + chat + per-conversation reads) is gated by
+  `require_account_token(account_id)`. Household-claim
+  tokens REJECTED on chat (per-account scoping per
+  REQ_F_ACC_010 / REQ_F_CLD_004).
+- **Bound enforcement**. The Anthropic SDK call is wrapped
+  in a categorised-Err contract: network failures surface
+  as `claude:network:<reason>`; quota exhaustion as
+  `claude:quota`; malformed responses (no `<strategy>`
+  block parsable) as `claude:malformed_response`. The
+  meta-loop's existing rejection paths handle these without
+  promoting bad candidates.
+
+Out of scope (deferred):
+
+- **Multi-account chat sharing**. v1 scopes the chat
+  conversation to (operator, account_id); a future CR adds
+  household-level sharing if needed.
+- **Streaming responses**. v1 uses the Anthropic SDK's
+  non-streaming call. Streaming via SSE is a follow-up CR.
+- **Function-calling / tool use**. v1 treats Claude as a
+  text-in / text-out model. Tool-use (e.g., letting Claude
+  call the backtest engine directly) is a deliberate
+  next-phase boundary expansion that needs its own SRS
+  amendment per REQ_C_CLA_002.
+- **Auto-promotion**. Claude-generated candidates SHALL NOT
+  auto-promote — REQ_F_PER_006 stays operator-gated. The
+  hypothesis-driven path lands candidates as
+  `validated=False`; the operator promotes via
+  `/registry/{strategy_id}/promote` (existing CR-004 path).
+- **Rate-limit / cost controls in the UI**. v1 ships a
+  configured-budget Err if `ANTHROPIC_API_KEY` runs out;
+  per-operator cost dashboards are a follow-up.
+
+### Affected artifacts
+
+- **SRS** — §3.21 Quant Hypothesis Layer amended with a new
+  "Claude integration" sub-section adding REQ_F_CLD_001..005,
+  REQ_NF_CLD_001..002. §3.20 Web Interface gains a
+  read-only mention of the new `/strategies/claude` view
+  route.
+- **SDS** — new `strategy_lab/quant/claude_proposer.py`
+  Protocol + concrete `ClaudeProposer` documentation;
+  conversation-table schema; webapp view-route contract.
+- **SDD** — new §13.X with REQ_SDD_CLD_001..006 covering:
+  Anthropic SDK wrapper (env-var key, structured-log
+  audit), conversation-table persistence migration shape,
+  view + API route gating, hypothesis-pipeline integration,
+  per-call rate limit + retry, sandboxed test-this-code
+  execution (subprocess + fixture).
+- **Test Plan** — new TC_CLD_001..010: env-var-key
+  resolution + missing-key Err / hypothesis pipeline
+  integration smoke (fake Anthropic) / chat conversation
+  round-trip / household-claim REJECTED / structured-log
+  envelope shape / malformed-response Err / network-failure
+  Err / quota Err / candidate lands in registry as
+  validated=False / test-this-code sandbox subprocess
+  isolation.
+- **Code modules:**
+  - `trading_system/quant/claude_proposer.py` (new).
+  - `trading_system/persistence/migrations/0011_claude_conversations.sql`
+    (new).
+  - `trading_system/persistence/repositories/claude_conversations.py`
+    (new).
+  - `trading_system/webapp/routers/views/claude_chat.py` +
+    `templates/claude_chat.html` (new).
+  - `trading_system/webapp/routers/api/claude.py` (new —
+    POST messages + GET conversation + test-this-code).
+  - `requirements.txt` / `requirements.lock` — add
+    `anthropic` SDK.
+  - `tests/quant/test_claude_proposer.py`,
+    `tests/persistence/test_claude_conversations_repository.py`,
+    `tests/webapp/test_claude_chat_routes.py` (new).
+
+### Open questions
+
+1. **System prompt + safety guardrails.** What does
+   Claude's system prompt say to keep generations within
+   CLAUDE.md hard rule #6 / REQ_C_CLA_002? Draft: pin the
+   system prompt as a frozen string + assert it via a
+   conformance test so future edits go through the
+   lifecycle gate.
+2. **Sandbox for "test this code"**. Subprocess + fixture
+   is the v1 sketch. Should the sandbox isolate via
+   filesystem (chroot? read-only mount?) or just process
+   boundaries? Operators with strict deployments will want
+   the FS isolation; v1 single-host single-container can
+   start with process boundaries.
+3. **Conversation retention policy.** Per-operator
+   conversation history grows unbounded. v1 SHOULD ship a
+   "purge older than N days" CLI + a retention default; pin
+   the default in the SDS draft.
+4. **Cost reporting.** Each call emits `tokens_in / tokens_out`
+   to the structured log. Should the dashboard surface a
+   per-operator running cost? v1 leaves this in the
+   structured-log envelope; the dashboard surface is a
+   follow-up.
+5. **Anthropic SDK pin.** Pin a specific minor version in
+   `requirements.lock`; bumping happens via the existing
+   CI hash-pinned lock-file discipline (CR-017).
+6. **Failure modes for production trading**. Anthropic API
+   outage is a real risk. The meta-loop falls back to the
+   StaticGenerator path; the chat surface degrades to a
+   "Claude unavailable; retry" banner. Pin the boundaries
+   in the SDD draft.
+
+### Notes / discussion
+
+(2026-06-01, Laurent) Both hypothesis-driven AND chat
+surfaces, per the operator's directional choice.
+Hypothesis-driven respects the CR-002 / CR-027 design
+discipline (operator declares what they want; meta-loop
+generates candidates); chat extends the surface for
+free-form iteration but enforces the same boundary contract.
+Server-side Anthropic call with env-var key keeps the
+existing REQ_NF_NOT_003 secret discipline intact. The
+deliberate expansion of CR-002's "Claude allowed actions"
+surface (REQ_C_CLA_001) is the SRS amendment work; the
+operator's review on this CR gates whether the surface
+opens.
+
+---
+
 ## CR template (copy below for new CRs)
 
 <!--

@@ -5492,8 +5492,15 @@ of new code + ~12 new tests.
 
 ## CR-032 — Operator settings surface in the webapp
 
-*Status:* Proposed
+*Status:* Accepted
 *Proposed:* 2026-06-01 by Laurent
+*Accepted:* 2026-06-01 — open questions resolved by the
+operator (see *Open questions (resolved)* below); cascade
+(SRS amendment → SDS → SDD → Test Plan → implementation)
+deferred to a follow-up session. A new follow-up CR — config
+file editing from the webapp — is captured in the
+out-of-scope bullet ("Edit configuration files") and lands
+as its own CR after the notifications surface is field-tested.
 *Last update:* 2026-06-01
 *Related approved REQs:* REQ_F_NOT_002 (notification channels),
 REQ_NF_NOT_003 (env-var-only secret discipline),
@@ -5501,7 +5508,7 @@ REQ_SDD_NOT_008 (`config/notifications.yaml` loader),
 REQ_F_WEB2_002 (FastAPI view-route discipline),
 REQ_F_TOK_001..005 (operator-token gating), REQ_NF_WEB2_001
 (HTMX-only, no SPA).
-*Tentative new REQ ids (pending acceptance):* REQ_F_SET_001
+*New REQ ids (pending cascade):* REQ_F_SET_001
 (settings view + dashboard menu link), REQ_F_SET_002
 (notifications sub-form: channels + env-var names + SMTP
 shape + retry knobs), REQ_F_SET_003 (per-section save +
@@ -5594,6 +5601,7 @@ Out of scope (deferred):
   `LogCategory.CONFIG` envelope, but a settings-edit audit
   table (operator_id + diff + applied_at) is a follow-up
   CR if needed once multi-operator deployments matter.
+- **Edit configuration files** - an operator should be able to edit configuration file from the web UI instead of SSHing into the server and editing the file directly. This is a follow-up CR after the notifications surface is field-tested.
 
 ### Affected artifacts
 
@@ -5620,26 +5628,51 @@ Out of scope (deferred):
   - `tests/webapp/test_settings_view.py` +
     `test_settings_writer.py` (new).
 
-### Open questions
+### Open questions (resolved)
 
 1. **Reload semantics.** Container restart is the v1 apply
    path. Should the reload-pending banner also list the
    environment-variable expectations (e.g., "remember to set
    `TRADING_BOT_SLACK_WEBHOOK_URL` before restarting")?
+   **Resolved (2026-06-01, Laurent): YES** — the banner SHALL
+   list the env-var names the operator's edits depend on so
+   the restart-and-reload procedure surfaces every required
+   secret in one place. The SRS amendment pins the banner
+   text contract.
+
 2. **YAML formatting.** Round-tripping operator-written YAML
    loses comments. v1 SHOULD preserve comments via
    `ruamel.yaml` (round-trip-safe parser) OR document that
    the dashboard owns the file shape and operators stop
    hand-editing it. Pin a choice in the SDS draft.
+   **Resolved (2026-06-01, Laurent): `ruamel.yaml`** — comments
+   are operator-authored context (REQ refs, deployment
+   rationale) and the round-trip-safe parser preserves them.
+   The SDD draft pins `ruamel.yaml` as a runtime dependency
+   for the settings module + extends `requirements.lock`
+   with the hash-pinned wheel.
+
 3. **Logout link.** The user menu's "Logout" entry needs an
    actual session-clear endpoint. v1 SHALL ship the entry
    as a no-op + a "logout requires browser cookie clear"
    tooltip, OR include the session-clear path. Pin a
    choice.
+   **Resolved (2026-06-01, Laurent): No-op + tooltip** — v1
+   leaves the cookie-clear to the operator's browser. The
+   menu entry renders the tooltip text "logout requires
+   clearing the browser cookie for this site". A proper
+   session-clear endpoint lands in a follow-up CR if
+   operator demand surfaces.
+
 4. **Reload-pending persistence.** Should the banner survive
    a webapp restart (persist the "pending" flag in SQLite)?
    v1 in-memory is fine since restart is the documented
    apply path.
+   **Resolved (2026-06-01, Laurent): NO** — restart IS the
+   reload, so the banner becoming stale after restart is the
+   expected state (no pending edits anymore — the new config
+   is the actual config). In-memory `app.state.reload_pending`
+   is the v1 contract.
 
 ### Notes / discussion
 
@@ -5651,6 +5684,14 @@ is field-tested, follow-up CRs extend to the broader config
 fleet. Env-var-only secret discipline (REQ_NF_NOT_003) stays
 the hard rule; the UI manages NAMES + non-secret config
 fields only.
+
+(2026-06-01, Laurent) Accepted with the open questions
+resolved. Cascade (SRS → SDS → SDD → Test Plan →
+implementation) lands in a follow-up session — the design
+surface is sizeable (new view module + atomic YAML writer +
+user menu chrome + reload-pending banner + 6 TCs) and
+deserves its own focused slice rather than a tail-call from
+the C10/C13 hardening work.
 
 ---
 
@@ -5896,6 +5937,226 @@ deliberate expansion of CR-002's "Claude allowed actions"
 surface (REQ_C_CLA_001) is the SRS amendment work; the
 operator's review on this CR gates whether the surface
 opens.
+
+---
+
+## CR-034 — Result/Option discipline sweep across the runtime
+
+*Status:* Proposed
+*Proposed:* 2026-06-01 by Laurent
+*Last update:* 2026-06-01
+*Related approved REQs:* CLAUDE.md Hard Rule #9 (Option /
+Result, not exceptions), REQ_SDS_INT_002 (Result-based error
+handling at the adapter boundary), REQ_SDD_API_004 (frozen
+config — `__post_init__` panic vs. `try_new` Result),
+REQ_SDD_ERR_002 (categorised Err string format).
+*Tentative new REQ ids (pending acceptance):*
+REQ_NF_RES_001 (engine modules SHALL NOT use `try/except` for
+control flow — adapter boundary is the only sanctioned
+catch site), REQ_SDD_RES_001 (`catch(fn, *exceptions)`
+helper is the single sanctioned wrapper at third-party
+boundaries), REQ_SDD_RES_002..004 (per-module sweep
+patterns; closed list of allowed `raise` sites — `assert` /
+`RuntimeError` for invariants only).
+
+### Motivation
+
+CLAUDE.md Hard Rule #9 already documents the discipline:
+
+> **Option / Result, not exceptions.** Following Rust's
+> discipline:
+> - Fallible operations return `Result[T, E]` (`Ok(value)` |
+>   `Err(error)`).
+> - Possibly-absent values return `Option[T]` (`Some(value)`
+>   | `Nothing()`).
+> - `try`/`except` is forbidden for control flow at module
+>   boundaries; `raise` is reserved for **panics** —
+>   programmer-error invariants ("this can never happen")
+>   via `assert` or `RuntimeError` only.
+> - At third-party boundaries that *do* raise (file I/O, JSON
+>   parsing, network), wrap the call once at the adapter and
+>   return a `Result`.
+> - Pattern-match on the union (`match res: case Ok(v): ...
+>   case Err(e): ...`), never `try: x.unwrap()`. `unwrap()`
+>   is permitted only when the call site has already proved
+>   the variant.
+
+The discipline is documented but not fully applied. A grep
+across `trading_system/` finds **340 `try:` statements + 265
+`except` handlers** — many at correct adapter boundaries
+(persistence, yfinance, smtp), but also engine-level
+control-flow uses that should be converted to `Result`
+returns. Some library-exception wrappers also leak
+exception types past the boundary instead of returning a
+categorised `Err`.
+
+This CR proposes a system-wide sweep:
+
+1. **Inventory + classify** every `try:` site as
+   (a) adapter-boundary library wrap → keep + ensure it
+   returns `Result` via `catch(...)`; (b) engine control
+   flow → refactor to `Result`-returning helper; (c) panic
+   invariant (`assert` / `raise RuntimeError`) → keep.
+2. **Engine-level refactor.** Engine modules
+   (`tax/`, `risk/`, `phase_engine/`, `strategy_lab/`,
+   `safety/`, etc.) SHALL not contain `try/except` for
+   control flow. Refactor sites surfaced by the inventory
+   land as Result-returning helpers.
+3. **Adapter-boundary tightening.** Every adapter
+   (`execution/`, `data/`, `persistence/`, `notifications/`,
+   `webapp/`) wraps third-party calls in `catch(fn,
+   *exceptions)` exactly once + returns a categorised `Err`.
+   The closed `Err`-category vocabulary lives per-module in
+   the existing SDD sections; the sweep documents new
+   categories where the current code surfaces ad-hoc
+   exception messages.
+4. **Conformance audit.** A new structural test at
+   `tests/conformance/test_result_discipline.py` walks every
+   `trading_system/` file + flags engine-tier modules that
+   contain `try:` outside the documented allow-list.
+   `webapp/` + `cli/` are operator-facing surfaces and stay
+   on the allow-list (FastAPI itself raises
+   `HTTPException`; argparse raises `SystemExit`); engine
+   modules MUST be Result-returning.
+
+### Scope
+
+In scope (v1):
+
+- **Inventory script** `tools/result_discipline_audit.py`
+  walks `trading_system/`, classifies every `try:` site +
+  emits a Markdown report (operator-readable; the cascade's
+  baseline). Identifies the closed list of files needing
+  refactor.
+- **Refactor sweep** across the engine-tier modules
+  (estimate ~30 sites based on the 340 `try:` count net of
+  legitimate adapter boundaries):
+  - Wrap third-party calls in `catch(fn, *exceptions)` per
+    the existing pattern in `trading_system/result.py`.
+  - Convert "if x is None / except" control flow to
+    `Result` pipelines via `map` / `and_then` /
+    `unwrap_or`.
+  - Pin programmer-error invariants behind `assert` /
+    `RuntimeError`; document each remaining `raise` site in
+    the SDD's "panic vocabulary" section.
+- **Closed Err-category vocabulary** per module. The CR's
+  SDD slice documents the categories per `Err` family
+  (e.g., persistence layer uses
+  `persistence:{integrity,locked,corrupt}:<table>:<op>`;
+  data layer uses `data:{not_supported,network:timeout,
+  upstream_blocked,no_bars}`; webapp uses `webapp:<panel>:
+  <code>`). New `Err` strings surface through the audit +
+  land in the doc.
+- **Conformance test**
+  `tests/conformance/test_result_discipline.py` enforces
+  the discipline on the engine tier. AST audit:
+  - Engine modules (closed list at the top of the test)
+    SHALL contain zero `try:` blocks outside the
+    `try_new`-style classmethod pattern.
+  - Adapter modules SHALL wrap third-party calls in
+    `catch(...)` rather than ad-hoc `try/except` blocks.
+
+Out of scope (deferred):
+
+- **`raise` removal in third-party wrappers.** Pydantic /
+  argparse / FastAPI internals raise their own exceptions;
+  v1 wraps these at the boundary but doesn't try to swap
+  them out.
+- **Existing 553 try/except sites are NOT all touched.**
+  Many are correct as-is (adapter boundaries that already
+  return `Result`). The sweep targets engine-tier and
+  bare-exception bubble-up cases the audit identifies.
+- **Type-checking enforcement via mypy/pyright.** Result /
+  Option type variance is hard to express cleanly without
+  HKT support. v1 ships the runtime discipline +
+  conformance test; type-level enforcement is a future-CR.
+- **Library API surface changes.** This CR doesn't add new
+  features — only sweeps existing code into the documented
+  discipline.
+
+### Affected artifacts
+
+- **SRS** — no new functional REQs; the discipline is
+  already in CLAUDE.md hard rule #9. May add a single
+  `REQ_NF_RES_001` codifying the engine-tier discipline
+  as a non-functional invariant (mirrors
+  `REQ_NF_DET_001`'s shape).
+- **SDS** — new sub-section under "Engine-wide
+  conventions" (§ TBD) documenting the closed `Err`-
+  category vocabulary per module + the
+  adapter-boundary-only `catch(...)` rule.
+- **SDD** — new section "Result/Option discipline"
+  carrying `REQ_SDD_RES_001..004` (helper contract,
+  engine-tier no-try, allowed-`raise` panic vocabulary,
+  conformance audit shape).
+- **Test Plan** — new `TC_RES_001..005`: the conformance
+  audit + per-module sweep verification (refactored sites
+  still surface the same categorised Errs; behaviour
+  doesn't drift).
+- **Code modules:** every engine-tier module the inventory
+  flags. Specific list lands with the inventory output.
+- **`tools/result_discipline_audit.py`** (new) — Markdown
+  report generator.
+- **`tests/conformance/test_result_discipline.py`** (new).
+
+### Open questions
+
+1. **Webapp tier classification.** FastAPI's
+   `HTTPException` is the framework's normal control flow;
+   the webapp's view tier raises it deliberately. Should
+   `webapp/` be in the engine-tier "no try/except" allow-
+   list, or carry its own per-tier rule? Draft: webapp's
+   _routers/_ tier IS allowed to raise HTTPException; the
+   _runtimes/_ + _state_readers/_ tier is engine-shaped +
+   stays on the no-try rule. Pin the boundary in the SDS
+   draft.
+
+2. **CLI tier.** `argparse` raises `SystemExit` on bad
+   flags; the CLI dispatcher wraps + returns int exit
+   codes. Draft: CLI dispatcher (`cli.py`) is the
+   adapter; the subcommand handlers (`_run_*`) stay on
+   the engine-tier no-try rule + return `int` exit codes
+   directly. Open: how do we type-tag the dispatcher
+   tier vs. handler tier in a way the conformance test
+   can audit?
+
+3. **Backwards compatibility of refactored signatures.**
+   Some engine functions currently raise `ValueError`
+   from a `__post_init__`. Converting these to
+   `try_new(...) -> Result[T, str]` is the documented
+   pattern but breaks every existing caller. Two-phase
+   plan: ship `try_new` alongside the existing raising
+   constructor (deprecation period); then a follow-up CR
+   removes the raising path. Pin the deprecation
+   timeline in the SDD draft.
+
+4. **Inventory threshold.** What count of `try:` blocks
+   should trigger "refactor this module" vs. "leave it"?
+   Draft: any engine-tier file with > 0 control-flow
+   `try:` (excluding adapter-boundary `catch`-wrappers)
+   makes the refactor list.
+
+5. **Risk of behavioural regression.** Refactoring
+   `try/except → Result` can change error propagation
+   shape (e.g., a `try: x = compute(); except: x = default`
+   becomes `compute().unwrap_or(default)` — almost always
+   equivalent, but the corner cases matter). Each
+   per-module sweep SHALL ship paired tests that pin the
+   PRE-refactor + POST-refactor behaviour as identical.
+
+### Notes / discussion
+
+(2026-06-01, Laurent) Filed as a hygiene sweep — the
+discipline is documented; the code has drifted in places.
+A clean sweep + conformance test pins the rule going
+forward. Bigger ROI than any single feature CR because it
+touches every module + future code lands on the right
+pattern by default.
+
+The inventory script + conformance audit are the load-
+bearing first slice. The actual refactor can ship as
+multiple sub-slices (one per engine-tier subdirectory) so
+review stays manageable.
 
 ---
 
